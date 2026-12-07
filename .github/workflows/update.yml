@@ -1,9 +1,13 @@
-name: Update Torvik data
+name: Update player data
 
 on:
   schedule:
     - cron: "0 12 * * *"   # once a day, about 4am Pacific
-  workflow_dispatch:        # lets you run it by hand from the Actions tab
+  workflow_dispatch:        # run by hand from the Actions tab
+    inputs:
+      days:
+        description: "Days of games to fetch (use 45 for the first backfill)"
+        default: "3"
 
 permissions:
   contents: write
@@ -11,17 +15,18 @@ permissions:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Download data
-        run: python fetch_torvik.py
+      - name: Download ESPN player game logs
+        run: python fetch_espn.py "${{ github.event.inputs.days || '3' }}"
       - name: Save changes
         run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
           git add data
-          git diff --cached --quiet || git commit -m "Daily Torvik update"
+          git diff --cached --quiet || git commit -m "Daily player data update"
           git push
