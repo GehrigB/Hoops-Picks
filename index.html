@@ -380,6 +380,15 @@ $("sug2").addEventListener("click",e=>{const b=e.target.closest("button[data-pid
 document.addEventListener("click",e=>{if(!e.target.closest("#sug2")&&e.target.id!=="ppl")$("sug2").hidden=true});
 updPoll();renderPolls();
 fillList();renderSlate();
+
+/* ---------- shared Torvik ratings (data/torvik_paste.txt, pasted once by the site owner) ---------- */
+fetch("data/torvik_paste.txt").then(r=>{if(!r.ok)throw 0;return r.text()}).then(txt=>{
+  const t=parseTeams(txt),n=Object.keys(t).length;
+  if(!n)throw 0;
+  const m=txt.match(/^\s*Updated[^\r\n]*/i);
+  Object.assign(teams,t);fillList();
+  $("tstat").textContent=`Shared Torvik ratings loaded: ${n} teams${m?" ("+m[0].trim()+")":""}. You don't need to paste anything.`;
+}).catch(()=>{});
 </script>
 </body>
 </html>
