@@ -223,21 +223,26 @@ function fillList(){$("teamlist").innerHTML=Object.values(teams).map(t=>`<option
   const n=Object.keys(teams).length;$("tstat").textContent=n?`${n} teams stored in this browser.`:"No teams loaded yet."}
 let lastSkipped=0,lastSkipNames=[],lastMissing=[],lastGaps=[];
 function parseTeams(txt){
-  // Torvik copies each team as: rank, team, conf, games, record, then value/rank pairs
-  // (value, rank, value, rank ...), split across tabs and lines. Read it as one stream of tokens.
+  // Torvik copies each team as: rank, team, [optional next-game note like "(H) 156 Duke"], conf, games, record,
+  // then value/rank pairs (value, rank, value, rank ...), split across tabs and lines. Read it as one token stream.
   const tok=txt.split(/[\t\r\n]+/).map(s=>s.trim()).filter(Boolean);
-  const isStart=i=>/^\d+$/.test(tok[i])&&/[A-Za-z]/.test(tok[i+1]||"")&&/^[A-Za-z][A-Za-z0-9-]*$/.test(tok[i+2]||"")&&/^\d+$/.test(tok[i+3]||"")&&/^\d+-\d+$/.test(tok[i+4]||"");
-  const starts=[];for(let i=0;i<tok.length-4;i++)if(isStart(i))starts.push(i);
+  const startAt=i=>{ // returns index where the number tokens begin, or -1
+    if(!/^\d+$/.test(tok[i])||!/[A-Za-z]/.test(tok[i+1]||""))return -1;
+    let k=i+2,skip=0;
+    while(skip<2&&/^\([A-Za-z]\)/.test(tok[k]||"")){k++;skip++}
+    if(/^[A-Za-z][A-Za-z0-9-]*$/.test(tok[k]||"")&&/^\d+$/.test(tok[k+1]||"")&&/^\d+-\d+$/.test(tok[k+2]||""))return k+3;
+    return -1};
+  const starts=[];for(let i=0;i<tok.length-4;i++){const n=startAt(i);if(n>=0)starts.push({i,n})}
   const out={};lastSkipped=0;lastSkipNames=[];const seen=new Set();lastGaps=[];
-  starts.forEach((s,j)=>{
-    const end=j+1<starts.length?starts[j+1]:tok.length;
-    const nums=tok.slice(s+5,end).filter(x=>/^[+-]?(\d+\.?\d*|\.\d+)$/.test(x));
-    seen.add(+tok[s]);
-    if(j+1<starts.length&&+tok[starts[j+1]]-+tok[s]>1)lastGaps.push(`after #${tok[s]} ${tok[s+1]}: `+tok.slice(s+43,Math.min(end,s+43+30)).join(" | "));
-    if(nums.length<37){lastSkipped++;lastSkipNames.push(tok[s+1]+" ("+nums.length+" numbers)");return}
-    const vals=[];for(let i=0;i<19;i++)vals.push(parseFloat(nums[i*2]));
-    if(vals.some(isNaN)){lastSkipped++;lastSkipNames.push(tok[s+1]);return}
-    const name=tok[s+1],t={name};K.forEach((k,i)=>t[k]=vals[i]);out[name.toLowerCase()]=t});
+  starts.forEach((st,j)=>{
+    const end=j+1<starts.length?starts[j+1].i:tok.length;
+    const nums=tok.slice(st.n,end).filter(x=>/^[+-]?(\d+\.?\d*|\.\d+)$/.test(x));
+    seen.add(+tok[st.i]);
+    if(j+1<starts.length&&+tok[starts[j+1].i]-+tok[st.i]>1)lastGaps.push(`after #${tok[st.i]} ${tok[st.i+1]}: `+tok.slice(st.n+38,Math.min(end,st.n+38+30)).join(" | "));
+    if(nums.length<37){lastSkipped++;lastSkipNames.push(tok[st.i+1]+" ("+nums.length+" numbers)");return}
+    const vals=[];for(let q=0;q<19;q++)vals.push(parseFloat(nums[q*2]));
+    if(vals.some(isNaN)){lastSkipped++;lastSkipNames.push(tok[st.i+1]);return}
+    const name=tok[st.i+1],t={name};K.forEach((k,q)=>t[k]=vals[q]);out[name.toLowerCase()]=t});
   const mx=Math.max(0,...seen);lastMissing=[];for(let r=1;r<=mx;r++)if(!seen.has(r))lastMissing.push(r);
   return out}
 $("loadT").onclick=()=>{const t=parseTeams($("tpaste").value);const n=Object.keys(t).length;
