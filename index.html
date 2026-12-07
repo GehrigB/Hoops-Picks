@@ -221,20 +221,26 @@ try{teams=JSON.parse(localStorage.getItem("hp-teams")||"{}")}catch(e){teams={}}
 function teamAvg(){const v=Object.values(teams);if(v.length<10)return null;const a={};K.forEach(k=>a[k]=v.reduce((s,t)=>s+t[k],0)/v.length);return a}
 function fillList(){$("teamlist").innerHTML=Object.values(teams).map(t=>`<option value="${esc(t.name)}">`).join("");
   const n=Object.keys(teams).length;$("tstat").textContent=n?`${n} teams stored in this browser.`:"No teams loaded yet."}
-function parseTeams(txt){const out={};
-  txt.split(/\r?\n/).forEach(l=>{
-    const c=l.split("\t").map(s=>s.trim()).filter(Boolean);
-    const ti=c.findIndex(x=>/[A-Za-z]/.test(x));if(ti<0)return;
-    const name=c[ti].split("\n")[0].trim();
-    let nums=[];c.slice(ti+2).forEach(x=>{if(/^\d+-\d+$/.test(x))return;const m=x.match(/[+-]?\d*\.\d+|[+-]?\d+/);if(m)nums.push(parseFloat(m[0]))});
-    if(nums.length>=39)nums=nums.slice(1).filter((_,i)=>i%2===0);else nums=nums.slice(-19);
-    if(nums.length<19)return;
-    const t={name};K.forEach((k,i)=>t[k]=nums[i]);out[name.toLowerCase()]=t});
+let lastSkipped=0;
+function parseTeams(txt){
+  // Torvik copies each team as: rank, team, conf, games, record, then value/rank pairs
+  // (value, rank, value, rank ...), split across tabs and lines. Read it as one stream of tokens.
+  const tok=txt.split(/[\t\r\n]+/).map(s=>s.trim()).filter(Boolean);
+  const isStart=i=>/^\d+$/.test(tok[i])&&/[A-Za-z]/.test(tok[i+1]||"")&&/^[A-Za-z][A-Za-z0-9-]*$/.test(tok[i+2]||"")&&/^\d+$/.test(tok[i+3]||"")&&/^\d+-\d+$/.test(tok[i+4]||"");
+  const starts=[];for(let i=0;i<tok.length-4;i++)if(isStart(i))starts.push(i);
+  const out={};lastSkipped=0;
+  starts.forEach((s,j)=>{
+    const end=j+1<starts.length?starts[j+1]:tok.length;
+    const nums=tok.slice(s+5,end).filter(x=>/^[+-]?(\d+\.?\d*|\.\d+)$/.test(x));
+    if(nums.length<37){lastSkipped++;return}
+    const vals=[];for(let i=0;i<19;i++)vals.push(parseFloat(nums[i*2]));
+    if(vals.some(isNaN)){lastSkipped++;return}
+    const name=tok[s+1],t={name};K.forEach((k,i)=>t[k]=vals[i]);out[name.toLowerCase()]=t});
   return out}
 $("loadT").onclick=()=>{const t=parseTeams($("tpaste").value);const n=Object.keys(t).length;
   if(!n){$("tstat").textContent="Couldn’t read any rows. Copy the table straight from the T-Rank page, including every column.";return}
   Object.assign(teams,t);try{localStorage.setItem("hp-teams",JSON.stringify(teams))}catch(e){}
-  fillList();$("tstat").textContent=`Loaded ${n} teams (${Object.keys(teams).length} stored).`};
+  fillList();$("tstat").textContent=`Loaded ${n} teams (${Object.keys(teams).length} stored).`+(lastSkipped?` Skipped ${lastSkipped} rows that looked incomplete.`:"")};
 function pickTeam(){const p=lookupTeam($("pteam").value),o=lookupTeam($("oteam").value);
   if(p)$("tpace").value=p.tempo;if(o){$("odef").value=o.adjde;$("opace").value=o.tempo}}
 $("pteam").oninput=pickTeam;$("oteam").oninput=pickTeam;
