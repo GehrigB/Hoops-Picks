@@ -89,6 +89,12 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <section class="card" id="out"><h2>Your pick</h2><p class="empty">Fill in the form and hit “Build pick.”</p></section>
 </div>
 
+<section class="card" style="margin-top:16px" id="todaycard">
+<h2>Today's games: model vs the lines</h2>
+<p class="empty" id="tinfo" style="margin-top:0">Loading today's games…</p>
+<div class="wrap"><table><thead><tr><th>Time</th><th>Game</th><th>Spread line</th><th>Model margin</th><th>Spread pick</th><th>Total line</th><th>Model total</th><th>Total pick</th></tr></thead><tbody id="today"></tbody></table></div>
+</section>
+
 <section class="card" style="margin-top:16px" id="pollcard">
 <h2>Poll calculator (Real polls, FanDuel odds)</h2>
 <p class="empty" style="margin-top:0">Pick the poll type, enter the line and the odds shown for each side, and get a model probability and expected value. Game polls need the Team database loaded below. Player polls need the player data.</p>
@@ -120,7 +126,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 <p class="note">How it works: a recency-weighted game average is blended with the season average, then adjusted for minutes, matchup, location and rest. The spread of recent games gives a probability of clearing the line. Small samples are pulled toward 50%. This is a statistical estimate, not a guarantee, so please bet responsibly.</p>
-<p class="note" id="ver">Page version: v7 (reads next-game notes in Torvik paste)</p>
+<p class="note" id="ver">Page version: v8 (today's games)</p>
 </main>
 
 <script>
@@ -249,7 +255,7 @@ function parseTeams(txt){
 $("loadT").onclick=()=>{const t=parseTeams($("tpaste").value);const n=Object.keys(t).length;
   if(!n){$("tstat").textContent="Couldn’t read any rows. Copy the table straight from the T-Rank page, including every column.";return}
   Object.assign(teams,t);try{localStorage.setItem("hp-teams",JSON.stringify(teams))}catch(e){}
-  fillList();$("tstat").textContent=`Loaded ${n} teams (${Object.keys(teams).length} stored).`+(lastSkipped?` Skipped ${lastSkipped} incomplete rows: ${lastSkipNames.slice(0,15).join(", ")}.`:"")+(lastMissing.length?` Rank numbers not found in the paste: ${lastMissing.slice(0,30).join(", ")}${lastMissing.length>30?"…":""} (${lastMissing.length} total).`+(lastGaps.length?` DEBUG ${lastGaps.slice(0,2).join(" ## ")}`:""):"")};
+  fillList();renderToday();$("tstat").textContent=`Loaded ${n} teams (${Object.keys(teams).length} stored).`+(lastSkipped?` Skipped ${lastSkipped} incomplete rows: ${lastSkipNames.slice(0,15).join(", ")}.`:"")+(lastMissing.length?` Rank numbers not found in the paste: ${lastMissing.slice(0,30).join(", ")}${lastMissing.length>30?"…":""} (${lastMissing.length} total).`+(lastGaps.length?` DEBUG ${lastGaps.slice(0,2).join(" ## ")}`:""):"")};
 function pickTeam(){const p=lookupTeam($("pteam").value),o=lookupTeam($("oteam").value);
   if(p)$("tpace").value=p.tempo;if(o){$("odef").value=o.adjde;$("opace").value=o.tempo}}
 $("pteam").oninput=pickTeam;$("oteam").oninput=pickTeam;
@@ -401,9 +407,56 @@ fetch("data/torvik_paste.txt").then(r=>{if(!r.ok)throw 0;return r.text()}).then(
   const t=parseTeams(txt),n=Object.keys(t).length;
   if(!n)throw 0;
   const m=txt.match(/^\s*Updated[^\r\n]*/i);
-  Object.assign(teams,t);fillList();
+  Object.assign(teams,t);fillList();renderToday();
   $("tstat").textContent=`Shared Torvik ratings loaded: ${n} teams${m?" ("+m[0].trim()+")":""}. You don't need to paste anything.`;
 }).catch(()=>{});
+
+/* ---------- today's games (data/schedule.json from ESPN) ---------- */
+let SCHED=null;
+const pad2=n=>String(n).padStart(2,"0");
+const dayKey=d=>d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate());
+const sgn=x=>(x>0?"+":"")+x;
+function modelTeams(a,h,neutral){
+  const poss=(a.tempo+h.tempo)/2;
+  const ptsA=a.adjoe*h.adjde/D1_EFF*poss/100,ptsH=h.adjoe*a.adjde/D1_EFF*poss/100;
+  return {ptsA,ptsH,total:ptsA+ptsH,margin:ptsH-ptsA+(neutral?0:3)};
+}
+const ev110=p=>p*(1+100/110)-1;
+function renderToday(){
+  const body=$("today");if(!body)return;
+  const info=$("tinfo");
+  if(!SCHED){info.textContent="No schedule file yet. It appears after the first scheduled update runs (Actions tab).";body.innerHTML="";return}
+  const key=dayKey(new Date());
+  const games=SCHED.games.filter(g=>dayKey(new Date(g.start))===key).sort((x,y)=>new Date(x.start)-new Date(y.start));
+  const upd=new Date(SCHED.updated).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  const books=[...new Set(games.map(g=>g.book).filter(Boolean))].join(", ");
+  info.textContent=`${games.length} games today. Lines${books?" from "+books:""}, last updated ${upd}. Picks are model leads, not guarantees, and the lines may differ a little from the ones in your app.`;
+  if(!Object.keys(teams).length){body.innerHTML='<tr><td colspan="8" class="empty">Load the Torvik team ratings to see picks.</td></tr>';return}
+  const sd=parseFloat($("psd").value)||11;
+  const rows=games.map(g=>{
+    const time=new Date(g.start).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+    const a=lookupTeam(g.away.name),h=lookupTeam(g.home.name);
+    const title=`${esc(g.away.name)} @ ${esc(g.home.name)}${g.neutral?" (neutral)":""}`;
+    if(!a||!h)return {best:-9,html:`<tr><td>${time}</td><td>${title}</td><td colspan="6" class="empty">Team name not matched in the Torvik table (${esc(!a?g.away.name:g.home.name)}).</td></tr>`};
+    if(g.state==="post")return {best:-8,html:`<tr><td>Final</td><td>${title}</td><td colspan="6" class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</td></tr>`};
+    const m=modelTeams(a,h,g.neutral);let best=-1,sp="—",tp="—",spl="—",tpl="—";
+    if(g.spread!==null&&g.spread!==undefined){
+      const pH=1-cdf((-g.spread-m.margin)/sd),homeSide=pH>=0.5,p=Math.max(pH,1-pH),e=ev110(p);best=Math.max(best,e);
+      spl=`${esc(g.home.abbr)} ${sgn(g.spread)}`;
+      sp=`<b class="${e>=0.02?"over":"pass"}">${esc(homeSide?g.home.abbr+" "+sgn(g.spread):g.away.abbr+" "+sgn(-g.spread))}</b> <small>${(p*100).toFixed(0)}%</small>`;
+    }
+    if(g.total!==null&&g.total!==undefined){
+      const pO=1-cdf((g.total-m.total)/sd),over=pO>=0.5,p=Math.max(pO,1-pO),e=ev110(p);best=Math.max(best,e);
+      tpl=g.total;tp=`<b class="${e>=0.02?(over?"over":"under"):"pass"}">${over?"Over":"Under"} ${g.total}</b> <small>${(p*100).toFixed(0)}%</small>`;
+    }
+    const mm=m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
+    return {best,html:`<tr><td>${time}</td><td>${title}</td><td>${spl}</td><td>${mm}</td><td>${sp}</td><td>${tpl}</td><td>${m.total.toFixed(1)}</td><td>${tp}</td></tr>`};
+  });
+  rows.sort((x,y)=>y.best-x.best);
+  body.innerHTML=rows.length?rows.map(r=>r.html).join(""):'<tr><td colspan="8" class="empty">No games found for today.</td></tr>';
+}
+fetch("data/schedule.json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{SCHED=j;renderToday()}).catch(()=>renderToday());
+$("psd").addEventListener("input",renderToday);
 </script>
 </body>
 </html>
