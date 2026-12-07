@@ -89,6 +89,26 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <section class="card" id="out"><h2>Your pick</h2><p class="empty">Fill in the form and hit “Build pick.”</p></section>
 </div>
 
+<section class="card" style="margin-top:16px" id="pollcard">
+<h2>Poll calculator (Real polls, FanDuel odds)</h2>
+<p class="empty" style="margin-top:0">Pick the poll type, enter the line and the odds shown for each side, and get a model probability and expected value. Game polls need the Team database loaded below. Player polls need the player data.</p>
+<div class="row"><div><label for="ptype">Poll type</label><select id="ptype"><option value="total">Total points (Over / Under)</option><option value="spread">Spread (pick the team to cover)</option><option value="player">Player to get X+</option></select></div><div></div></div>
+<div id="pg-game">
+<div class="row"><div><label for="pa">Away team</label><input id="pa" list="teamlist" placeholder="e.g. Alabama A&amp;M"></div><div><label for="ph">Home team</label><input id="ph" list="teamlist" placeholder="e.g. Mississippi St."></div></div>
+<div class="row"><div><label for="pneu">Court</label><select id="pneu"><option value="home">Home team has the court</option><option value="neutral">Neutral court</option></select></div><div><label for="psd">Std dev of result (points)</label><input id="psd" type="number" step="0.5" value="11"></div></div>
+<div class="row"><div><label for="pline" id="plinel">Line</label><input id="pline" type="number" step="0.5" placeholder="145.5"></div><div></div></div>
+<div class="row"><div><label for="po1" id="po1l">Over odds</label><input id="po1" type="number" step="1" value="-110"></div><div><label for="po2" id="po2l">Under odds</label><input id="po2" type="number" step="1" value="-110"></div></div>
+</div>
+<div id="pg-player" hidden>
+<div class="row"><div style="position:relative"><label for="ppl">Player</label><input id="ppl" autocomplete="off" placeholder="Start typing a name"><div id="sug2" class="sug" hidden></div></div><div><label for="pstat">Stat</label><select id="pstat"><option>Points</option><option selected>Rebounds</option><option>Assists</option><option>3-pointers made</option><option>Pts+Reb+Ast</option></select></div></div>
+<div class="row"><div><label for="pk">Threshold (X+)</label><input id="pk" type="number" step="1" value="3"></div><div><label for="po3">Odds to get it (Yes)</label><input id="po3" type="number" step="1" placeholder="-150"></div></div>
+</div>
+<div class="btns"><button class="p" id="pcalc">Calculate</button><button id="padd">Add to poll list</button></div>
+<div id="pres" style="margin-top:14px"></div>
+<div class="wrap"><table><thead><tr><th>Poll</th><th>Pick</th><th>Odds</th><th>Model</th><th>EV per $1</th><th></th></tr></thead><tbody id="plist"></tbody></table></div>
+<p class="empty" id="plistEmpty">No polls saved yet. The list ranks by expected value.</p>
+</section>
+
 <section class="card" style="margin-top:16px">
 <h2>Slate, ranked by confidence</h2>
 <div class="wrap"><table><thead><tr><th>Player</th><th>Stat</th><th>Line</th><th>Proj</th><th>Pick</th><th>Prob</th><th>Grade</th><th></th></tr></thead><tbody id="slate"></tbody></table></div>
@@ -134,7 +154,7 @@ function compute(){
     $("opp").value=oppPct.toFixed(1);
   }
   let extra=0,xnote="";
-  const oo=teams[$("oteam").value.trim().toLowerCase()],avg=teamAvg();
+  const oo=lookupTeam($("oteam").value),avg=teamAvg();
   if(oo&&avg&&(od>0||(tp>0&&op>0))){
     const s=$("stat").value,r=k=>oo[k]/avg[k]-1;
     if(s==="Points"||s==="Pts+Reb+Ast")extra+=0.15*r("ftrd")+0.1*r("efgd");
@@ -215,7 +235,7 @@ $("loadT").onclick=()=>{const t=parseTeams($("tpaste").value);const n=Object.key
   if(!n){$("tstat").textContent="Couldn’t read any rows. Copy the table straight from the T-Rank page, including every column.";return}
   Object.assign(teams,t);try{localStorage.setItem("hp-teams",JSON.stringify(teams))}catch(e){}
   fillList();$("tstat").textContent=`Loaded ${n} teams (${Object.keys(teams).length} stored).`};
-function pickTeam(){const p=teams[$("pteam").value.trim().toLowerCase()],o=teams[$("oteam").value.trim().toLowerCase()];
+function pickTeam(){const p=lookupTeam($("pteam").value),o=lookupTeam($("oteam").value);
   if(p)$("tpace").value=p.tempo;if(o){$("odef").value=o.adjde;$("opace").value=o.tempo}}
 $("pteam").oninput=pickTeam;$("oteam").oninput=pickTeam;
 /* ---------- ESPN player data (data/player_games.json) ---------- */
@@ -255,6 +275,110 @@ $("name").addEventListener("input",()=>{curPid=null;$("pinfo").textContent="";sh
 $("sug").addEventListener("click",e=>{const b=e.target.closest("button[data-pid]");if(b)selectPlayer(b.dataset.pid)});
 document.addEventListener("click",e=>{if(!e.target.closest("#sug")&&e.target.id!=="name")$("sug").hidden=true});
 $("stat").addEventListener("change",fillFromPlayer);
+/* ---------- team name matching (ESPN names vs Torvik names) ---------- */
+const ALIAS={"uconn":"connecticut","ole miss":"mississippi","miami":"miami fl","miami (oh)":"miami oh","nc state":"n c st","unc":"north carolina","pitt":"pittsburgh","umass":"massachusetts"};
+function nk(s){s=String(s||"").toLowerCase().replace(/\./g,"").replace(/\s+/g," ").trim();s=ALIAS[s]||s;return s.replace(/\bstate\b/g,"st").replace(/\bsaint\b/g,"st").replace(/[()]/g,"")}
+function lookupTeam(n){const k=nk(n);if(!k)return null;return teams[String(n).trim().toLowerCase()]||Object.values(teams).find(t=>nk(t.name)===k)||null}
+
+/* ---------- poll calculator ---------- */
+const D1_EFF=107.1;
+let polls=[];try{polls=JSON.parse(localStorage.getItem("hp-polls")||"[]")}catch(e){polls=[]}
+const dec=o=>o>0?1+o/100:1+100/(-o);
+const fmtO=o=>(o>0?"+":"")+o;
+function sideCalc(p,odds){ // p = model probability, odds = American
+  const d=dec(odds);return {p,odds,be:1/d,edge:p-1/d,ev:p*d-1};
+}
+function gameModel(){
+  const a=lookupTeam($("pa").value),h=lookupTeam($("ph").value);
+  if(!a||!h)return {err:"Load the Team database first, then choose both teams from the list. Names must match a team in it."};
+  const poss=(a.tempo+h.tempo)/2;
+  const ptsA=a.adjoe*h.adjde/D1_EFF*poss/100,ptsH=h.adjoe*a.adjde/D1_EFF*poss/100;
+  const hca=$("pneu").value==="home"?3:0;
+  return {a,h,poss,ptsA,ptsH,total:ptsA+ptsH,margin:ptsH-ptsA+hca};
+}
+function playerModel(){
+  if(!curPidP)return {err:"Search and click a player first (needs the player data)."};
+  const g=byPlayer.get(curPidP),f=STATF[$("pstat").value],k=parseFloat($("pk").value);
+  if(isNaN(k))return {err:"Enter the threshold, like 3 for 3+."};
+  const v=g.map(f),n=v.length,last=v.slice(-15),m=last.length;
+  let ws=0,wt=0;last.forEach((x,i)=>{const w=Math.pow(0.9,m-1-i);ws+=w*x;wt+=w});
+  const mean=ws/wt,mu=avg(v),sd0=m>1?Math.sqrt(last.reduce((s,x)=>s+(x-avg(last))**2,0)/(m-1)):1;
+  const sd=Math.max(sd0,0.15*mean,1);
+  const pn=1-cdf((k-0.5-mean)/sd);
+  const emp=(last.filter(x=>x>=k).length+1)/(m+2);
+  return {g,n,m,k,mean,pn,emp,p:0.5*pn+0.5*emp,name:g[g.length-1].player,stat:$("pstat").value,hit:last.filter(x=>x>=k).length};
+}
+function updPoll(){
+  const t=$("ptype").value;
+  $("pg-game").hidden=t==="player";$("pg-player").hidden=t!=="player";
+  if(t==="total"){$("plinel").textContent="Total line";$("po1l").textContent="Over odds";$("po2l").textContent="Under odds";$("pline").placeholder="145.5"}
+  if(t==="spread"){$("plinel").textContent="Home team spread (MSST -25.5 → enter -25.5; if the away team is favored, enter a positive number)";$("po1l").textContent="Away team odds";$("po2l").textContent="Home team odds";$("pline").placeholder="-25.5"}
+}
+function calcPoll(){
+  const t=$("ptype").value,out={type:t};
+  if(t==="player"){
+    const m=playerModel();if(m.err)return m;
+    const o=parseFloat($("po3").value);if(isNaN(o))return {err:"Enter the Yes odds shown for this poll."};
+    const y=sideCalc(m.p,o);
+    out.label=`${m.name}: ${m.k}+ ${m.stat}`;
+    out.sides=[{name:"Yes",...y}];
+    out.notes=[`Last ${m.m} games: hit ${m.k}+ in ${m.hit} of ${m.m}`,`Weighted recent average ${m.mean.toFixed(1)}`,`Model blends a bell-curve estimate (${(m.pn*100).toFixed(0)}%) with the actual hit rate (${(m.emp*100).toFixed(0)}%)`,`This does not yet adjust for tonight's opponent or minutes`];
+    return out;
+  }
+  const m=gameModel();if(m.err)return m;
+  const line=parseFloat($("pline").value),sd=parseFloat($("psd").value)||11;
+  const o1=parseFloat($("po1").value),o2=parseFloat($("po2").value);
+  if(isNaN(line)||isNaN(o1)||isNaN(o2))return {err:"Enter the line and both odds."};
+  const nm=`${m.a.name} @ ${m.h.name}`;
+  if(t==="total"){
+    const pOver=1-cdf((line-m.total)/sd);
+    out.label=`${nm}: total ${line}`;
+    out.sides=[{name:"Over",...sideCalc(pOver,o1)},{name:"Under",...sideCalc(1-pOver,o2)}];
+    out.notes=[`Model total ${m.total.toFixed(1)} (${m.a.name} ${m.ptsA.toFixed(1)}, ${m.h.name} ${m.ptsH.toFixed(1)}) at ${m.poss.toFixed(1)} possessions`,`Gap to the line: ${(m.total-line>=0?"+":"")+(m.total-line).toFixed(1)}`];
+  }else{
+    const pHome=1-cdf((-line-m.margin)/sd);
+    out.label=`${nm}: ${m.h.name} ${line>0?"+":""}${line}`;
+    out.sides=[{name:m.a.name,...sideCalc(1-pHome,o1)},{name:m.h.name,...sideCalc(pHome,o2)}];
+    out.notes=[`Model margin: ${m.h.name} by ${m.margin.toFixed(1)} (market says ${(-line).toFixed(1)})`,`Home court worth ${$("pneu").value==="home"?3:0} points in this model`];
+  }
+  const fair=out.sides.length===2?(1/dec(out.sides[0].odds))/((1/dec(out.sides[0].odds))+(1/dec(out.sides[1].odds))):null;
+  if(fair!==null)out.notes.push(`Market fair odds (vig removed): ${out.sides[0].name} ${(fair*100).toFixed(1)}%, ${out.sides[1].name} ${((1-fair)*100).toFixed(1)}%`);
+  return out;
+}
+function renderPoll(r){
+  const box=$("pres");
+  if(r.err){box.innerHTML=`<p class="under">${esc(r.err)}</p>`;return}
+  const best=[...r.sides].sort((a,b)=>b.ev-a.ev)[0];
+  const good=best.ev>=0.02;
+  r.best=best;r.good=good;
+  box.innerHTML=`<h2 style="margin-bottom:6px">${esc(r.label)}</h2>
+  <div class="pick ${good?"over":"pass"}">${good?esc(best.name):"No edge"}</div>
+  <div>${good?`Model ${(best.p*100).toFixed(1)}% vs break-even ${(best.be*100).toFixed(1)}% at ${fmtO(best.odds)}`:"Neither side beats the odds by enough to matter."}</div>
+  <div class="stats">${r.sides.map(s=>`<div class="stat"><b>${(s.p*100).toFixed(1)}%</b><small>${esc(s.name)} model</small></div><div class="stat"><b>${fmtO(s.odds)}</b><small>needs ${(s.be*100).toFixed(1)}%</small></div><div class="stat"><b class="${s.ev>=0?"over":"under"}">${(s.ev>=0?"+":"")+(s.ev*100).toFixed(1)}%</b><small>EV per $1</small></div>`).join("")}</div>
+  <ul class="why">${r.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>`;
+}
+function renderPolls(){
+  const rows=[...polls].sort((a,b)=>b.ev-a.ev);
+  $("plistEmpty").style.display=rows.length?"none":"block";
+  $("plist").innerHTML=rows.map(r=>{const i=polls.indexOf(r);return `<tr><td>${esc(r.label)}</td><td>${esc(r.pick)}</td><td>${fmtO(r.odds)}</td><td>${(r.p*100).toFixed(1)}%</td><td class="${r.ev>=0?"over":"under"}">${(r.ev>=0?"+":"")+(r.ev*100).toFixed(1)}%</td><td><button class="x" data-i="${i}" aria-label="Remove">✕</button></td></tr>`}).join("");
+}
+$("ptype").onchange=updPoll;
+$("pcalc").onclick=()=>renderPoll(calcPoll());
+$("padd").onclick=()=>{const r=calcPoll();renderPoll(r);if(r.err)return;const b=r.best;polls.push({label:r.label,pick:b.name,odds:b.odds,p:b.p,ev:b.ev});try{localStorage.setItem("hp-polls",JSON.stringify(polls))}catch(e){}renderPolls()};
+$("plist").onclick=e=>{const b=e.target.closest("button[data-i]");if(!b)return;polls.splice(+b.dataset.i,1);try{localStorage.setItem("hp-polls",JSON.stringify(polls))}catch(e2){}renderPolls()};
+/* player search for polls */
+let curPidP=null;
+function showSug2(){
+  const q=$("ppl").value.trim().toLowerCase(),box=$("sug2");
+  if(q.length<2||!roster.length){box.hidden=true;return}
+  const m=roster.filter(p=>p.lname.includes(q)).slice(0,8);
+  box.innerHTML=m.map(p=>`<button type="button" data-pid="${esc(p.pid)}">${esc(p.name)} <small>${esc(p.team||"")} · ${p.n} games</small></button>`).join("");
+  box.hidden=!m.length;
+}
+$("ppl").addEventListener("input",()=>{curPidP=null;showSug2()});
+$("sug2").addEventListener("click",e=>{const b=e.target.closest("button[data-pid]");if(!b)return;curPidP=b.dataset.pid;$("ppl").value=byPlayer.get(curPidP).slice(-1)[0].player;$("sug2").hidden=true});
+document.addEventListener("click",e=>{if(!e.target.closest("#sug2")&&e.target.id!=="ppl")$("sug2").hidden=true});
+updPoll();renderPolls();
 fillList();renderSlate();
 </script>
 </body>
