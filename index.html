@@ -93,6 +93,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <h2>Today's games: model vs the lines</h2>
 <p class="empty" id="tinfo" style="margin-top:0">Loading today's games…</p>
 <div class="wrap"><table><thead><tr><th>Time</th><th>Game</th><th>Spread line</th><th>Model margin</th><th>Spread pick</th><th>Total line</th><th>Model total</th><th>Total pick</th></tr></thead><tbody id="today"></tbody></table></div>
+<details id="thid" style="margin-top:10px" hidden><summary class="empty" id="thsum"></summary><div id="thlist" class="empty" style="margin-top:6px"></div></details>
 </section>
 
 <section class="card" style="margin-top:16px" id="pollcard">
@@ -126,7 +127,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 <p class="note">How it works: a recency-weighted game average is blended with the season average, then adjusted for minutes, matchup, location and rest. The spread of recent games gives a probability of clearing the line. Small samples are pulled toward 50%. This is a statistical estimate, not a guarantee, so please bet responsibly.</p>
-<p class="note" id="ver">Page version: v8 (today's games)</p>
+<p class="note" id="ver">Page version: v9 (hides games with no D-I team)</p>
 </main>
 
 <script>
@@ -430,14 +431,16 @@ function renderToday(){
   const games=SCHED.games.filter(g=>dayKey(new Date(g.start))===key).sort((x,y)=>new Date(x.start)-new Date(y.start));
   const upd=new Date(SCHED.updated).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const books=[...new Set(games.map(g=>g.book).filter(Boolean))].join(", ");
-  info.textContent=`${games.length} games today. Lines${books?" from "+books:""}, last updated ${upd}. Picks are model leads, not guarantees, and the lines may differ a little from the ones in your app.`;
+  info.textContent=`${games.length} games today (before hiding games with no D-I team). Lines${books?" from "+books:""}, last updated ${upd}. Picks are model leads, not guarantees, and the lines may differ a little from the ones in your app.`;
   if(!Object.keys(teams).length){body.innerHTML='<tr><td colspan="8" class="empty">Load the Torvik team ratings to see picks.</td></tr>';return}
   const sd=parseFloat($("psd").value)||11;
+  const hidden=[];
   const rows=games.map(g=>{
     const time=new Date(g.start).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
     const a=lookupTeam(g.away.name),h=lookupTeam(g.home.name);
     const title=`${esc(g.away.name)} @ ${esc(g.home.name)}${g.neutral?" (neutral)":""}`;
-    if(!a||!h)return {best:-9,html:`<tr><td>${time}</td><td>${title}</td><td colspan="6" class="empty">Team name not matched in the Torvik table (${esc(!a?g.away.name:g.home.name)}).</td></tr>`};
+    if(!a&&!h){hidden.push(`${g.away.name} @ ${g.home.name}`);return null}
+    if(!a||!h)return {best:-9,html:`<tr><td>${time}</td><td>${title}</td><td colspan="6" class="empty">No pick: ${esc(!a?g.away.name:g.home.name)} is not in the Torvik D-I table (a non-D-I opponent, or a name that doesn't match).</td></tr>`};
     if(g.state==="post")return {best:-8,html:`<tr><td>Final</td><td>${title}</td><td colspan="6" class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</td></tr>`};
     const m=modelTeams(a,h,g.neutral);let best=-1,sp="—",tp="—",spl="—",tpl="—";
     if(g.spread!==null&&g.spread!==undefined){
@@ -452,8 +455,12 @@ function renderToday(){
     const mm=m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     return {best,html:`<tr><td>${time}</td><td>${title}</td><td>${spl}</td><td>${mm}</td><td>${sp}</td><td>${tpl}</td><td>${m.total.toFixed(1)}</td><td>${tp}</td></tr>`};
   });
-  rows.sort((x,y)=>y.best-x.best);
-  body.innerHTML=rows.length?rows.map(r=>r.html).join(""):'<tr><td colspan="8" class="empty">No games found for today.</td></tr>';
+  const shown=rows.filter(Boolean);
+  shown.sort((x,y)=>y.best-x.best);
+  body.innerHTML=shown.length?shown.map(r=>r.html).join(""):'<tr><td colspan="8" class="empty">No games with a D-I team found for today.</td></tr>';
+  const det=$("thid");
+  det.hidden=!hidden.length;
+  if(hidden.length){$("thsum").textContent=`${hidden.length} game${hidden.length>1?"s":""} hidden (no D-I team found in the Torvik table)`;$("thlist").innerHTML=hidden.map(esc).join("<br>")}
 }
 fetch("data/schedule.json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{SCHED=j;renderToday()}).catch(()=>renderToday());
 $("psd").addEventListener("input",renderToday);
