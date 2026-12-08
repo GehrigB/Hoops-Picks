@@ -94,6 +94,11 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <p class="empty" id="tinfo" style="margin-top:0">Loading today's games…</p>
 <label for="confs" style="margin-top:0">Show games involving these conferences (Torvik codes, comma-separated)</label>
 <input id="confs" value="ACC, B10, B12, SEC, BE, P12" style="max-width:420px">
+<details id="oddsbox" style="margin:12px 0"><summary style="cursor:pointer">Sportsbook odds: FanDuel, DraftKings, Pinnacle (optional, uses your own free key)</summary>
+<p class="empty" style="margin-top:8px">Get a free key at <a href="https://the-odds-api.com" target="_blank" rel="noopener">the-odds-api.com</a>, paste it below, and the table will compare the model against real sportsbook lines. Your key is saved only in this browser and is sent only to the-odds-api.com. Each refresh costs about 2 credits from your own monthly allowance, and odds never refresh unless you press the button.</p>
+<div class="row"><div><label for="okey">Your Odds API key</label><input id="okey" type="password" autocomplete="off" placeholder="Paste your key"></div><div><label for="bk">Compare the model against</label><select id="bk"><option value="espn">ESPN feed</option><option value="fanduel">FanDuel</option><option value="draftkings">DraftKings</option><option value="pinnacle">Pinnacle</option></select></div></div>
+<div class="btns"><button class="p" id="osave">Save key and load odds</button><button id="orefresh">Refresh odds</button><button id="oclear">Remove key</button></div>
+<p class="empty" id="ostat"></p></details>
 <div class="wrap"><table><thead><tr><th>Time</th><th>Game</th><th>Spread line</th><th>Model margin</th><th>Spread pick</th><th>Total line</th><th>Model total</th><th>Total pick</th></tr></thead><tbody id="today"></tbody></table></div>
 <details id="thid" style="margin-top:10px" hidden><summary class="empty" id="thsum"></summary><div id="thlist" class="empty" style="margin-top:6px"></div></details>
 </section>
@@ -129,7 +134,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 <p class="note">How it works: a recency-weighted game average is blended with the season average, then adjusted for minutes, matchup, location and rest. The spread of recent games gives a probability of clearing the line. Small samples are pulled toward 50%. This is a statistical estimate, not a guarantee, so please bet responsibly.</p>
-<p class="note" id="ver">Page version: v14 (team abbreviations)</p>
+<p class="note" id="ver">Page version: v15 (sportsbook odds with your own key)</p>
 </main>
 
 <script>
@@ -425,6 +430,7 @@ function modelTeams(a,h,neutral){
   return {ptsA,ptsH,total:ptsA+ptsH,margin:ptsH-ptsA+(neutral?0:3)};
 }
 const ev110=p=>p*(1+100/110)-1;
+const evP=(p,o)=>p*dec(o)-1;
 function renderToday(){
   const body=$("today");if(!body)return;
   const info=$("tinfo");
@@ -436,6 +442,8 @@ function renderToday(){
   info.textContent=`${games.length} games today (before the conference filter). Lines${books?" from "+books:""}, last updated ${upd}. Picks are model leads, not guarantees, and the lines may differ a little from the ones in your app.`;
   if(!Object.keys(teams).length){body.innerHTML='<tr><td colspan="8" class="empty">Load the Torvik team ratings to see picks.</td></tr>';return}
   const sd=parseFloat($("psd").value)||11;
+  const bkSel=$("bk").value;
+  if(ODDS&&bkSel!=="espn")info.textContent+=` Comparing against ${bkSel==='draftkings'?'DraftKings':bkSel==='pinnacle'?'Pinnacle':'FanDuel'} where it has the game, ESPN otherwise.`;
   const hidden=[];
   const CONFS=new Set(($("confs").value||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
   const hasConf=Object.values(teams).some(t=>t.conf);
@@ -453,14 +461,27 @@ function renderToday(){
     if(!a||!h)return {t:t0,best:-9,html:`<tr><td>${time}</td><td>${title}</td><td colspan="6" class="empty">No pick: ${esc(!a?g.away.name:g.home.name)} is not in the Torvik D-I table (a non-D-I opponent, or a name that doesn't match).</td></tr>`};
     if(g.state==="post")return {t:t0,best:-8,html:`<tr><td>Final</td><td>${title}</td><td colspan="6" class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</td></tr>`};
     const m=modelTeams(a,h,g.neutral);let best=-1,sp="—",tp="—",spl="—",tpl="—";
-    if(g.spread!==null&&g.spread!==undefined){
-      const pH=1-cdf((-g.spread-m.margin)/sd),homeSide=pH>=0.5,p=Math.max(pH,1-pH),e=ev110(p);best=Math.max(best,e);
-      spl=`${esc(g.home.abbr)} ${sgn(g.spread)}`;
-      sp=`<b class="${e>=0.02?"over":"pass"}">${esc(homeSide?g.home.abbr+" "+sgn(g.spread):g.away.abbr+" "+sgn(-g.spread))}</b> <small>${(p*100).toFixed(0)}%</small>`;
+    const oe=(ODDS&&bkSel!=="espn")?findOdds(g):null,ol=oe?bookLines(oe):null;
+    const mini=(kind,used)=>{if(!ol)return "";const parts=[];
+      const espnV=kind==="spread"?g.spread:g.total;
+      if(used==="espn"&&espnV!==null&&espnV!==undefined)parts.push(`<b>ESPN ${kind==="spread"?sgn(espnV):espnV}</b>`);
+      BOOKS.forEach(([k,tag])=>{const L=ol[k]&&ol[k][kind];if(!L)return;const txt=`${tag} ${kind==="spread"?sgn(L.pt):L.pt}`;parts.push(k===used?`<b>${txt}</b>`:txt)});
+      return parts.length?`<br><small>${parts.join(" · ")}</small>`:""};
+    let spread=g.spread,spPr=null,spUsed="espn";
+    if(ol&&ol[bkSel]&&ol[bkSel].spread){spread=ol[bkSel].spread.pt;spPr=ol[bkSel].spread;spUsed=bkSel}
+    if(spread!==null&&spread!==undefined){
+      const pH=1-cdf((-spread-m.margin)/sd),homeSide=pH>=0.5,p=Math.max(pH,1-pH);
+      const pr=spPr?(homeSide?spPr.hp:spPr.ap):null,known=typeof pr==="number",e=evP(p,known?pr:-110);best=Math.max(best,e);
+      spl=`${esc(g.home.abbr)} ${sgn(spread)}`+mini("spread",spUsed);
+      sp=`<b class="${e>=0.02?"over":"pass"}">${esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread))}</b> <small>${(p*100).toFixed(0)}%${known?" · "+fmtO(pr):""}</small>`;
     }
-    if(g.total!==null&&g.total!==undefined){
-      const pO=1-cdf((g.total-m.total)/sd),over=pO>=0.5,p=Math.max(pO,1-pO),e=ev110(p);best=Math.max(best,e);
-      tpl=g.total;tp=`<b class="${e>=0.02?(over?"over":"under"):"pass"}">${over?"Over":"Under"} ${g.total}</b> <small>${(p*100).toFixed(0)}%</small>`;
+    let total=g.total,tPr=null,tUsed="espn";
+    if(ol&&ol[bkSel]&&ol[bkSel].total){total=ol[bkSel].total.pt;tPr=ol[bkSel].total;tUsed=bkSel}
+    if(total!==null&&total!==undefined){
+      const pO=1-cdf((total-m.total)/sd),over=pO>=0.5,p=Math.max(pO,1-pO);
+      const pr=tPr?(over?tPr.op:tPr.up):null,known=typeof pr==="number",e=evP(p,known?pr:-110);best=Math.max(best,e);
+      tpl=`${total}`+mini("total",tUsed);
+      tp=`<b class="${e>=0.02?(over?"over":"under"):"pass"}">${over?"Over":"Under"} ${total}</b> <small>${(p*100).toFixed(0)}%${known?" · "+fmtO(pr):""}</small>`;
     }
     const mm=m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     return {t:t0,best,html:`<tr><td>${time}</td><td>${title}</td><td>${spl}</td><td>${mm}</td><td>${sp}</td><td>${tpl}</td><td>${m.total.toFixed(1)}</td><td>${tp}</td></tr>`};
@@ -472,6 +493,56 @@ function renderToday(){
   det.hidden=!hidden.length;
   if(hidden.length){$("thsum").textContent=`${hidden.length} game${hidden.length>1?"s":""} hidden (no team from the selected conferences)`;$("thlist").innerHTML=hidden.map(esc).join("<br>")}
 }
+/* ---------- sportsbook odds (bring your own The Odds API key) ---------- */
+let ODDS=null,OKEY="";
+try{OKEY=localStorage.getItem("hp-okey")||"";const c=JSON.parse(localStorage.getItem("hp-odds")||"null");if(c&&Array.isArray(c.events))ODDS=c;const sb=localStorage.getItem("hp-bk");if(sb)$("bk").value=sb}catch(e){}
+const BOOKS=[["fanduel","FD"],["draftkings","DK"],["pinnacle","PIN"]];
+const nm=x=>String(x||"").toLowerCase().replace(/[.']/g,"").replace(/\s+/g," ").trim().replace(/\bstate\b/g,"st").replace(/\bsaint\b/g,"st");
+function teamMatch(espn,oddsName){const o=nm(oddsName);return [nm(espn),nk(espn)].some(x=>x&&(o===x||o.startsWith(x+" ")))}
+function findOdds(g){
+  if(!ODDS)return null;let best=null,bd=1e18;const t=new Date(g.start).getTime();
+  ODDS.events.forEach(e=>{
+    if(!teamMatch(g.home.name,e.home_team)||!teamMatch(g.away.name,e.away_team))return;
+    const d=Math.abs(new Date(e.commence_time).getTime()-t);if(d<=3*3600e3&&d<bd){bd=d;best=e}});
+  return best;
+}
+function bookLines(e){
+  const out={};(e.bookmakers||[]).forEach(b=>{
+    const o={},sp=(b.markets||[]).find(m=>m.key==="spreads"),tt=(b.markets||[]).find(m=>m.key==="totals");
+    if(sp){const h=sp.outcomes.find(x=>x.name===e.home_team),a=sp.outcomes.find(x=>x.name===e.away_team);
+      if(h&&typeof h.point==="number")o.spread={pt:h.point,hp:h.price,ap:a?a.price:null}}
+    if(tt){const ov=tt.outcomes.find(x=>x.name==="Over"),un=tt.outcomes.find(x=>x.name==="Under");
+      if(ov&&typeof ov.point==="number")o.total={pt:ov.point,op:ov.price,up:un?un.price:null}}
+    out[b.key]=o});
+  return out;
+}
+function oddsStatus(extra){
+  const el=$("ostat");
+  if(!ODDS){el.textContent=extra||(OKEY?"Key saved. Press Refresh odds to load lines.":"No key saved. Odds are optional; the table works without them.");return}
+  const t=new Date(ODDS.fetched).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  el.textContent=(extra?extra+" ":"")+`Odds last loaded ${t}: ${ODDS.events.length} games`+(ODDS.left?`, ${ODDS.left} credits left this month`:"")+(ODDS.last?` (last refresh cost ${ODDS.last})`:"")+".";
+}
+async function loadOdds(){
+  if(!OKEY){oddsStatus("Paste your Odds API key first.");return}
+  $("ostat").textContent="Loading odds…";
+  try{
+    const r=await fetch("https://api.the-odds-api.com/v4/sports/basketball_ncaab/odds/?apiKey="+encodeURIComponent(OKEY)+"&bookmakers=fanduel,draftkings,pinnacle&markets=spreads,totals&oddsFormat=american");
+    if(!r.ok){
+      oddsStatus(r.status===401?"The service rejected that key. Check that you copied it fully.":(r.status===429||r.status===422)?"Your monthly credits may be used up, or you're refreshing too fast. Try again later.":`The odds service returned an error (${r.status}).`);
+      return}
+    const ev=await r.json();
+    ODDS={fetched:Date.now(),events:ev,left:r.headers.get("x-requests-remaining"),last:r.headers.get("x-requests-last")};
+    try{localStorage.setItem("hp-odds",JSON.stringify(ODDS))}catch(e){}
+    if($("bk").value==="espn"){$("bk").value="fanduel";try{localStorage.setItem("hp-bk","fanduel")}catch(e){}}
+    oddsStatus("");renderToday();
+  }catch(e){oddsStatus("Couldn't reach the odds service. Check your connection and try again.")}
+}
+$("osave").onclick=()=>{const v=$("okey").value.trim();if(v){OKEY=v;try{localStorage.setItem("hp-okey",OKEY)}catch(e){}$("okey").value="";$("okey").placeholder="Key saved in this browser"}loadOdds()};
+$("orefresh").onclick=loadOdds;
+$("oclear").onclick=()=>{OKEY="";ODDS=null;try{localStorage.removeItem("hp-okey");localStorage.removeItem("hp-odds");localStorage.removeItem("hp-bk")}catch(e){}$("okey").value="";$("okey").placeholder="Paste your Odds API key";$("bk").value="espn";oddsStatus("Key and saved odds removed from this browser.");renderToday()};
+$("bk").addEventListener("change",()=>{try{localStorage.setItem("hp-bk",$("bk").value)}catch(e){}renderToday()});
+if(OKEY)$("okey").placeholder="Key saved in this browser (paste a new one to replace it)";
+oddsStatus("");
 fetch("data/schedule.json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{SCHED=j;renderToday()}).catch(()=>renderToday());
 try{const c=localStorage.getItem("hp-confs");if(c)$("confs").value=c}catch(e){}
 $("confs").addEventListener("input",()=>{try{localStorage.setItem("hp-confs",$("confs").value)}catch(e){}renderToday()});
