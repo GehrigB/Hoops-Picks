@@ -156,7 +156,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="histbody"></div>
 </div>
 </div>
-<p class="note" id="ver">Page version: v21 (poll game dropdown auto-loads odds)</p>
+<p class="note" id="ver">Page version: v22 (poll game dropdown uses today's schedule)</p>
 </main>
 
 <script>
@@ -474,6 +474,7 @@ function renderToday(){
   if(!SCHED){info.textContent="No schedule file yet. It appears after the first scheduled update runs (Actions tab).";body.innerHTML="";return}
   const key=dayKey(new Date());
   const games=SCHED.games.filter(g=>dayKey(new Date(g.start))===key).sort((x,y)=>new Date(x.start)-new Date(y.start));
+  fillPollGames(games);
   const upd=new Date(SCHED.updated).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const books=[...new Set(games.map(g=>g.book).filter(Boolean))].join(", ");
   info.textContent=`${games.length} games today (before the conference filter). Lines${books?" from "+books:""}, last updated ${upd}. Green = positive expected value (model chance beats the sportsbook chance after the vig), red = negative. Picks are not guarantees, and the lines may differ a little from the ones in your app.`;
@@ -680,10 +681,12 @@ function findOddsLoose(av,hv){
     const d=Math.abs(new Date(e.commence_time).getTime()-now);if(d<bd){bd=d;best=e}});
   return best;
 }
-function fillPollGames(){
-  const sel=$("pgame");if(!sel||!SCHED)return;const cur=sel.value,key=dayKey(new Date());
-  const gs=SCHED.games.filter(g=>dayKey(new Date(g.start))===key&&g.state!=="post").sort((a,b)=>new Date(a.start)-new Date(b.start));
-  sel.innerHTML='<option value="">Choose a game, or pick teams below</option>'+gs.map(g=>`<option value="${esc(g.id)}">${esc((g.away.abbr||g.away.name)+" @ "+(g.home.abbr||g.home.name))} · ${new Date(g.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}</option>`).join("");
+function fillPollGames(list){
+  const sel=$("pgame");if(!sel)return;
+  const gs=(list||(SCHED?SCHED.games.filter(g=>dayKey(new Date(g.start))===dayKey(new Date())):[])).slice().sort((a,b)=>new Date(a.start)-new Date(b.start));
+  const cur=sel.value;
+  sel.innerHTML=(gs.length?'<option value="">Choose a game (earliest first)</option>':'<option value="">No schedule loaded yet. Pick the teams below</option>')+
+    gs.map(g=>`<option value="${esc(g.id)}">${new Date(g.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · ${esc((g.away.abbr||g.away.name)+" @ "+(g.home.abbr||g.home.name))}${g.state==="post"?" (final)":g.state==="in"?" (live)":""}</option>`).join("");
   sel.value=cur;
 }
 function fillPollFromBook(){
