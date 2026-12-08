@@ -65,9 +65,9 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 
 <div class="tabs"><button id="tb-picks" class="on" type="button">Picks</button><button id="tb-hist" type="button">History</button></div>
 <div id="tab-picks">
-<div class="grid">
+<details id="psp" class="card" style="margin-bottom:16px"><summary style="cursor:pointer;font-size:20px;font-weight:700">Player Stat Pick</summary>
+<div class="grid" style="margin-top:14px">
 <section class="card">
-<h2>Player data</h2>
 <div class="row">
 <div style="position:relative"><label for="name">Player</label><input id="name" autocomplete="off" placeholder="Start typing a name"><div id="sug" class="sug" hidden></div></div>
 <div><label for="stat">Stat</label><select id="stat"><option>Points</option><option>Rebounds</option><option>Assists</option><option>3-pointers made</option><option>Pts+Reb+Ast</option></select></div>
@@ -98,6 +98,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 
 <section class="card" id="out"><h2>Your pick</h2><p class="empty">Fill in the form and hit “Build pick.”</p></section>
 </div>
+</details>
 
 <section class="card" style="margin-top:16px" id="todaycard">
 <h2>Today's games: model vs the lines</h2>
@@ -152,7 +153,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="histbody"></div>
 </div>
 </div>
-<p class="note" id="ver">Page version: v16 (history tab)</p>
+<p class="note" id="ver">Page version: v17 (Player Stat Pick dropdown, green/red picks)</p>
 </main>
 
 <script>
@@ -449,6 +450,7 @@ function modelTeams(a,h,neutral){
 }
 const ev110=p=>p*(1+100/110)-1;
 const evP=(p,o)=>p*dec(o)-1;
+const HIT=121/221; // -121 or better = 54.75% chance or higher shows green
 function renderToday(){
   const body=$("today");if(!body)return;
   const info=$("tinfo");
@@ -491,7 +493,7 @@ function renderToday(){
       const pH=1-cdf((-spread-m.margin)/sd),homeSide=pH>=0.5,p=Math.max(pH,1-pH);
       const pr=spPr?(homeSide?spPr.hp:spPr.ap):null,known=typeof pr==="number",e=evP(p,known?pr:-110);best=Math.max(best,e);
       spl=`${esc(g.home.abbr)} ${sgn(spread)}`+mini("spread",spUsed);
-      sp=`<b class="${e>=0.02?"over":"pass"}">${esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread))}</b> <small>${(p*100).toFixed(0)}%${known?" · "+fmtO(pr):""}</small>`;
+      sp=`<b class="${p>=HIT?"pos":"neg"}">${esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread))}</b> <small>${(p*100).toFixed(0)}%${known?" · "+fmtO(pr):""}</small>`;
     }
     let total=g.total,tPr=null,tUsed="espn";
     if(ol&&ol[bkSel]&&ol[bkSel].total){total=ol[bkSel].total.pt;tPr=ol[bkSel].total;tUsed=bkSel}
@@ -499,7 +501,7 @@ function renderToday(){
       const pO=1-cdf((total-m.total)/sd),over=pO>=0.5,p=Math.max(pO,1-pO);
       const pr=tPr?(over?tPr.op:tPr.up):null,known=typeof pr==="number",e=evP(p,known?pr:-110);best=Math.max(best,e);
       tpl=`${total}`+mini("total",tUsed);
-      tp=`<b class="${e>=0.02?(over?"over":"under"):"pass"}">${over?"Over":"Under"} ${total}</b> <small>${(p*100).toFixed(0)}%${known?" · "+fmtO(pr):""}</small>`;
+      tp=`<b class="${p>=HIT?"pos":"neg"}">${over?"Over":"Under"} ${total}</b> <small>${(p*100).toFixed(0)}%${known?" · "+fmtO(pr):""}</small>`;
     }
     const mm=m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     return {t:t0,best,html:`<tr><td>${time}</td><td>${title}</td><td>${spl}</td><td>${mm}</td><td>${sp}</td><td>${tpl}</td><td>${m.total.toFixed(1)}</td><td>${tp}</td></tr>`};
