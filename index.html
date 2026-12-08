@@ -116,12 +116,15 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 
 <section class="card" style="margin-top:16px" id="pollcard">
 <h2>Poll calculator (Real polls, FanDuel odds)</h2>
+<p class="empty" style="margin-top:0"><b>Real polls often use a different line than FanDuel.</b> Enter the FanDuel line and its odds from the Game Lines box, then put the poll's own number in the poll line box. The calculator moves the market's chance to the poll line and compares it with the model.</p>
 <p class="empty" style="margin-top:0">Pick the poll type, enter the line and the odds shown for each side, and get a model probability and expected value. Game polls need the Team database loaded below. Player polls need the player data.</p>
 <div class="row"><div><label for="ptype">Poll type</label><select id="ptype"><option value="total">Total points (Over / Under)</option><option value="spread">Spread (pick the team to cover)</option><option value="player">Player to get X+</option></select></div><div></div></div>
 <div id="pg-game">
+<div class="row"><div><label for="pgame">Today's game (fills the teams)</label><select id="pgame"><option value="">Choose a game, or pick teams below</option></select></div><div><label for="pbk">Sportsbook for the lines</label><select id="pbk"><option value="fanduel">FanDuel</option><option value="draftkings">DraftKings</option><option value="pinnacle">Pinnacle</option></select></div></div>
+<p class="empty" id="pbkst" style="margin:0 0 8px"></p>
 <div class="row"><div><label for="pa">Away team</label><input id="pa" list="teamlist" placeholder="e.g. Alabama A&amp;M"></div><div><label for="ph">Home team</label><input id="ph" list="teamlist" placeholder="e.g. Mississippi St."></div></div>
 <div class="row"><div><label for="pneu">Court</label><select id="pneu"><option value="home">Home team has the court</option><option value="neutral">Neutral court</option></select></div><div><label for="psd">Std dev of result (points)</label><input id="psd" type="number" step="0.5" value="11"></div></div>
-<div class="row"><div><label for="pline" id="plinel">Line</label><input id="pline" type="number" step="0.5" placeholder="145.5"></div><div></div></div>
+<div class="row"><div><label for="pline" id="plinel">Line</label><input id="pline" type="number" step="0.5" placeholder="145.5"></div><div><label for="ppoll" id="ppolll">Real poll line (only if it differs from the FanDuel line)</label><input id="ppoll" type="number" step="0.5" placeholder="leave blank if the same"></div></div>
 <div class="row"><div><label for="po1" id="po1l">Over odds</label><input id="po1" type="number" step="1" value="-110"></div><div><label for="po2" id="po2l">Under odds</label><input id="po2" type="number" step="1" value="-110"></div></div>
 </div>
 <div id="pg-player" hidden>
@@ -153,7 +156,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="histbody"></div>
 </div>
 </div>
-<p class="note" id="ver">Page version: v18 (EV picks: model chance vs book chance)</p>
+<p class="note" id="ver">Page version: v20 (poll auto-fills sportsbook lines)</p>
 </main>
 
 <script>
@@ -362,6 +365,8 @@ function updPoll(){
   if(t==="total"){$("plinel").textContent="Total line";$("po1l").textContent="Over odds";$("po2l").textContent="Under odds";$("pline").placeholder="145.5"}
   if(t==="spread"){$("plinel").textContent="Home team spread (MSST -25.5 → enter -25.5; if the away team is favored, enter a positive number)";$("po1l").textContent="Away team odds";$("po2l").textContent="Home team odds";$("pline").placeholder="-25.5"}
 }
+function invcdf(p){let lo=-8,hi=8;for(let i=0;i<60;i++){const m=(lo+hi)/2;if(cdf(m)<p)lo=m;else hi=m}return (lo+hi)/2}
+const fairAm=p=>p<0.5?Math.round(100*(1-p)/p):Math.round(-100*p/(1-p));
 function calcPoll(){
   const t=$("ptype").value,out={type:t};
   if(t==="player"){
@@ -378,17 +383,25 @@ function calcPoll(){
   const o1=parseFloat($("po1").value),o2=parseFloat($("po2").value);
   if(isNaN(line)||isNaN(o1)||isNaN(o2))return {err:"Enter the line and both odds."};
   const nm=`${m.a.name} @ ${m.h.name}`;
+  const pollL=parseFloat($("ppoll").value),alt=!isNaN(pollL)&&pollL!==line;
+  const L=alt?pollL:line;
+  // market chance at the poll line: take FanDuel's vig-free chance at its line, then slide the market's implied average to the poll line
+  let mk=null;
+  if(alt){const i1=1/dec(o1),i2=1/dec(o2),f1=i1/(i1+i2);   // f1 = fair chance of the first side (Over / Away)
+    if(t==="total"){const mu=line-sd*invcdf(1-f1);mk=1-cdf((pollL-mu)/sd)}       // chance of Over at poll line
+    else{const muM=-line-sd*invcdf(1-(1-f1));mk=1-cdf((-pollL-muM)/sd)}}           // chance home covers (second side)
   if(t==="total"){
-    const pOver=1-cdf((line-m.total)/sd);
-    out.label=`${nm}: total ${line}`;
-    out.sides=[{name:"Over",...sideCalc(pOver,o1)},{name:"Under",...sideCalc(1-pOver,o2)}];
-    out.notes=[`Model total ${m.total.toFixed(1)} (${m.a.name} ${m.ptsA.toFixed(1)}, ${m.h.name} ${m.ptsH.toFixed(1)}) at ${m.poss.toFixed(1)} possessions`,`Gap to the line: ${(m.total-line>=0?"+":"")+(m.total-line).toFixed(1)}`];
+    const pOver=1-cdf((L-m.total)/sd);
+    out.label=`${nm}: total ${L}`;
+    out.sides=mk===null?[{name:"Over",...sideCalc(pOver,o1)},{name:"Under",...sideCalc(1-pOver,o2)}]:[{name:"Over",...sideCalc(pOver,fairAm(mk))},{name:"Under",...sideCalc(1-pOver,fairAm(1-mk))}];
+    out.notes=[`Model total ${m.total.toFixed(1)} (${m.a.name} ${m.ptsA.toFixed(1)}, ${m.h.name} ${m.ptsH.toFixed(1)}) at ${m.poss.toFixed(1)} possessions`,`Gap to the line: ${(m.total-L>=0?"+":"")+(m.total-L).toFixed(1)}`];
   }else{
-    const pHome=1-cdf((-line-m.margin)/sd);
-    out.label=`${nm}: ${m.h.name} ${line>0?"+":""}${line}`;
-    out.sides=[{name:m.a.name,...sideCalc(1-pHome,o1)},{name:m.h.name,...sideCalc(pHome,o2)}];
-    out.notes=[`Model margin: ${m.h.name} by ${m.margin.toFixed(1)} (market says ${(-line).toFixed(1)})`,`Home court worth ${$("pneu").value==="home"?3:0} points in this model`];
+    const pHome=1-cdf((-L-m.margin)/sd);
+    out.label=`${nm}: ${m.h.name} ${L>0?"+":""}${L}`;
+    out.sides=mk===null?[{name:m.a.name,...sideCalc(1-pHome,o1)},{name:m.h.name,...sideCalc(pHome,o2)}]:[{name:m.a.name,...sideCalc(1-pHome,fairAm(1-mk))},{name:m.h.name,...sideCalc(pHome,fairAm(mk))}];
+    out.notes=[`Model margin: ${m.h.name} by ${m.margin.toFixed(1)} (market says ${(-L).toFixed(1)})`,`Home court worth ${$("pneu").value==="home"?3:0} points in this model`];
   }
+  if(mk!==null){out.notes.push(`Poll line ${L} differs from the FanDuel line ${line}. The market's chance moved to ${out.sides.map(x=>x.name+" "+(x.be*100).toFixed(1)+"%").join(", ")}, and EV assumes a payout at that fair price. Real's poll payout may differ, so treat EV as the model edge over the market.`);return out}
   const fair=out.sides.length===2?(1/dec(out.sides[0].odds))/((1/dec(out.sides[0].odds))+(1/dec(out.sides[1].odds))):null;
   if(fair!==null)out.notes.push(`Market fair odds (vig removed): ${out.sides[0].name} ${(fair*100).toFixed(1)}%, ${out.sides[1].name} ${((1-fair)*100).toFixed(1)}%`);
   return out;
@@ -558,7 +571,7 @@ async function loadOdds(){
     ODDS={fetched:Date.now(),events:ev,left:r.headers.get("x-requests-remaining"),last:r.headers.get("x-requests-last")};
     try{localStorage.setItem("hp-odds",JSON.stringify(ODDS))}catch(e){}
     if($("bk").value==="espn"){$("bk").value="fanduel";try{localStorage.setItem("hp-bk","fanduel")}catch(e){}}
-    oddsStatus("");renderToday();
+    oddsStatus("");renderToday();fillPollFromBook();
   }catch(e){oddsStatus("Couldn't reach the odds service. Check your connection and try again.")}
 }
 $("osave").onclick=()=>{const v=$("okey").value.trim();if(v){OKEY=v;try{localStorage.setItem("hp-okey",OKEY)}catch(e){}$("okey").value="";$("okey").placeholder="Key saved in this browser"}loadOdds()};
@@ -567,7 +580,7 @@ $("oclear").onclick=()=>{OKEY="";ODDS=null;try{localStorage.removeItem("hp-okey"
 $("bk").addEventListener("change",()=>{try{localStorage.setItem("hp-bk",$("bk").value)}catch(e){}renderToday()});
 if(OKEY)$("okey").placeholder="Key saved in this browser (paste a new one to replace it)";
 oddsStatus("");
-fetch("data/schedule.json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{SCHED=j;renderToday()}).catch(()=>renderToday());
+fetch("data/schedule.json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{SCHED=j;renderToday();fillPollGames()}).catch(()=>renderToday());
 try{const c=localStorage.getItem("hp-confs");if(c)$("confs").value=c}catch(e){}
 $("confs").addEventListener("input",()=>{try{localStorage.setItem("hp-confs",$("confs").value)}catch(e){}renderToday()});
 $("psd").addEventListener("input",renderToday);
@@ -660,6 +673,43 @@ function renderHist(){
       return `<tr><td>${o.date}</td><td>${esc(ab(r.away))} @ ${esc(ab(r.home))}</td><td>${r.final.away}–${r.final.home}</td><td>${esc(ab(r.home))} ${sl}</td><td>${r.model.margin>=0?esc(ab(r.home))+" -":esc(ab(r.away))+" -"}${Math.abs(r.model.margin).toFixed(1)}</td><td>${c(o.sp)}</td><td>${r.total==null?"–":r.total}</td><td>${r.model.total.toFixed(1)}</td><td>${c(o.to)}</td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html;
 }
+/* ---------- poll calculator: auto-fill the sportsbook line and odds ---------- */
+function findOddsLoose(av,hv){
+  if(!ODDS)return null;let best=null,bd=1e18;const now=Date.now();
+  ODDS.events.forEach(e=>{if(!teamMatch(hv,e.home_team)||!teamMatch(av,e.away_team))return;
+    const d=Math.abs(new Date(e.commence_time).getTime()-now);if(d<bd){bd=d;best=e}});
+  return best;
+}
+function fillPollGames(){
+  const sel=$("pgame");if(!sel||!SCHED)return;const cur=sel.value,key=dayKey(new Date());
+  const gs=SCHED.games.filter(g=>dayKey(new Date(g.start))===key&&g.state!=="post").sort((a,b)=>new Date(a.start)-new Date(b.start));
+  sel.innerHTML='<option value="">Choose a game, or pick teams below</option>'+gs.map(g=>`<option value="${esc(g.id)}">${esc((g.away.abbr||g.away.name)+" @ "+(g.home.abbr||g.home.name))} · ${new Date(g.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}</option>`).join("");
+  sel.value=cur;
+}
+function fillPollFromBook(){
+  const st=$("pbkst");if(!st)return;const t=$("ptype").value;
+  if(t==="player"){st.textContent="";return}
+  if(!ODDS){st.textContent="Paste your Odds API key in the Today's games card and press Refresh odds to auto-fill the lines.";return}
+  const av=$("pa").value.trim(),hv=$("ph").value.trim();
+  if(!av||!hv){st.textContent="Choose a game or both teams to auto-fill the lines.";return}
+  const sg=SCHED&&SCHED.games.find(x=>x.id===$("pgame").value);
+  const e=sg?findOdds(sg):findOddsLoose(av,hv);
+  if(!e){st.textContent="No sportsbook lines found for this game. Enter the line and odds by hand.";return}
+  const L=bookLines(e),k=$("pbk").value,kind=t==="total"?"total":"spread",nmB={fanduel:"FanDuel",draftkings:"DraftKings",pinnacle:"Pinnacle"};
+  const all=BOOKS.map(([b])=>{const x=L[b]&&L[b][kind];return x?`${nmB[b]} ${kind==="spread"?sgn(x.pt):x.pt}`:null}).filter(Boolean).join(" · ");
+  const x=L[k]&&L[k][kind];
+  if(!x){st.textContent=`${nmB[k]} doesn't have this ${kind} right now. Available: ${all||"none"}.`;return}
+  $("pline").value=x.pt;
+  if(kind==="total"){$("po1").value=x.op;$("po2").value=x.up}else{$("po1").value=x.ap;$("po2").value=x.hp}
+  st.textContent=`Filled from ${nmB[k]}. All books: ${all}. Now enter only the poll's line below, if it differs.`;
+}
+["pa","ph"].forEach(i=>{$(i).addEventListener("change",fillPollFromBook);$(i).addEventListener("input",fillPollFromBook)});
+$("ptype").addEventListener("change",fillPollFromBook);$("pbk").addEventListener("change",fillPollFromBook);
+$("pgame").addEventListener("change",()=>{const g=SCHED&&SCHED.games.find(x=>x.id===$("pgame").value);
+  if(g){$("pa").value=g.away.name;$("ph").value=g.home.name;$("pneu").value=g.neutral?"neutral":"home"}fillPollFromBook()});
+try{const b=localStorage.getItem("hp-pbk");if(b)$("pbk").value=b}catch(e){}
+$("pbk").addEventListener("change",()=>{try{localStorage.setItem("hp-pbk",$("pbk").value)}catch(e){}});
+fillPollFromBook();
 $("confs").addEventListener("input",()=>{if(!$("tab-hist").hidden)renderHist()});
 </script>
 </body>
