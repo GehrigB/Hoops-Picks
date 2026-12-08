@@ -131,13 +131,16 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <h3 style="margin:18px 0 4px">Over / Under</h3>
 <div class="row"><div><label for="topoll">Real poll total. Blank = use the sportsbook line.</label><input id="topoll" type="number" step="0.5" placeholder="e.g. 155.5"></div><div></div></div>
 <div class="wrap" id="tores"></div>
-<h3 style="margin:18px 0 4px">Player to get X+</h3>
+<h3 style="margin:18px 0 4px">Player to get X+ (best EV pick)</h3>
+<p class="empty" style="margin-top:0">Real pays more points the less a player is picked: the most-picked player is worth 10 points, the 5th is worth 50, and 10th or lower is worth 100. Add each player from the poll with his rank in the list, and the calculator ranks them by expected points (hit chance × points).</p>
 <div id="pg-player">
-<div class="row"><div style="position:relative"><label for="ppl">Player</label><input id="ppl" autocomplete="off" placeholder="Start typing a name"><div id="sug2" class="sug" hidden></div></div><div><label for="pstat">Stat</label><select id="pstat"><option>Points</option><option selected>Rebounds</option><option>Assists</option><option>3-pointers made</option></select></div></div>
-<div class="row"><div><label for="pk">Threshold (X+)</label><input id="pk" type="number" step="1" value="3"></div><div><label for="po3">Odds to get it (Yes)</label><input id="po3" type="number" step="1" placeholder="-150"></div></div>
+<div class="row"><div><label for="pstat">Stat</label><select id="pstat"><option>Points</option><option selected>Rebounds</option><option>Assists</option><option>3-pointers made</option></select></div><div><label for="pk">Threshold (X+, like 11 for 11+ points)</label><input id="pk" type="number" step="1" value="3"></div></div>
+<div class="row"><div style="position:relative"><label for="ppl">Player</label><input id="ppl" autocomplete="off" placeholder="Start typing a name"><div id="sug2" class="sug" hidden></div></div><div><label for="prank">Place in the poll (1 = most picked)</label><input id="prank" type="number" step="1" min="1" value="1"></div></div>
+<div class="row"><div><label for="pmiss">Points lost on a miss (0 if you just score nothing)</label><input id="pmiss" type="number" step="1" min="0" value="0"></div><div></div></div>
 </div>
-<div class="btns"><button class="p" id="pcalc">Calculate player poll</button><button id="padd">Add to saved list</button></div>
-<div id="pres" style="margin-top:14px"></div>
+<div class="btns"><button class="p" id="pcadd">Add player</button><button id="pcclear">Clear list</button></div>
+<div class="wrap"><table><thead><tr><th>Place</th><th>Player</th><th>Hit chance</th><th>Last games</th><th>Points if hit</th><th>Expected points</th><th></th></tr></thead><tbody id="pclist"></tbody></table></div>
+<p class="note" id="pcnote" style="margin-top:6px"></p>
 <h3 style="margin:18px 0 4px">Saved polls</h3>
 <div class="wrap"><table><thead><tr><th>Poll</th><th>Pick</th><th>Odds</th><th>Model</th><th>EV per $1</th><th></th></tr></thead><tbody id="plist"></tbody></table></div>
 <p class="empty" id="plistEmpty">Nothing saved yet. The list ranks by expected value.</p>
@@ -162,7 +165,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="histbody"></div>
 </div>
 </div>
-<p class="note" id="ver">Page version: v23 (EV calculator)</p>
+<p class="note" id="ver">Page version: v24 (player poll best expected points)</p>
 </main>
 
 <script>
@@ -353,9 +356,9 @@ function gameModel(){
   const hca=$("pneu").value==="home"?3:0;
   return {a,h,poss,ptsA,ptsH,total:ptsA+ptsH,margin:ptsH-ptsA+hca};
 }
-function playerModel(){
-  if(!curPidP)return {err:"Search and click a player first (needs the player data)."};
-  const g=byPlayer.get(curPidP),f=STATF[$("pstat").value],k=parseFloat($("pk").value);
+function playerModel(pid,stat,k){
+  if(!pid||!byPlayer.get(pid))return {err:"Search and click a player first (needs the player data)."};
+  const g=byPlayer.get(pid),f=STATF[stat];
   if(isNaN(k))return {err:"Enter the threshold, like 3 for 3+."};
   const v=g.map(f),n=v.length,last=v.slice(-15),m=last.length;
   let ws=0,wt=0;last.forEach((x,i)=>{const w=Math.pow(0.9,m-1-i);ws+=w*x;wt+=w});
@@ -363,16 +366,10 @@ function playerModel(){
   const sd=Math.max(sd0,0.15*mean,1);
   const pn=1-cdf((k-0.5-mean)/sd);
   const emp=(last.filter(x=>x>=k).length+1)/(m+2);
-  return {g,n,m,k,mean,pn,emp,p:0.5*pn+0.5*emp,name:g[g.length-1].player,stat:$("pstat").value,hit:last.filter(x=>x>=k).length};
+  return {g,n,m,k,mean,pn,emp,p:0.5*pn+0.5*emp,name:g[g.length-1].player,team:g[g.length-1].team,stat:stat,hit:last.filter(x=>x>=k).length};
 }
 function invcdf(p){let lo=-8,hi=8;for(let i=0;i<60;i++){const m=(lo+hi)/2;if(cdf(m)<p)lo=m;else hi=m}return (lo+hi)/2}
 const fairAm=p=>{p=Math.min(.99,Math.max(.01,p));return p<0.5?Math.round(100*(1-p)/p):Math.round(-100*p/(1-p))};
-function calcPlayer(){
-  const m=playerModel();if(m.err)return m;
-  const o=parseFloat($("po3").value);if(isNaN(o))return {err:"Enter the Yes odds shown for this poll."};
-  return {type:"player",label:`${m.name}: ${m.k}+ ${m.stat}`,sides:[{name:"Yes",...sideCalc(m.p,o)}],
-    notes:[`Last ${m.m} games: hit ${m.k}+ in ${m.hit} of ${m.m}`,`Weighted recent average ${m.mean.toFixed(1)}`,`Model blends a bell-curve estimate (${(m.pn*100).toFixed(0)}%) with the actual hit rate (${(m.emp*100).toFixed(0)}%)`,`This does not yet adjust for tonight's opponent or minutes`]};
-}
 function renderPoll(r){
   const box=$("pres");
   if(r.err){box.innerHTML=`<p class="under">${esc(r.err)}</p>`;return}
@@ -390,8 +387,6 @@ function renderPolls(){
   $("plistEmpty").style.display=rows.length?"none":"block";
   $("plist").innerHTML=rows.map(r=>{const i=polls.indexOf(r);return `<tr><td>${esc(r.label)}</td><td>${esc(r.pick)}</td><td>${fmtO(r.odds)}</td><td>${(r.p*100).toFixed(1)}%</td><td class="${r.ev>=0?"over":"under"}">${(r.ev>=0?"+":"")+(r.ev*100).toFixed(1)}%</td><td><button class="x" data-i="${i}" aria-label="Remove">✕</button></td></tr>`}).join("");
 }
-$("pcalc").onclick=()=>renderPoll(calcPlayer());
-$("padd").onclick=()=>{const r=calcPlayer();renderPoll(r);if(r.err)return;const b=r.best;polls.push({label:r.label,pick:b.name,odds:b.odds,p:b.p,ev:b.ev});try{localStorage.setItem("hp-polls",JSON.stringify(polls))}catch(e){}renderPolls()};
 $("plist").onclick=e=>{const b=e.target.closest("button[data-i]");if(!b)return;polls.splice(+b.dataset.i,1);try{localStorage.setItem("hp-polls",JSON.stringify(polls))}catch(e2){}renderPolls()};
 /* player search for polls */
 let curPidP=null;
@@ -640,6 +635,29 @@ function renderHist(){
       return `<tr><td>${o.date}</td><td>${esc(ab(r.away))} @ ${esc(ab(r.home))}</td><td>${r.final.away}–${r.final.home}</td><td>${esc(ab(r.home))} ${sl}</td><td>${r.model.margin>=0?esc(ab(r.home))+" -":esc(ab(r.away))+" -"}${Math.abs(r.model.margin).toFixed(1)}</td><td>${c(o.sp)}</td><td>${r.total==null?"–":r.total}</td><td>${r.model.total.toFixed(1)}</td><td>${c(o.to)}</td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html;
 }
+/* ---------- player poll: best expected points ---------- */
+let PC=[];
+const ptsFor=r=>Math.min(100,Math.max(10,Math.round(r)*10));
+function renderPC(){
+  const body=$("pclist");if(!body)return;
+  const stat=$("pstat").value,k=parseFloat($("pk").value),loss=parseFloat($("pmiss").value)||0;
+  const rows=PC.map((c,i)=>{const m=playerModel(c.pid,stat,k);if(m.err)return {i,c,err:m.err};const pts=ptsFor(c.rank);return {i,c,m,pts,ev:m.p*pts-(1-m.p)*loss}});
+  const ok=rows.filter(r=>!r.err).sort((a,b)=>b.ev-a.ev),bad=rows.filter(r=>r.err);
+  body.innerHTML=ok.map((r,n)=>`<tr${n===0?' style="font-weight:700"':""}><td><input class="prk" data-i="${r.i}" type="number" min="1" step="1" value="${r.c.rank}" style="width:64px"></td><td>${n===0?"★ ":""}${esc(r.m.name)} <small>${esc(r.m.team||"")}</small></td><td>${(r.m.p*100).toFixed(1)}%</td><td>${r.m.hit} of ${r.m.m}</td><td>${r.pts}</td><td class="${r.ev>0?"pos":"neg"}">${r.ev.toFixed(1)}</td><td><button class="x" data-r="${r.i}" aria-label="Remove">✕</button></td></tr>`).join("")+
+    bad.map(r=>`<tr><td>${r.c.rank}</td><td colspan="5" class="empty">${esc(r.c.name)}: ${esc(r.err)}</td><td><button class="x" data-r="${r.i}">✕</button></td></tr>`).join("");
+  $("pcnote").textContent=ok.length?`Best pick: ${ok[0].m.name} (${ok[0].m.stat} ${isNaN(k)?"":k+"+"}) with ${ok[0].ev.toFixed(1)} expected points.`+(ok.length>1?` Next best: ${ok[1].m.name} at ${ok[1].ev.toFixed(1)}.`:""):(PC.length?"":"Add the players from the poll to rank them.");
+}
+$("pcadd").onclick=()=>{
+  if(!curPidP){$("pcnote").textContent="Search and click a player in the box first.";return}
+  const rk=Math.max(1,parseInt($("prank").value)||PC.length+1),g=byPlayer.get(curPidP);
+  PC=PC.filter(c=>c.pid!==curPidP);PC.push({pid:curPidP,rank:rk,name:g[g.length-1].player});
+  curPidP=null;$("ppl").value="";$("prank").value=PC.length+1;renderPC();
+};
+$("pcclear").onclick=()=>{PC=[];$("prank").value=1;renderPC()};
+$("pclist").addEventListener("change",e=>{const i=e.target.closest("input.prk");if(!i)return;PC[+i.dataset.i].rank=Math.max(1,parseInt(i.value)||1);renderPC()});
+$("pclist").addEventListener("click",e=>{const b=e.target.closest("button[data-r]");if(!b)return;PC.splice(+b.dataset.r,1);renderPC()});
+["pstat","pk","pmiss"].forEach(i=>$(i).addEventListener("input",renderPC));
+renderPC();
 /* ---------- EV calculator: sportsbook lines ---------- */
 function findOddsLoose(av,hv){
   if(!ODDS)return null;let best=null,bd=1e18;const now=Date.now();
