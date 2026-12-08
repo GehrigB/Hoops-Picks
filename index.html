@@ -47,6 +47,14 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 .sug button:hover{background:var(--bg)}
 .sug small{color:var(--mute)}
 #pinfo{color:var(--mute);font-size:12.5px;margin:6px 0 0}
+.tabs{display:flex;gap:8px;margin:0 0 16px}
+.tabs button{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 18px;font:inherit;font-weight:600;cursor:pointer}
+.tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.hstat{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.hstat div{border:1px solid var(--line);border-radius:10px;padding:10px}
+.hstat b{display:block;font-size:20px}
+.hstat span{color:var(--mute);font-size:12.5px}
+.pos{color:var(--good)}.neg{color:var(--bad)}
 </style>
 </head>
 <body>
@@ -55,6 +63,8 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <p class="sub">Search a player, add the prop line, get a projection, a probability, and a pick for college basketball player props.</p>
 <p class="sub" id="dstat" style="margin-top:-10px;font-size:13px">Loading player data…</p>
 
+<div class="tabs"><button id="tb-picks" class="on" type="button">Picks</button><button id="tb-hist" type="button">History</button></div>
+<div id="tab-picks">
 <div class="grid">
 <section class="card">
 <h2>Player data</h2>
@@ -134,7 +144,15 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 <p class="note">How it works: a recency-weighted game average is blended with the season average, then adjusted for minutes, matchup, location and rest. The spread of recent games gives a probability of clearing the line. Small samples are pulled toward 50%. This is a statistical estimate, not a guarantee, so please bet responsibly.</p>
-<p class="note" id="ver">Page version: v15 (sportsbook odds with your own key)</p>
+</div>
+<div id="tab-hist" hidden>
+<div class="card">
+<h2 style="margin-top:0">Model vs sportsbook line</h2>
+<p class="sub" id="hinfo" style="font-size:13px"></p>
+<div id="histbody"></div>
+</div>
+</div>
+<p class="note" id="ver">Page version: v16 (history tab)</p>
 </main>
 
 <script>
@@ -547,6 +565,96 @@ fetch("data/schedule.json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>
 try{const c=localStorage.getItem("hp-confs");if(c)$("confs").value=c}catch(e){}
 $("confs").addEventListener("input",()=>{try{localStorage.setItem("hp-confs",$("confs").value)}catch(e){}renderToday()});
 $("psd").addEventListener("input",renderToday);
+
+/* ---------- History tab: how the model did vs the sportsbook line (data/history.json) ---------- */
+let HIST=null;
+function showTab(t){
+  $("tab-picks").hidden=t!=="picks";$("tab-hist").hidden=t!=="hist";
+  $("tb-picks").classList.toggle("on",t==="picks");$("tb-hist").classList.toggle("on",t==="hist");
+  if(t==="hist")renderHist();
+}
+$("tb-picks").onclick=()=>showTab("picks");$("tb-hist").onclick=()=>showTab("hist");
+fetch("data/history.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{HIST=j;if(!$("tab-hist").hidden)renderHist()}).catch(()=>{});
+function renderHist(){
+  const body=$("histbody"),info=$("hinfo");if(!body)return;
+  if(!HIST){info.textContent="";body.innerHTML='<p class="empty">No history file yet. It starts after the next scheduled update runs (Actions tab) and fills in as games finish.</p>';return}
+  const sd=parseFloat($("psd").value)||11;
+  const CONFS=new Set(($("confs").value||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
+  const inC=c=>!!(c&&CONFS.has(String(c).toLowerCase()));
+  const all=Object.values(HIST.games||{});
+  const done=all.filter(r=>r.final&&r.model);
+  const recs=done.filter(r=>CONFS.size===0||inC(r.away&&r.away.conf)||inC(r.home&&r.home.conf)).sort((a,b)=>new Date(a.start)-new Date(b.start));
+  const pend=all.filter(r=>!r.final&&r.model).length;
+  info.textContent=`${recs.length} finished games tracked (conference filter applied), ${pend} waiting on a final score. Predictions are saved before tip-off from the last snapshot, so this is a fair out-of-sample test. Lines are the ones ESPN showed, usually DraftKings.`;
+  if(!recs.length){body.innerHTML='<p class="empty">Nothing finished yet. Check back after today\'s games end and the next update runs.</p>';return}
+  const U=r=>r==="W"?100/110:r==="L"?-1:0;
+  const ev=recs.map(r=>{
+    const am=r.final.home-r.final.away,at=r.final.home+r.final.away,o={r,am,at,date:dayKey(new Date(r.start))};
+    if(r.spread!=null){
+      o.spLine=-r.spread;                 // line's predicted home margin
+      o.spErrM=Math.abs(r.model.margin-am);o.spErrL=Math.abs(o.spLine-am);
+      const cov=am+r.spread,pickH=r.model.margin+r.spread>0;
+      o.sp=cov===0?"P":((cov>0)===pickH?"W":"L");
+      o.spP=Math.max(cdf((r.model.margin-o.spLine)/sd),1-cdf((r.model.margin-o.spLine)/sd));
+    }
+    if(r.total!=null){
+      o.toErrM=Math.abs(r.model.total-at);o.toErrL=Math.abs(r.total-at);
+      const pickO=r.model.total>r.total;
+      o.to=at===r.total?"P":((at>r.total)===pickO?"W":"L");
+      o.toP=cdf(Math.abs(r.model.total-r.total)/sd);
+    }
+    return o;
+  });
+  const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+  const f1=x=>x==null?"–":x.toFixed(2);
+  const rec=(arr,k)=>{const x=arr.filter(o=>o[k]);const w=x.filter(o=>o[k]==="W").length,l=x.filter(o=>o[k]==="L").length,p=x.filter(o=>o[k]==="P").length;
+    const u=x.reduce((s,o)=>s+U(o[k]),0);return {n:x.length,w,l,p,u,pct:w+l?w/(w+l):null}};
+  const unit=u=>`<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u.toFixed(1)}u</span>`;
+  const pct=x=>x==null?"–":(x*100).toFixed(1)+"%";
+  const section=(label,k,eM,eL,pk,bias)=>{
+    const g=ev.filter(o=>o[eM]!=null);
+    const R=rec(ev,k),mae_m=avg(g.map(o=>o[eM])),mae_l=avg(g.map(o=>o[eL]));
+    const closer=g.filter(o=>o[eM]<o[eL]).length,lc=g.filter(o=>o[eL]<o[eM]).length;
+    const hi=(th)=>{const x=ev.filter(o=>o[k]&&o[pk]>=th);const w=x.filter(o=>o[k]==="W").length,l=x.filter(o=>o[k]==="L").length;return {n:x.length,w,l,u:x.reduce((s,o)=>s+U(o[k]),0)}};
+    const h55=hi(.55),h60=hi(.60);
+    const b=avg(g.map(o=>bias(o)));
+    let verdict;
+    if(g.length<30)verdict=`Only ${g.length} games so far. Too early to say anything. Aim for 100 or more.`;
+    else if(mae_m<mae_l)verdict=`Model is closer on average by ${(mae_l-mae_m).toFixed(2)} points. Closer on ${closer} games, line closer on ${lc}.`;
+    else verdict=`The sportsbook line is closer on average by ${(mae_m-mae_l).toFixed(2)} points. Model closer on ${closer} games, line closer on ${lc}.`;
+    return `<h3 style="margin:18px 0 4px">${label}</h3><p style="margin:0 0 6px">${verdict}</p>
+<div class="hstat">
+<div><b>${f1(mae_m)}</b><span>Model avg miss (pts)</span></div>
+<div><b>${f1(mae_l)}</b><span>Line avg miss (pts)</span></div>
+<div><b>${R.w}-${R.l}${R.p?"-"+R.p:""}</b><span>Model picks vs line (${pct(R.pct)}, need 52.4% to break even)</span></div>
+<div><b>${unit(R.u)}</b><span>Units at -110</span></div>
+<div><b>${h55.w}-${h55.l}</b><span>Picks at 55%+ confidence (${unit(h55.u)})</span></div>
+<div><b>${h60.w}-${h60.l}</b><span>Picks at 60%+ confidence (${unit(h60.u)})</span></div>
+<div><b>${b==null?"–":(b>=0?"+":"")+b.toFixed(2)}</b><span>${label==="Spread"?"Model avg lean toward home (pts, vs actual)":"Model total minus actual (pts, avg)"}</span></div>
+</div>`;
+  };
+  let html=section("Spread","sp","spErrM","spErrL","spP",o=>o.r.model.margin-o.am)+section("Total","to","toErrM","toErrL","toP",o=>o.r.model.total-o.at);
+  // cumulative units chart
+  let cum=0;const pts=ev.map(o=>{cum+=(o.sp?U(o.sp):0)+(o.to?U(o.to):0);return cum});
+  if(pts.length>1){
+    const W=640,H=140,mn=Math.min(0,...pts),mx=Math.max(0,...pts),rng=(mx-mn)||1;
+    const X=i=>10+i*(W-20)/(pts.length-1),Y=v=>H-10-(v-mn)/rng*(H-20);
+    html+=`<h3 style="margin:18px 0 4px">Cumulative units (spread + total picks, -110)</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px" role="img" aria-label="Cumulative units"><line x1="10" x2="${W-10}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${pts.map((v,i)=>X(i).toFixed(1)+","+Y(v).toFixed(1)).join(" ")}"/></svg><p class="note" style="margin-top:2px">Ends at ${unit(cum)} after ${ev.length} games.</p>`;
+  }
+  // daily table
+  const days={};ev.forEach(o=>{const d=days[o.date]=days[o.date]||{n:0,mm:[],lm:[],u:0,w:0,l:0};d.n++;if(o.spErrM!=null){d.mm.push(o.spErrM);d.lm.push(o.spErrL)}
+    [o.sp,o.to].forEach(x=>{if(x){d.u+=U(x);if(x==="W")d.w++;if(x==="L")d.l++}})});
+  html+=`<h3 style="margin:18px 0 4px">By day</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Games</th><th>Model spread miss</th><th>Line spread miss</th><th>Pick W-L</th><th>Units</th></tr></thead><tbody>`+
+    Object.keys(days).sort().reverse().slice(0,30).map(k=>{const d=days[k];return `<tr><td>${k}</td><td>${d.n}</td><td>${f1(avg(d.mm))}</td><td>${f1(avg(d.lm))}</td><td>${d.w}-${d.l}</td><td>${unit(d.u)}</td></tr>`}).join("")+`</tbody></table></div>`;
+  // recent games
+  const ab=t=>t.abbr||t.name;
+  html+=`<h3 style="margin:18px 0 4px">Last 30 games</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Line</th><th>Model</th><th>Spread</th><th>Total line</th><th>Model total</th><th>Total</th></tr></thead><tbody>`+
+    ev.slice(-30).reverse().map(o=>{const r=o.r,c=x=>x==="W"?'<span class="pos">W</span>':x==="L"?'<span class="neg">L</span>':x||"–";
+      const sl=r.spread==null?"–":(r.spread>0?"+":"")+r.spread;
+      return `<tr><td>${o.date}</td><td>${esc(ab(r.away))} @ ${esc(ab(r.home))}</td><td>${r.final.away}–${r.final.home}</td><td>${esc(ab(r.home))} ${sl}</td><td>${r.model.margin>=0?esc(ab(r.home))+" -":esc(ab(r.away))+" -"}${Math.abs(r.model.margin).toFixed(1)}</td><td>${c(o.sp)}</td><td>${r.total==null?"–":r.total}</td><td>${r.model.total.toFixed(1)}</td><td>${c(o.to)}</td></tr>`}).join("")+`</tbody></table></div>`;
+  body.innerHTML=html;
+}
+$("confs").addEventListener("input",()=>{if(!$("tab-hist").hidden)renderHist()});
 </script>
 </body>
 </html>
