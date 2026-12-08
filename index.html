@@ -156,7 +156,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="histbody"></div>
 </div>
 </div>
-<p class="note" id="ver">Page version: v20 (poll auto-fills sportsbook lines)</p>
+<p class="note" id="ver">Page version: v21 (poll game dropdown auto-loads odds)</p>
 </main>
 
 <script>
@@ -706,7 +706,10 @@ function fillPollFromBook(){
 ["pa","ph"].forEach(i=>{$(i).addEventListener("change",fillPollFromBook);$(i).addEventListener("input",fillPollFromBook)});
 $("ptype").addEventListener("change",fillPollFromBook);$("pbk").addEventListener("change",fillPollFromBook);
 $("pgame").addEventListener("change",()=>{const g=SCHED&&SCHED.games.find(x=>x.id===$("pgame").value);
-  if(g){$("pa").value=g.away.name;$("ph").value=g.home.name;$("pneu").value=g.neutral?"neutral":"home"}fillPollFromBook()});
+  if(g){$("pa").value=g.away.name;$("ph").value=g.home.name;$("pneu").value=g.neutral?"neutral":"home"}
+  fillPollFromBook();
+  // use the saved key automatically: refresh the odds if they are missing or older than 15 minutes (about 2 credits)
+  if(g&&OKEY&&(!ODDS||Date.now()-ODDS.fetched>15*60e3)){$("pbkst").textContent="Loading the latest sportsbook lines with your saved key…";loadOdds()}});
 try{const b=localStorage.getItem("hp-pbk");if(b)$("pbk").value=b}catch(e){}
 $("pbk").addEventListener("change",()=>{try{localStorage.setItem("hp-pbk",$("pbk").value)}catch(e){}});
 fillPollFromBook();
