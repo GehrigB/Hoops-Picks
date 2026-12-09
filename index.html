@@ -179,7 +179,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v32 (picks from the blend)</p>
+<p class="note" id="ver">Page version: v33 (blend picks for teams not in Torvik)</p>
 </main>
 
 <script>
@@ -465,6 +465,9 @@ function blendAt(kind,ol,Lp,sd){
   if(!rows.length)return null;if(!rows.some(r=>r.w>0))rows.forEach(r=>r.w=1);
   const tw=rows.reduce((a,r)=>a+r.w,0);return rows.reduce((a,r)=>a+r.w*r.c1,0)/tw;
 }
+// when ESPN has no line, use the line of the heaviest-weighted book that has this market
+function refLine(kind,ol){if(!ol)return null;const W=getW();let best=null;
+  BOOKKEYS.forEach(b=>{const x=ol[b]&&ol[b][kind];if(x&&(!best||(W[b]||0)>(W[best.b]||0)))best={b,x,pt:x.pt}});return best}
 const blendCell=(name,p,bet)=>`<b class="${bet?"pos":"neg"}">${name}</b><br><small>Blend ${fmtO(fairAm(p))} · ${(p*100).toFixed(1)}%<br>${bet?"Bet 100":"Bet 0"}</small>`;
 function renderToday(){
   const body=$("today");if(!body)return;
@@ -493,11 +496,11 @@ function renderToday(){
     const a=lookupTeam(g.away.name),h=lookupTeam(g.home.name);
     const ab=t=>t.abbr||t.name;
     const title=`<span title="${esc(g.away.name)} @ ${esc(g.home.name)}">${esc(ab(g.away))} @ ${esc(ab(g.home))}</span>${g.neutral?" (neutral)":""}`;
-    if(useConf&&!(inConf(a)||inConf(h))){hidden.push(`${g.away.name}${a&&a.conf?" ("+a.conf+")":""} @ ${g.home.name}${h&&h.conf?" ("+h.conf+")":""}`);return null}
-    if(!a&&!h){hidden.push(`${g.away.name} @ ${g.home.name}`);return null}
-    if(!a||!h)return {t:t0,best:-9,html:`<tr><td>${time}</td><td>${title}</td><td colspan="6" class="empty">No pick: ${esc(!a?g.away.name:g.home.name)} is not in the Torvik D-I table (a non-D-I opponent, or a name that doesn't match).</td></tr>`};
+    // teams missing from the Torvik table can't be filtered by conference, so they are kept when odds exist for the game
+    if(useConf&&(a||h)&&!(inConf(a)||inConf(h))){hidden.push(`${g.away.name}${a&&a.conf?" ("+a.conf+")":""} @ ${g.home.name}${h&&h.conf?" ("+h.conf+")":""}`);return null}
+    if(!a&&!h&&!(ODDS&&findOdds(g))){hidden.push(`${g.away.name} @ ${g.home.name}`);return null}
     if(g.state==="post")return {t:t0,best:-8,html:`<tr><td>Final</td><td>${title}</td><td colspan="6" class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</td></tr>`};
-    const m=modelTeams(a,h,g.neutral);let best=-1,sp="—",tp="—",spl="—",tpl="—";
+    const m=(a&&h)?modelTeams(a,h,g.neutral):null;let best=-1,sp="—",tp="—",spl="—",tpl="—";
     const oe=ODDS?findOdds(g):null,ol=oe?bookLines(oe):null;
     const mini=(kind,used)=>{if(!ol)return "";const parts=[];
       const espnV=kind==="spread"?g.spread:g.total;
@@ -506,6 +509,7 @@ function renderToday(){
       return parts.length?`<br><small>${parts.join(" · ")}</small>`:""};
     let spread=g.spread,spPr=null,spUsed="espn";
     if(ol&&ol[bkSel]&&ol[bkSel].spread){spread=ol[bkSel].spread.pt;spPr=ol[bkSel].spread;spUsed=bkSel}
+    if((spread===null||spread===undefined)&&ol){const r=refLine("spread",ol);if(r){spread=r.pt;spPr=r.x;spUsed=r.b}}
     if(spread!==null&&spread!==undefined){
       spl=`${esc(g.home.abbr)} ${sgn(spread)}`+mini("spread",spUsed);
       const pa=blendAt("spread",ol,spread,sd);
@@ -515,6 +519,7 @@ function renderToday(){
     }
     let total=g.total,tPr=null,tUsed="espn";
     if(ol&&ol[bkSel]&&ol[bkSel].total){total=ol[bkSel].total.pt;tPr=ol[bkSel].total;tUsed=bkSel}
+    if((total===null||total===undefined)&&ol){const r=refLine("total",ol);if(r){total=r.pt;tPr=r.x;tUsed=r.b}}
     if(total!==null&&total!==undefined){
       tpl=`${total}`+mini("total",tUsed);
       const po=blendAt("total",ol,total,sd);
@@ -522,8 +527,8 @@ function renderToday(){
       else{const over=po>=0.5,p=over?po:1-po;best=Math.max(best,p);
         tp=blendCell(`${over?"Over":"Under"} ${total}`,p,p>=impl(betThr()))}
     }
-    const mm=m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
-    return {t:t0,best,html:`<tr><td>${time}</td><td>${title}</td><td>${spl}</td><td>${mm}</td><td>${sp}</td><td>${tpl}</td><td>${m.total.toFixed(1)}</td><td>${tp}</td></tr>`};
+    const mm=!m?"—":m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
+    return {t:t0,best,html:`<tr><td>${time}</td><td>${title}</td><td>${spl}</td><td>${mm}</td><td>${sp}</td><td>${tpl}</td><td>${m?m.total.toFixed(1):"—"}</td><td>${tp}</td></tr>`};
   });
   const shown=rows.filter(Boolean);
   shown.sort((x,y)=>x.t-y.t);
