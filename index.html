@@ -301,8 +301,10 @@ function parseTeams(txt){
     const nums=tok.slice(st.n,end).filter(x=>/^[+-]?(\d+\.?\d*|\.\d+)$/.test(x));
     seen.add(+tok[st.i]);
     if(j+1<starts.length&&+tok[starts[j+1].i]-+tok[st.i]>1)lastGaps.push(`after #${tok[st.i]} ${tok[st.i+1]}: `+tok.slice(st.n+38,Math.min(end,st.n+38+30)).join(" | "));
-    if(nums.length<37){lastSkipped++;lastSkipNames.push(tok[st.i+1]+" ("+nums.length+" numbers)");return}
-    const vals=[];for(let q=0;q<19;q++)vals.push(parseFloat(nums[q*2]));
+    // men's copy has value/rank pairs (38 numbers); the women's copy has the 19 values only
+    const stride=nums.length>=37?2:(nums.length>=19?1:0);
+    if(!stride){lastSkipped++;lastSkipNames.push(tok[st.i+1]+" ("+nums.length+" numbers)");return}
+    const vals=[];for(let q=0;q<19;q++)vals.push(parseFloat(nums[q*stride]));
     if(vals.some(isNaN)){lastSkipped++;lastSkipNames.push(tok[st.i+1]);return}
     const name=tok[st.i+1],t={name,conf:tok[st.n-3]};K.forEach((k,q)=>t[k]=vals[q]);out[name.toLowerCase()]=t});
   const mx=Math.max(0,...seen);lastMissing=[];for(let r=1;r<=mx;r++)if(!seen.has(r))lastMissing.push(r);
