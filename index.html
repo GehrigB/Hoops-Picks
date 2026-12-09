@@ -47,7 +47,8 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 .sug button:hover{background:var(--bg)}
 .sug small{color:var(--mute)}
 #pinfo{color:var(--mute);font-size:12.5px;margin:6px 0 0}
-.tabs{display:flex;gap:8px;margin:0 0 16px}
+.tabs{display:flex;gap:8px;margin:0 0 16px;overflow-x:auto;padding-bottom:4px}
+.tabs button{flex:0 0 auto;white-space:nowrap}
 .tabs button{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 18px;font:inherit;font-weight:600;cursor:pointer}
 .tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .hstat{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
@@ -60,46 +61,17 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <body>
 <main>
 <h1>Hardwood <span>Picks</span></h1>
-<p class="sub">Search a player, add the prop line, get a projection, a probability, and a pick for college basketball player props.</p>
+<p class="sub">College basketball picks from the Bart Torvik model, compared with the sportsbook lines.</p>
 <p class="sub" id="dstat" style="margin-top:-10px;font-size:13px">Loading player data…</p>
 
-<div class="tabs"><button id="tb-picks" class="on" type="button">Picks</button><button id="tb-hist" type="button">History</button></div>
-<div id="tab-picks">
-<details id="psp" class="card" style="margin-bottom:16px"><summary style="cursor:pointer;font-size:20px;font-weight:700">Player Stat Pick</summary>
-<div class="grid" style="margin-top:14px">
-<section class="card">
-<div class="row">
-<div style="position:relative"><label for="name">Player</label><input id="name" autocomplete="off" placeholder="Start typing a name"><div id="sug" class="sug" hidden></div></div>
-<div><label for="stat">Stat</label><select id="stat"><option>Points</option><option>Rebounds</option><option>Assists</option><option>3-pointers made</option><option>Pts+Reb+Ast</option></select></div>
+<div class="tabs" role="tablist">
+<button id="tb-today" class="on" data-tab="today" type="button">Today's games</button>
+<button id="tb-ev" data-tab="ev" type="button">EV calculator</button>
+<button id="tb-psp" data-tab="psp" type="button">Player Stat Pick</button>
+<button id="tb-hist" data-tab="hist" type="button">History</button>
+<button id="tb-data" data-tab="data" type="button">Team ratings</button>
 </div>
-<div class="row">
-<div><label for="line">Prop line</label><input id="line" type="number" step="0.5" placeholder="17.5"></div>
-<div><label for="season">Season average</label><input id="season" type="number" step="0.1" placeholder="optional"></div>
-</div>
-<p id="pinfo"></p>
-<label for="games">Recent games, oldest to newest (comma-separated)</label>
-<textarea id="games" placeholder="14, 22, 18, 11, 25, 19, 21"></textarea>
-<div class="row">
-<div><label for="avgmin">Avg minutes</label><input id="avgmin" type="number" step="0.5" placeholder="optional"></div>
-<div><label for="projmin">Projected minutes</label><input id="projmin" type="number" step="0.5" placeholder="optional"></div>
-</div>
-<div class="row">
-<div><label for="opp">Matchup boost, % (+ easier, − tougher)</label><input id="opp" type="number" step="1" value="0"></div>
-<div><label for="loc">Location</label><select id="loc"><option value="0">Neutral</option><option value="1.5">Home</option><option value="-1.5">Away</option></select></div>
-</div>
-<label style="margin-top:14px">From Bart Torvik (optional, auto-fills the matchup boost)</label>
-<div class="row"><div><label for="pteam">Player’s team</label><input id="pteam" list="teamlist" placeholder="load teams below"></div><div><label for="oteam">Opponent</label><input id="oteam" list="teamlist" placeholder="load teams below"></div></div>
-<datalist id="teamlist"></datalist>
-<div class="row"><div><label for="odef">Opponent AdjDE</label><input id="odef" type="number" step="0.1" placeholder="e.g. 101.3"></div><div><label for="opace">Opponent Adj T.</label><input id="opace" type="number" step="0.1" placeholder="e.g. 68.5"></div></div>
-<div class="row"><div><label for="tpace">Player’s team Adj T.</label><input id="tpace" type="number" step="0.1" placeholder="e.g. 71.2"></div><div></div></div>
-<label style="margin-top:14px"><input type="checkbox" id="b2b" style="width:auto;margin-right:6px">Short rest or back-to-back (−3%)</label>
-<div class="btns"><button class="p" id="go">Build pick</button><button id="save">Add to slate</button><button id="clear">Reset</button></div>
-</section>
-
-<section class="card" id="out"><h2>Your pick</h2><p class="empty">Fill in the form and hit “Build pick.”</p></section>
-</div>
-</details>
-
+<div id="tab-today">
 <section class="card" style="margin-top:16px" id="todaycard">
 <h2>Today's games: model vs the lines</h2>
 <p class="empty" id="tinfo" style="margin-top:0">Loading today's games…</p>
@@ -113,7 +85,8 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div class="wrap"><table><thead><tr><th>Time</th><th>Game</th><th>Spread line</th><th>Model margin</th><th>Spread pick</th><th>Total line</th><th>Model total</th><th>Total pick</th></tr></thead><tbody id="today"></tbody></table></div>
 <details id="thid" style="margin-top:10px" hidden><summary class="empty" id="thsum"></summary><div id="thlist" class="empty" style="margin-top:6px"></div></details>
 </section>
-
+</div>
+<div id="tab-ev" hidden>
 <section class="card" style="margin-top:16px" id="pollcard">
 <h2>EV calculator</h2>
 <p class="empty" style="margin-top:0">Choose a game and the spread and over/under load automatically for all three sportsbooks. Type in the number from the Real Sports poll if it differs from the sportsbook line, and the calculator moves the market's chance to the poll's line and compares it with the model. Green means positive expected value (EV): bet 100 karma. Red means bet 0.</p>
@@ -145,17 +118,47 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div class="wrap"><table><thead><tr><th>Poll</th><th>Pick</th><th>Odds</th><th>Model</th><th>EV per $1</th><th></th></tr></thead><tbody id="plist"></tbody></table></div>
 <p class="empty" id="plistEmpty">Nothing saved yet. The list ranks by expected value.</p>
 </section>
+</div>
+<div id="tab-psp" hidden>
+<h2 style="margin:0 0 12px">Player Stat Pick</h2>
+<div class="grid" style="margin-top:14px">
+<section class="card">
+<div class="row">
+<div style="position:relative"><label for="name">Player</label><input id="name" autocomplete="off" placeholder="Start typing a name"><div id="sug" class="sug" hidden></div></div>
+<div><label for="stat">Stat</label><select id="stat"><option>Points</option><option>Rebounds</option><option>Assists</option><option>3-pointers made</option><option>Pts+Reb+Ast</option></select></div>
+</div>
+<div class="row">
+<div><label for="line">Prop line</label><input id="line" type="number" step="0.5" placeholder="17.5"></div>
+<div><label for="season">Season average</label><input id="season" type="number" step="0.1" placeholder="optional"></div>
+</div>
+<p id="pinfo"></p>
+<label for="games">Recent games, oldest to newest (comma-separated)</label>
+<textarea id="games" placeholder="14, 22, 18, 11, 25, 19, 21"></textarea>
+<div class="row">
+<div><label for="avgmin">Avg minutes</label><input id="avgmin" type="number" step="0.5" placeholder="optional"></div>
+<div><label for="projmin">Projected minutes</label><input id="projmin" type="number" step="0.5" placeholder="optional"></div>
+</div>
+<div class="row">
+<div><label for="opp">Matchup boost, % (+ easier, − tougher)</label><input id="opp" type="number" step="1" value="0"></div>
+<div><label for="loc">Location</label><select id="loc"><option value="0">Neutral</option><option value="1.5">Home</option><option value="-1.5">Away</option></select></div>
+</div>
+<label style="margin-top:14px">From Bart Torvik (optional, auto-fills the matchup boost)</label>
+<div class="row"><div><label for="pteam">Player’s team</label><input id="pteam" list="teamlist" placeholder="load teams in the Team ratings tab"></div><div><label for="oteam">Opponent</label><input id="oteam" list="teamlist" placeholder="load teams in the Team ratings tab"></div></div>
+<datalist id="teamlist"></datalist>
+<div class="row"><div><label for="odef">Opponent AdjDE</label><input id="odef" type="number" step="0.1" placeholder="e.g. 101.3"></div><div><label for="opace">Opponent Adj T.</label><input id="opace" type="number" step="0.1" placeholder="e.g. 68.5"></div></div>
+<div class="row"><div><label for="tpace">Player’s team Adj T.</label><input id="tpace" type="number" step="0.1" placeholder="e.g. 71.2"></div><div></div></div>
+<label style="margin-top:14px"><input type="checkbox" id="b2b" style="width:auto;margin-right:6px">Short rest or back-to-back (−3%)</label>
+<div class="btns"><button class="p" id="go">Build pick</button><button id="save">Add to slate</button><button id="clear">Reset</button></div>
+</section>
+
+<section class="card" id="out"><h2>Your pick</h2><p class="empty">Fill in the form and hit “Build pick.”</p></section>
+</div>
 
 <section class="card" style="margin-top:16px">
 <h2>Slate, ranked by confidence</h2>
 <div class="wrap"><table><thead><tr><th>Player</th><th>Stat</th><th>Line</th><th>Proj</th><th>Pick</th><th>Prob</th><th>Grade</th><th></th></tr></thead><tbody id="slate"></tbody></table></div>
 <p class="empty" id="slateEmpty">No picks saved yet.</p>
 </section>
-
-<section class="card" style="margin-top:16px"><h2>Team database (from Bart Torvik)</h2>
-<p class="empty" style="margin-top:0">Open the T-Rank table on barttorvik.com, select the rows (all of them is best), copy, and paste here. Then pick teams in the form.</p>
-<textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
-<div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 <p class="note">How it works: a recency-weighted game average is blended with the season average, then adjusted for minutes, matchup, location and rest. The spread of recent games gives a probability of clearing the line. Small samples are pulled toward 50%. This is a statistical estimate, not a guarantee, so please bet responsibly.</p>
 </div>
 <div id="tab-hist" hidden>
@@ -165,7 +168,13 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="histbody"></div>
 </div>
 </div>
-<p class="note" id="ver">Page version: v26 (poll payouts: even money or typed odds)</p>
+<div id="tab-data" hidden>
+<section class="card" style="margin-top:16px"><h2>Team database (from Bart Torvik)</h2>
+<p class="empty" style="margin-top:0">Open the T-Rank table on barttorvik.com, select the rows (all of them is best), copy, and paste here. Then pick teams in the form.</p>
+<textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
+<div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
+</div>
+<p class="note" id="ver">Page version: v27 (tabs for each tool)</p>
 </main>
 
 <script>
@@ -549,12 +558,16 @@ $("psd").addEventListener("input",renderToday);
 
 /* ---------- History tab: how the model did vs the sportsbook line (data/history.json) ---------- */
 let HIST=null;
+const TABS=["today","ev","psp","hist","data"];
 function showTab(t){
-  $("tab-picks").hidden=t!=="picks";$("tab-hist").hidden=t!=="hist";
-  $("tb-picks").classList.toggle("on",t==="picks");$("tb-hist").classList.toggle("on",t==="hist");
+  if(!TABS.includes(t))t="today";
+  TABS.forEach(k=>{$("tab-"+k).hidden=k!==t;$("tb-"+k).classList.toggle("on",k===t)});
+  try{history.replaceState(null,"","#"+t)}catch(e){}
   if(t==="hist")renderHist();
+  if(t==="ev")renderEV();
 }
-$("tb-picks").onclick=()=>showTab("picks");$("tb-hist").onclick=()=>showTab("hist");
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+
 fetch("data/history.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{HIST=j;if(!$("tab-hist").hidden)renderHist()}).catch(()=>{});
 function renderHist(){
   const body=$("histbody"),info=$("hinfo");if(!body)return;
@@ -685,7 +698,7 @@ function evLines(){
     return {L:{hand:h},books:["hand"],msg:"Using the odds you typed in."};
   }
   const books=mode==="all"?["fanduel","draftkings","pinnacle"]:[mode];
-  if(!ODDS)return {L:null,books,msg:"Paste your Odds API key in the Today's games card and press Refresh odds to load the sportsbooks, or choose \"Enter the odds by hand\"."};
+  if(!ODDS)return {L:null,books,msg:"Paste your Odds API key in the Today's games tab and press Refresh odds to load the sportsbooks, or choose \"Enter the odds by hand\"."};
   if(!av||!hv)return {L:null,books,msg:"Choose a game (or both teams) to load the lines."};
   const sg=SCHED&&SCHED.games.find(x=>x.id===$("pgame").value);
   const e=sg?findOdds(sg):findOddsLoose(av,hv);
@@ -760,6 +773,7 @@ try{const b=localStorage.getItem("hp-pbk");if(b&&[...$("pbk").options].some(o=>o
 $("pbk").addEventListener("change",()=>{try{localStorage.setItem("hp-pbk",$("pbk").value)}catch(e){}});
 renderEV();
 $("confs").addEventListener("input",()=>{if(!$("tab-hist").hidden)renderHist()});
+showTab((location.hash||"").slice(1));
 </script>
 </body>
 </html>
