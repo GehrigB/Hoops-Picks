@@ -127,6 +127,7 @@ def load_games(today):
         time.sleep(0.5)
         if not sb:
             continue
+        print(f"ESPN {SPORT} {day}: {len(sb.get('events', []))} events")
         for ev in sb.get("events", []):
             if ev["id"] in seen:
                 continue
