@@ -61,6 +61,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <body>
 <main>
 <h1>Hardwood <span>Picks</span></h1>
+<div class="tabs" id="lgbar" style="margin-bottom:10px"><button id="lg-m" type="button">Men's</button><button id="lg-w" type="button">Women's</button></div>
 <p class="sub">College basketball picks from the Bart Torvik model, compared with the sportsbook lines.</p>
 <p class="sub" id="dstat" style="margin-top:-10px;font-size:13px">Loading player data…</p>
 
@@ -170,19 +171,24 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 </div>
 <div id="tab-data" hidden>
 <section class="card" style="margin-top:16px"><h2>Team database (from Bart Torvik)</h2>
-<p class="empty" style="margin-top:0">Open the T-Rank table on barttorvik.com, select the rows (all of them is best), copy, and paste here. Then pick teams in the form.</p>
+<p class="empty" style="margin-top:0">Open the T-Rank table on barttorvik.com (women's is at barttorvik.com/ncaaw), select the rows (all of them is best), copy, and paste here. Then pick teams in the form.</p>
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v27 (tabs for each tool)</p>
+<p class="note" id="ver">Page version: v28 (men's and women's)</p>
 </main>
 
 <script>
+/* ---------- league: men's or women's (separate data files and saved settings) ---------- */
+let LG="m";try{if(localStorage.getItem("hp-league")==="w")LG="w"}catch(e){}
+const SF=LG==="w"?"_w":"";                 // data file suffix
+const LK=n=>n+(LG==="w"?"-w":"");         // per-league localStorage key
+let D1_EFF=107.1;                          // men's average efficiency; women's is computed from the loaded ratings
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let slate=[],current=null;
-try{slate=JSON.parse(localStorage.getItem("hp-slate")||"[]")}catch(e){slate=[]}
-function persist(){try{localStorage.setItem("hp-slate",JSON.stringify(slate))}catch(e){}}
+try{slate=JSON.parse(localStorage.getItem(LK("hp-slate"))||"[]")}catch(e){slate=[]}
+function persist(){try{localStorage.setItem(LK("hp-slate"),JSON.stringify(slate))}catch(e){}}
 
 function cdf(z){ // standard normal CDF
   const t=1/(1+0.2316419*Math.abs(z)),d=0.3989423*Math.exp(-z*z/2);
@@ -272,9 +278,10 @@ $("clear").onclick=()=>{["name","line","season","games","avgmin","projmin"].forE
 $("slate").onclick=e=>{const b=e.target.closest("button[data-i]");if(!b)return;slate.splice(+b.dataset.i,1);persist();renderSlate()};
 const K=["adjoe","adjde","barthag","efg","efgd","tor","tord","orb","drb","ftr","ftrd","p2","p2d","p3","p3d","r3","r3d","tempo","wab"];
 let teams={};
-try{teams=JSON.parse(localStorage.getItem("hp-teams")||"{}")}catch(e){teams={}}
+try{teams=JSON.parse(localStorage.getItem(LK("hp-teams"))||"{}")}catch(e){teams={}}
 function teamAvg(){const v=Object.values(teams);if(v.length<10)return null;const a={};K.forEach(k=>a[k]=v.reduce((s,t)=>s+t[k],0)/v.length);return a}
-function fillList(){$("teamlist").innerHTML=Object.values(teams).map(t=>`<option value="${esc(t.name)}">`).join("");
+function setD1(){if(LG!=="w")return;const v=Object.values(teams).filter(t=>t&&typeof t.adjoe==="number");if(v.length>=50)D1_EFF=v.reduce((a,t)=>a+t.adjoe,0)/v.length}
+function fillList(){setD1();$("teamlist").innerHTML=Object.values(teams).map(t=>`<option value="${esc(t.name)}">`).join("");
   const n=Object.keys(teams).length;$("tstat").textContent=n?`${n} teams stored in this browser.`:"No teams loaded yet."}
 let lastSkipped=0,lastSkipNames=[],lastMissing=[],lastGaps=[];
 function parseTeams(txt){
@@ -302,7 +309,7 @@ function parseTeams(txt){
   return out}
 $("loadT").onclick=()=>{const t=parseTeams($("tpaste").value);const n=Object.keys(t).length;
   if(!n){$("tstat").textContent="Couldn’t read any rows. Copy the table straight from the T-Rank page, including every column.";return}
-  Object.assign(teams,t);try{localStorage.setItem("hp-teams",JSON.stringify(teams))}catch(e){}
+  Object.assign(teams,t);try{localStorage.setItem(LK("hp-teams"),JSON.stringify(teams))}catch(e){}
   fillList();renderToday();$("tstat").textContent=`Loaded ${n} teams (${Object.keys(teams).length} stored).`+(lastSkipped?` Skipped ${lastSkipped} incomplete rows: ${lastSkipNames.slice(0,15).join(", ")}.`:"")+(lastMissing.length?` Rank numbers not found in the paste: ${lastMissing.slice(0,30).join(", ")}${lastMissing.length>30?"…":""} (${lastMissing.length} total).`+(lastGaps.length?` DEBUG ${lastGaps.slice(0,2).join(" ## ")}`:""):"")};
 function pickTeam(){const p=lookupTeam($("pteam").value),o=lookupTeam($("oteam").value);
   if(p)$("tpace").value=p.tempo;if(o){$("odef").value=o.adjde;$("opace").value=o.tempo}}
@@ -311,7 +318,7 @@ $("pteam").oninput=pickTeam;$("oteam").oninput=pickTeam;
 const STATF={"Points":r=>r.pts,"Rebounds":r=>r.reb,"Assists":r=>r.ast,"3-pointers made":r=>r.tpm,"Pts+Reb+Ast":r=>r.pts+r.reb+r.ast};
 let byPlayer=new Map(),roster=[],curPid=null;
 const avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
-fetch("data/player_games.json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(rows=>{
+fetch("data/player_games"+SF+".json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(rows=>{
   rows.forEach(r=>{if(!byPlayer.has(r.pid))byPlayer.set(r.pid,[]);byPlayer.get(r.pid).push(r)});
   roster=[...byPlayer].map(([pid,g])=>{const l=g[g.length-1];return {pid,name:l.player,lname:l.player.toLowerCase(),team:l.team,n:g.length}}).sort((a,b)=>b.n-a.n);
   const last=rows.length?rows[rows.length-1].date:"?";
@@ -350,8 +357,8 @@ function nk(s){s=String(s||"").toLowerCase().replace(/\./g,"").replace(/\s+/g," 
 function lookupTeam(n){const k=nk(n);if(!k)return null;return teams[String(n).trim().toLowerCase()]||Object.values(teams).find(t=>nk(t.name)===k)||null}
 
 /* ---------- EV calculator ---------- */
-const D1_EFF=107.1;
-let polls=[];try{polls=JSON.parse(localStorage.getItem("hp-polls")||"[]")}catch(e){polls=[]}
+
+let polls=[];try{polls=JSON.parse(localStorage.getItem(LK("hp-polls"))||"[]")}catch(e){polls=[]}
 const dec=o=>o>0?1+o/100:1+100/(-o);
 const fmtO=o=>(o>0?"+":"")+o;
 function sideCalc(p,odds){ // p = model probability, odds = American
@@ -396,7 +403,7 @@ function renderPolls(){
   $("plistEmpty").style.display=rows.length?"none":"block";
   $("plist").innerHTML=rows.map(r=>{const i=polls.indexOf(r);return `<tr><td>${esc(r.label)}</td><td>${esc(r.pick)}</td><td>${fmtO(r.odds)}</td><td>${(r.p*100).toFixed(1)}%</td><td class="${r.ev>=0?"over":"under"}">${(r.ev>=0?"+":"")+(r.ev*100).toFixed(1)}%</td><td><button class="x" data-i="${i}" aria-label="Remove">✕</button></td></tr>`}).join("");
 }
-$("plist").onclick=e=>{const b=e.target.closest("button[data-i]");if(!b)return;polls.splice(+b.dataset.i,1);try{localStorage.setItem("hp-polls",JSON.stringify(polls))}catch(e2){}renderPolls()};
+$("plist").onclick=e=>{const b=e.target.closest("button[data-i]");if(!b)return;polls.splice(+b.dataset.i,1);try{localStorage.setItem(LK("hp-polls"),JSON.stringify(polls))}catch(e2){}renderPolls()};
 /* player search for polls */
 let curPidP=null;
 function showSug2(){
@@ -413,7 +420,7 @@ renderPolls();
 fillList();renderSlate();
 
 /* ---------- shared Torvik ratings (data/torvik_paste.txt, pasted once by the site owner) ---------- */
-fetch("data/torvik_paste.txt").then(r=>{if(!r.ok)throw 0;return r.text()}).then(txt=>{
+fetch("data/torvik_paste"+SF+".txt").then(r=>{if(!r.ok)throw 0;return r.text()}).then(txt=>{
   const t=parseTeams(txt),n=Object.keys(t).length;
   if(!n)throw 0;
   const m=txt.match(/^\s*Updated[^\r\n]*/i);
@@ -503,7 +510,7 @@ function renderToday(){
 }
 /* ---------- sportsbook odds (bring your own The Odds API key) ---------- */
 let ODDS=null,OKEY="";
-try{OKEY=localStorage.getItem("hp-okey")||"";const c=JSON.parse(localStorage.getItem("hp-odds")||"null");if(c&&Array.isArray(c.events))ODDS=c;const sb=localStorage.getItem("hp-bk");if(sb)$("bk").value=sb}catch(e){}
+try{OKEY=localStorage.getItem("hp-okey")||"";const c=JSON.parse(localStorage.getItem(LK("hp-odds"))||"null");if(c&&Array.isArray(c.events))ODDS=c;const sb=localStorage.getItem(LK("hp-bk"));if(sb)$("bk").value=sb}catch(e){}
 const BOOKS=[["fanduel","FD"],["draftkings","DK"],["pinnacle","PIN"]];
 const nm=x=>String(x||"").toLowerCase().replace(/[.']/g,"").replace(/\s+/g," ").trim().replace(/\bstate\b/g,"st").replace(/\bsaint\b/g,"st");
 function teamMatch(espn,oddsName){const o=nm(oddsName);return [nm(espn),nk(espn)].some(x=>x&&(o===x||o.startsWith(x+" ")))}
@@ -534,26 +541,26 @@ async function loadOdds(){
   if(!OKEY){oddsStatus("Paste your Odds API key first.");return}
   $("ostat").textContent="Loading odds…";
   try{
-    const r=await fetch("https://api.the-odds-api.com/v4/sports/basketball_ncaab/odds/?apiKey="+encodeURIComponent(OKEY)+"&bookmakers=fanduel,draftkings,pinnacle&markets=spreads,totals&oddsFormat=american");
+    const r=await fetch("https://api.the-odds-api.com/v4/sports/basketball_"+(LG==="w"?"wncaab":"ncaab")+"/odds/?apiKey="+encodeURIComponent(OKEY)+"&bookmakers=fanduel,draftkings,pinnacle&markets=spreads,totals&oddsFormat=american");
     if(!r.ok){
       oddsStatus(r.status===401?"The service rejected that key. Check that you copied it fully.":(r.status===429||r.status===422)?"Your monthly credits may be used up, or you're refreshing too fast. Try again later.":`The odds service returned an error (${r.status}).`);
       return}
     const ev=await r.json();
     ODDS={fetched:Date.now(),events:ev,left:r.headers.get("x-requests-remaining"),last:r.headers.get("x-requests-last")};
-    try{localStorage.setItem("hp-odds",JSON.stringify(ODDS))}catch(e){}
-    if($("bk").value==="espn"){$("bk").value="fanduel";try{localStorage.setItem("hp-bk","fanduel")}catch(e){}}
+    try{localStorage.setItem(LK("hp-odds"),JSON.stringify(ODDS))}catch(e){}
+    if($("bk").value==="espn"){$("bk").value="fanduel";try{localStorage.setItem(LK("hp-bk"),"fanduel")}catch(e){}}
     oddsStatus("");renderToday();fillPollFromBook();
   }catch(e){oddsStatus("Couldn't reach the odds service. Check your connection and try again.")}
 }
 $("osave").onclick=()=>{const v=$("okey").value.trim();if(v){OKEY=v;try{localStorage.setItem("hp-okey",OKEY)}catch(e){}$("okey").value="";$("okey").placeholder="Key saved in this browser"}loadOdds()};
 $("orefresh").onclick=loadOdds;
-$("oclear").onclick=()=>{OKEY="";ODDS=null;try{localStorage.removeItem("hp-okey");localStorage.removeItem("hp-odds");localStorage.removeItem("hp-bk")}catch(e){}$("okey").value="";$("okey").placeholder="Paste your Odds API key";$("bk").value="espn";oddsStatus("Key and saved odds removed from this browser.");renderToday()};
-$("bk").addEventListener("change",()=>{try{localStorage.setItem("hp-bk",$("bk").value)}catch(e){}renderToday()});
+$("oclear").onclick=()=>{OKEY="";ODDS=null;try{localStorage.removeItem("hp-okey");localStorage.removeItem(LK("hp-odds"));localStorage.removeItem(LK("hp-bk"))}catch(e){}$("okey").value="";$("okey").placeholder="Paste your Odds API key";$("bk").value="espn";oddsStatus("Key and saved odds removed from this browser.");renderToday()};
+$("bk").addEventListener("change",()=>{try{localStorage.setItem(LK("hp-bk"),$("bk").value)}catch(e){}renderToday()});
 if(OKEY)$("okey").placeholder="Key saved in this browser (paste a new one to replace it)";
 oddsStatus("");
-fetch("data/schedule.json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{SCHED=j;renderToday();fillPollGames()}).catch(()=>renderToday());
-try{const c=localStorage.getItem("hp-confs");if(c)$("confs").value=c}catch(e){}
-$("confs").addEventListener("input",()=>{try{localStorage.setItem("hp-confs",$("confs").value)}catch(e){}renderToday()});
+fetch("data/schedule"+SF+".json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{SCHED=j;renderToday();fillPollGames()}).catch(()=>renderToday());
+try{const c=localStorage.getItem(LK("hp-confs"));if(c)$("confs").value=c}catch(e){}
+$("confs").addEventListener("input",()=>{try{localStorage.setItem(LK("hp-confs"),$("confs").value)}catch(e){}renderToday()});
 $("psd").addEventListener("input",renderToday);
 
 /* ---------- History tab: how the model did vs the sportsbook line (data/history.json) ---------- */
@@ -568,7 +575,7 @@ function showTab(t){
 }
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 
-fetch("data/history.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{HIST=j;if(!$("tab-hist").hidden)renderHist()}).catch(()=>{});
+fetch("data/history"+SF+".json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{HIST=j;if(!$("tab-hist").hidden)renderHist()}).catch(()=>{});
 function renderHist(){
   const body=$("histbody"),info=$("hinfo");if(!body)return;
   if(!HIST){info.textContent="";body.innerHTML='<p class="empty">No history file yet. It starts after the next scheduled update runs (Actions tab) and fills in as games finish.</p>';return}
@@ -759,7 +766,7 @@ function fillPollFromBook(){renderEV()}
 ["spres","tores"].forEach(id=>$(id).addEventListener("click",e=>{
   const b=e.target.closest("button[data-k]");if(!b)return;const r=EVROWS[b.dataset.k][+b.dataset.i];if(!r||r.none)return;
   polls.push({label:r.label+(r.alt?" (poll line)":""),pick:`${r.best.name} (${BKN[r.b]})`,odds:r.best.odds,p:r.best.p,ev:r.best.ev});
-  try{localStorage.setItem("hp-polls",JSON.stringify(polls))}catch(e2){}renderPolls();b.textContent="Saved";
+  try{localStorage.setItem(LK("hp-polls"),JSON.stringify(polls))}catch(e2){}renderPolls();b.textContent="Saved";
 }));
 ["pa","ph"].forEach(i=>$(i).addEventListener("input",()=>{$("pgame").value="";renderEV()}));
 ["psd","sppoll","topoll","spo1","spo2","topo1","topo2","hsl","hs1","hs2","htl","ht1","ht2"].forEach(i=>$(i).addEventListener("input",renderEV));
@@ -769,11 +776,14 @@ $("pgame").addEventListener("change",()=>{const g=SCHED&&SCHED.games.find(x=>x.i
   renderEV();
   // use the saved key automatically: refresh the odds if they are missing or older than 15 minutes (about 2 credits)
   if(g&&OKEY&&(!ODDS||Date.now()-ODDS.fetched>15*60e3)){$("pbkst").textContent="Loading the latest sportsbook lines with your saved key…";loadOdds()}});
-try{const b=localStorage.getItem("hp-pbk");if(b&&[...$("pbk").options].some(o=>o.value===b))$("pbk").value=b}catch(e){}
-$("pbk").addEventListener("change",()=>{try{localStorage.setItem("hp-pbk",$("pbk").value)}catch(e){}});
+try{const b=localStorage.getItem(LK("hp-pbk"));if(b&&[...$("pbk").options].some(o=>o.value===b))$("pbk").value=b}catch(e){}
+$("pbk").addEventListener("change",()=>{try{localStorage.setItem(LK("hp-pbk"),$("pbk").value)}catch(e){}});
 renderEV();
 $("confs").addEventListener("input",()=>{if(!$("tab-hist").hidden)renderHist()});
 showTab((location.hash||"").slice(1));
+$("lg-"+LG).classList.add("on");
+["m","w"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
+if(LG==="w"){document.title="Women's "+document.title;$("dstat").textContent+=" (women's)"}
 </script>
 </body>
 </html>
