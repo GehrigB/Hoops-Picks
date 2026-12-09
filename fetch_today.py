@@ -99,9 +99,11 @@ def parse_teams(txt):
     for j, (i, n) in enumerate(starts):
         end = starts[j + 1][0] if j + 1 < len(starts) else len(tok)
         nums = [t for t in tok[n:end] if num.match(t)]
-        if len(nums) < 37:
+        # men's copy has value/rank pairs (38 numbers); the women's copy has the 19 values only
+        stride = 2 if len(nums) >= 37 else (1 if len(nums) >= 19 else 0)
+        if not stride:
             continue
-        vals = [float(nums[q * 2]) for q in range(19)]
+        vals = [float(nums[q * stride]) for q in range(19)]
         name = tok[i + 1]
         teams[nk(name)] = {"name": name, "conf": tok[n - 3],
                            "adjoe": vals[0], "adjde": vals[1], "tempo": vals[17]}
