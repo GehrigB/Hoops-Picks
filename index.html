@@ -556,7 +556,7 @@ function renderToday(){
 let ODDS=null,OKEY="";
 try{OKEY=localStorage.getItem("hp-okey")||"";const c=JSON.parse(localStorage.getItem(LK("hp-odds"))||"null");if(c&&Array.isArray(c.events))ODDS=c;const sb=localStorage.getItem(LK("hp-bk"));if(sb)$("bk").value=sb}catch(e){}
 const BOOKS=[["pinnacle","PIN"],["fanduel","FD"],["bovada","BOV"],["betmgm","MGM"],["draftkings","DK"]];
-const nm=x=>String(x||"").toLowerCase().replace(/[.'’]/g,"").replace(/[()]/g," ").replace(/&/g," and ").replace(/\s+/g," ").trim().replace(/\bstate\b/g,"st").replace(/\bsaint\b/g,"st");
+const nm=x=>String(x||"").toLowerCase().replace(/[.'’]/g,"").replace(/[()\-]/g," ").replace(/&/g," and ").replace(/\s+/g," ").trim().replace(/\bstate\b/g,"st").replace(/\bsaint\b/g,"st");
 const OALIAS=[[/^(cal st northridge|csu northridge|northridge)\b/,"csun"],[/^california baptist\b/,"cal baptist"],[/^(purdue fort wayne|fort wayne)\b/,"pfw"],[/^connecticut\b/,"uconn"],[/^mississippi(?! st)\b/,"ole miss"],[/^massachusetts\b/,"umass"],[/^(siu edwardsville|southern illinois edwardsville)\b/,"siue"],[/^appalachian st\b/,"app st"],[/^(louisiana monroe|ul monroe)\b/,"ulm"],[/^nevada las vegas\b/,"unlv"],[/^tennessee martin\b/,"ut martin"],[/^fairleigh dickinson\b/,"fdu"],[/^(illinois chicago|uic)\b/,"uic"],[/^virginia commonwealth\b/,"vcu"],[/^(long island university|liu brooklyn)\b/,"liu"],[/^(texas a and m corpus christi|texas am corpus christi|a and m corpus christi)\b/,"tamucc"],[/^(miami fl|miami florida)\b/,"miami"],[/^(pitt)\b/,"pittsburgh"],[/^(ucsb)\b/,"uc santa barbara"],[/^(umkc)\b/,"kansas city"]];
 const canon=x=>{let n=nm(x);for(const [r,c] of OALIAS)if(r.test(n)){n=n.replace(r,c);break}return n};
 function teamMatch(espn,oddsName){const o=canon(oddsName),a=canon(espn),k=nk(espn);
