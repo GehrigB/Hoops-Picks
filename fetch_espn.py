@@ -55,7 +55,7 @@ have = {(r["game"], r["pid"]) for r in rows}
 
 days = int(sys.argv[1]) if len(sys.argv) > 1 else 3
 today = datetime.date.today()
-new = games_seen = 0
+new = games_seen = skipped_no_id = 0
 
 for back in range(days, -1, -1):
     day = today - datetime.timedelta(days=back)
@@ -83,13 +83,17 @@ for back in range(days, -1, -1):
         if not sm:
             continue
         for tb in sm.get("boxscore", {}).get("players", []):
-            tid = tb["team"]["id"]
-            me = teams.get(tid, {"name": tb["team"].get("displayName"), "home": None})
+            tid = tb.get("team", {}).get("id")
+            me = teams.get(tid, {"name": (tb.get("team") or {}).get("displayName"), "home": None})
             opp = next((t for k, t in teams.items() if k != tid), {"name": None})
             for grp in tb.get("statistics", []):
                 labels = grp.get("labels") or grp.get("names") or []
                 for a in grp.get("athletes", []):
-                    pid = a["athlete"]["id"]
+                    ath = a.get("athlete") or {}
+                    pid = ath.get("id")
+                    if not pid:          # some box scores list players without an ID (walk-ons, bad data)
+                        skipped_no_id += 1
+                        continue
                     if (eid, pid) in have or a.get("didNotPlay"):
                         continue
                     st = dict(zip(labels, a.get("stats", [])))
@@ -99,7 +103,7 @@ for back in range(days, -1, -1):
                     pts, reb, ast = num(st.get("PTS")), num(st.get("REB")), num(st.get("AST"))
                     rows.append({
                         "game": eid, "pid": pid, "date": ev["date"][:10],
-                        "player": a["athlete"]["displayName"],
+                        "player": ath.get("displayName") or ath.get("shortName") or "Unknown",
                         "team": me["name"], "opp": opp["name"],
                         "loc": "N" if neutral else ("H" if me["home"] == "home" else "A"),
                         "min": mins, "pts": pts, "reb": reb, "ast": ast,
@@ -111,6 +115,6 @@ for back in range(days, -1, -1):
 rows.sort(key=lambda r: (r["date"], r["game"]))
 FILE.write_text(json.dumps(rows, separators=(",", ":")))
 (OUT / "espn_updated.txt").write_text(datetime.datetime.now(datetime.timezone.utc).isoformat() + "\n")
-print(f"OK games checked: {games_seen}, new player rows: {new}, total rows: {len(rows)}")
+print(f"OK games checked: {games_seen}, new player rows: {new}, total rows: {len(rows)}, players skipped (no ID): {skipped_no_id}")
 if games_seen and not new and not rows:
     sys.exit("Games were found but no player rows could be read. Send me this log.")
