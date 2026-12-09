@@ -93,7 +93,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <h2>EV calculator</h2>
 <p class="empty" style="margin-top:0">Choose a game and the spread and over/under load automatically from five sportsbooks. By default the win chance is a weighted blend of the books' own no-vig odds (Pinnacle 35%, FanDuel 20%, Bovada 20%, BetMGM 15%, DraftKings 10%), moved to the poll's line. Type in the number from the Real Sports poll if it differs from the sportsbook line, and the calculator moves the market's chance to the poll's line and compares it with the model. Green means positive expected value (EV): bet 100 karma. Red means bet 0.</p>
 <div class="row"><div><label for="pgame">Today's game, earliest first</label><select id="pgame"><option value="">Choose a game, or pick teams below</option></select></div><div><label for="pbk">Sportsbooks</label><select id="pbk"><option value="all">All five books</option><option value="fanduel">FanDuel only</option><option value="draftkings">DraftKings only</option><option value="betmgm">BetMGM only</option><option value="bovada">Bovada only</option><option value="pinnacle">Pinnacle only</option><option value="hand">Enter the odds by hand</option></select></div></div>
-<div class="row"><div><label for="pmode">Win chance comes from</label><select id="pmode"><option value="weighted">Weighted sportsbook chances (the books' own odds, no vig)</option><option value="model">Torvik model</option></select></div><div></div></div>
+<div class="row"><div><label for="pmode">Win chance comes from</label><select id="pmode"><option value="weighted">Weighted sportsbook chances (the books' own odds, no vig)</option><option value="model">Torvik model</option></select></div><div><label for="pthr">Bet 100 when the blended odds are this or better</label><input id="pthr" type="number" step="1" value="-117"></div></div>
 <details style="margin:2px 0 10px"><summary style="cursor:pointer">Book weights (percent, they are scaled to add up to 100)</summary>
 <div class="row" style="margin-top:8px"><div><label for="w-pinnacle">Pinnacle</label><input id="w-pinnacle" type="number" min="0" step="1" value="35"></div><div><label for="w-fanduel">FanDuel</label><input id="w-fanduel" type="number" min="0" step="1" value="20"></div><div><label for="w-bovada">Bovada</label><input id="w-bovada" type="number" min="0" step="1" value="20"></div><div><label for="w-betmgm">BetMGM</label><input id="w-betmgm" type="number" min="0" step="1" value="15"></div><div><label for="w-draftkings">DraftKings</label><input id="w-draftkings" type="number" min="0" step="1" value="10"></div></div></details>
 <p class="empty" id="pbkst" style="margin:0 0 8px"></p>
@@ -179,7 +179,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v30 (weighted books formula)</p>
+<p class="note" id="ver">Page version: v31 (blended odds bar)</p>
 </main>
 
 <script>
@@ -784,15 +784,16 @@ function evWeighted(kind,names,sd,info,pollL,po,pModelFn){
   const pm=pModelFn?pModelFn(Lp):null;                      // model's chance for the same side, for comparison
   return {kind,Lp,best,first,rows:rows.map(r=>({...r,share:r.w/tw,cb:first?r.c1:1-r.c1})),pModel:pm==null?null:(first?pm:1-pm),usedRef:isNaN(pollL),label:names.a+" @ "+names.h+": "+(kind==="total"?"total":"spread")};
 }
+function betThr(){const v=parseFloat($("pthr").value);return isNaN(v)||v===0?-117:v}
 function evHtmlW(kind,R){
   if(!R)return '<p class="empty">No '+(kind==="total"?"over/under":"spread")+' from these books for this game.</p>';
-  const b=R.best,g=b.ev>0,sg=kind==="spread"?sgn:(x=>x);
-  return `<p style="margin:6px 0"><b>${esc(b.name)}</b>: weighted win chance <b>${(b.p*100).toFixed(1)}%</b> at payout ${fmtO(b.odds)}, EV <span class="${g?"pos":"neg"}"><b>${(b.ev>=0?"+":"")+(b.ev*100).toFixed(1)}% per $1</b></span> → <span class="${g?"pos":"neg"}"><b>${g?"Bet 100":"Bet 0"}</b></span> <button class="x" data-k="${kind}" data-i="0">Save</button></p>`+
+  const b=R.best,thr=betThr(),go=b.p>=impl(thr),sg=kind==="spread"?sgn:(x=>x);
+  return `<p style="margin:6px 0"><b>${esc(b.name)}</b>: blended odds <b>${fmtO(fairAm(b.p))}</b> (${(b.p*100).toFixed(1)}% chance). The bar is ${fmtO(thr)} (${(impl(thr)*100).toFixed(1)}%). <span class="${go?"pos":"neg"}"><b>${go?"Bet 100":"Bet 0"}</b></span> <small>(EV ${(b.ev>=0?"+":"")+(b.ev*100).toFixed(1)}% at ${fmtO(b.odds)})</small> <button class="x" data-k="${kind}" data-i="0">Save</button></p>`+
   `<table><thead><tr><th>Book</th><th>Weight</th><th>Book line</th><th>Chance at ${sg(R.Lp)}</th></tr></thead><tbody>`+
   R.rows.map(r=>`<tr><td>${BKN[r.b]}</td><td>${(r.share*100).toFixed(0)}%</td><td>${sg(r.line)}</td><td>${(r.cb*100).toFixed(1)}%</td></tr>`).join("")+
   `<tr style="font-weight:700"><td>Weighted</td><td>100%</td><td></td><td>${(b.p*100).toFixed(1)}%</td></tr>`+
   (R.pModel==null?"":`<tr><td>Torvik model (for comparison)</td><td></td><td></td><td>${(R.pModel*100).toFixed(1)}%</td></tr>`)+
-  `</tbody></table><p class="note" style="margin-top:6px">${R.usedRef?"No poll line typed, so the line of the heaviest-weighted book is used. ":""}Each book's no-vig chance is moved to ${sg(R.Lp)}, then blended using your weights (books without this market are left out). The payout is even money (+100) unless you type the poll's odds.</p>`;
+  `</tbody></table><p class="note" style="margin-top:6px">${R.usedRef?"No poll line typed, so the line of the heaviest-weighted book is used. ":""}Each book's no-vig chance is moved to ${sg(R.Lp)}, then blended using your weights (books without this market are left out). Green when the blended odds are at or better than your bar, otherwise red.</p>`;
 }
 function renderEV(){
   const sp=$("spres"),to=$("tores"),st=$("pbkst");if(!sp||!to)return;
@@ -826,6 +827,8 @@ function fillPollFromBook(){renderEV()}
 ["pa","ph"].forEach(i=>$(i).addEventListener("input",()=>{$("pgame").value="";renderEV()}));
 ["psd","sppoll","topoll","spo1","spo2","topo1","topo2","hsl","hs1","hs2","htl","ht1","ht2"].forEach(i=>$(i).addEventListener("input",renderEV));
 ["pbk","pneu","pmode"].forEach(i=>$(i).addEventListener("change",renderEV));
+try{const t=localStorage.getItem(LK("hp-thr"));if(t)$("pthr").value=t}catch(e){}
+$("pthr").addEventListener("input",()=>{try{localStorage.setItem(LK("hp-thr"),$("pthr").value)}catch(e){}renderEV()});
 try{const w=JSON.parse(localStorage.getItem(LK("hp-wts"))||"null");if(w)BOOKKEYS.forEach(b=>{if(typeof w[b]==="number")$("w-"+b).value=w[b]})}catch(e){}
 BOOKKEYS.forEach(b=>$("w-"+b).addEventListener("input",()=>{try{localStorage.setItem(LK("hp-wts"),JSON.stringify(getW()))}catch(e){}renderEV()}));
 $("pgame").addEventListener("change",()=>{const g=SCHED&&SCHED.games.find(x=>x.id===$("pgame").value);
