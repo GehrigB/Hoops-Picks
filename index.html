@@ -187,7 +187,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v37 (poll lines sync across devices)</p>
+<p class="note" id="ver">Page version: v38 (show every game)</p>
 </main>
 
 <script>
@@ -493,7 +493,7 @@ function renderToday(){
   const upd=new Date(SCHED.updated).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const books=[...new Set(games.map(g=>g.book).filter(Boolean))].join(", ");
   info.textContent=`${games.length} games ${DAYOFF?"tomorrow":"today"} (before the conference filter). Lines${books?" from "+books:""}, last updated ${upd}. Type the spread (the home team's line) and total from your Real poll in the boxes; they are saved for 24 hours and shared with the EV calculator. Picks come from the blended sportsbook odds (weights and the bar are in the EV calculator tab); the model columns are for reference. Green means the blended odds meet the bar (Bet 100), red means Bet 0. Picks need odds loaded with your key (press Refresh odds). Picks are not guarantees, and the lines may differ a little from the ones in your app.`;
-  if(!Object.keys(teams).length){body.innerHTML='<tr><td colspan="8" class="empty">Load the Torvik team ratings to see picks.</td></tr>';return}
+  if(!Object.keys(teams).length)info.textContent+=" No Torvik ratings are loaded for this league, so the model columns are blank.";
   const sd=parseFloat($("psd").value)||11;
   const bkSel=$("bk").value;
   if(ODDS&&bkSel!=="espn")info.textContent+=` Comparing against ${bkSel==='draftkings'?'DraftKings':bkSel==='pinnacle'?'Pinnacle':'FanDuel'} where it has the game, ESPN otherwise.`;
@@ -512,7 +512,6 @@ function renderToday(){
     const title=`<span title="${esc(g.away.name)} @ ${esc(g.home.name)}">${esc(ab(g.away))} @ ${esc(ab(g.home))}</span>${g.neutral?" (neutral)":""}`;
     // teams missing from the Torvik table can't be filtered by conference, so they are kept when odds exist for the game
     if(useConf&&(a||h)&&!(inConf(a)||inConf(h))){hidden.push(`${g.away.name}${a&&a.conf?" ("+a.conf+")":""} @ ${g.home.name}${h&&h.conf?" ("+h.conf+")":""}`);return null}
-    if(!a&&!h&&!(ODDS&&findOdds(g))){hidden.push(`${g.away.name} @ ${g.home.name}`);return null}
     if(g.state==="post")return {t:t0,best:-8,html:`<tr><td>Final</td><td>${title}</td><td colspan="6" class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</td></tr>`};
     const m=(a&&h)?modelTeams(a,h,g.neutral):null;let best=-1,sp="—",tp="—",spl="—",tpl="—";
     const oe=ODDS?findOdds(g):null,ol=oe?bookLines(oe):null;
