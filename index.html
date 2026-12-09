@@ -76,6 +76,9 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="tab-today">
 <section class="card" style="margin-top:16px" id="todaycard">
 <h2 id="tdtitle">Today's games: model vs the lines</h2>
+<details id="syncbox" style="margin-bottom:8px"><summary>Sync poll lines across devices <small id="syncst" class="empty"></small></summary>
+<p class="hint">Your typed Real lines are saved in your GitHub repo (data files), so every browser and phone sees the same ones. Reading works for anyone who can open the repo. To save from a device, paste a GitHub token once on that device: GitHub, Settings, Developer settings, Fine-grained tokens, only this repository, permission "Contents: Read and write". The token stays in this browser only.</p>
+<div class="row"><label>Repo <input id="ghrepo" size="22" placeholder="GehrigB/Hoops-Picks"></label> <label>Token <input id="ghtok" type="password" size="22" placeholder="github_pat_..."></label> <button id="ghsave" type="button">Save and sync</button> <button id="ghnow" type="button">Sync now</button> <button id="ghoff" type="button" class="x">Remove token</button></div></details>
 <div class="tabs" id="daybar" style="margin-bottom:8px"><button id="dy-0" class="on" type="button">Today</button><button id="dy-1" type="button">Tomorrow</button><button id="bktog" type="button" style="margin-left:auto">Book lines: off</button></div>
 <p class="empty" id="tinfo" style="margin-top:0">Loading today's games…</p>
 <label for="confs" style="margin-top:0">Show games involving these conferences (Torvik codes, comma-separated)</label>
@@ -183,7 +186,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v36 (book lines toggle)</p>
+<p class="note" id="ver">Page version: v37 (poll lines sync across devices)</p>
 </main>
 
 <script>
@@ -718,7 +721,7 @@ renderPC();
 const MFIELDS=["sppoll","spo1","spo2","topoll","topo1","topo2"];
 let DP={};try{DP=JSON.parse(localStorage.getItem(LK("hp-dpolls"))||"{}")||{}}catch(e){DP={}}
 Object.keys(DP).forEach(k=>{if(!DP[k]||Date.now()-DP[k].ts>864e5)delete DP[k]});
-const saveDP=()=>{try{localStorage.setItem(LK("hp-dpolls"),JSON.stringify(DP))}catch(e){}};
+const saveDP=()=>{try{localStorage.setItem(LK("hp-dpolls"),JSON.stringify(DP))}catch(e){}schedPush()};
 const gkey=()=>$("pgame").value||(($("pa").value.trim()&&$("ph").value.trim())?"m:"+nk($("pa").value)+"@"+nk($("ph").value):"");
 function dpEntry(){const k=gkey();if(!k)return null;
   if(!DP[k])DP[k]={ts:Date.now(),m:{},pp:{}};
@@ -754,8 +757,51 @@ $("dpsum").addEventListener("click",e=>{const b=e.target.closest("button[data-op
   else{$("pgame").value="";$("pa").value=en.a;$("ph").value=en.h;$("pa").dispatchEvent(new Event("input"))}});
 $("today").addEventListener("change",e=>{const i=e.target.closest("input.lnin");if(!i)return;const g=SCHED&&SCHED.games.find(x=>x.id===i.dataset.gid);if(!g)return;
   const v=i.value.trim().replace(/^\+/,"");setPollLine(g,i.dataset.f,isNaN(parseFloat(v))?"":v);renderToday()});
-$("dpclear").onclick=()=>{DP={};saveDP();loadFields();loadPC();renderPC();renderDPsum()};
+$("dpclear").onclick=()=>{DP={};ghForce=true;saveDP();loadFields();loadPC();renderPC();renderDPsum()};
 MFIELDS.forEach(f=>$(f).addEventListener("input",saveFields));
+
+/* ---------- sync poll lines through the GitHub repo (works across browsers) ---------- */
+let GH={repo:"GehrigB/Hoops-Picks",token:""};
+try{const g=JSON.parse(localStorage.getItem("hp-gh")||"null");if(g){GH.repo=g.repo||GH.repo;GH.token=g.token||""}}catch(e){}
+const ghPath=()=>"data/dpolls"+SF+".json";
+const ghUrl=()=>"https://api.github.com/repos/"+GH.repo+"/contents/"+ghPath();
+const ghHead=()=>{const h={"Accept":"application/vnd.github+json"};if(GH.token)h.Authorization="Bearer "+GH.token;return h};
+const b64e=t=>btoa(unescape(encodeURIComponent(t))),b64d=t=>decodeURIComponent(escape(atob(t.replace(/\s/g,""))));
+let ghSha=null,ghTimer=null,ghBusy=false,ghForce=false,ghAgain=false;
+const syncMsg=t=>{const e=$("syncst");if(e)e.textContent=t?"· "+t:""};
+function dpPrune(o){Object.keys(o).forEach(k=>{if(!o[k]||Date.now()-o[k].ts>864e5)delete o[k]});return o}
+async function ghGet(){
+  const r=await fetch(ghUrl()+"?t="+Date.now(),{headers:ghHead(),cache:"no-store"});
+  if(r.status===404)return {sha:null,data:{}};
+  if(!r.ok)throw new Error(r.status===401||r.status===403?"GitHub refused (check the token)":"GitHub error "+r.status);
+  const j=await r.json();let d={};try{d=JSON.parse(b64d(j.content))||{}}catch(e){}return {sha:j.sha,data:dpPrune(d)}}
+function ghMerge(remote){let changed=false;
+  Object.keys(remote).forEach(k=>{const l=DP[k],r=remote[k];if(!l||r.ts>l.ts){DP[k]=r;changed=true}});return changed}
+function afterSync(){try{loadFields();loadPC();renderPC();renderDPsum();renderToday()}catch(e){}}
+async function ghSync(push){
+  if(!GH.repo)return;if(ghBusy){ghAgain=ghAgain||push;return}ghBusy=true;
+  try{
+    syncMsg("syncing…");
+    let r=await ghGet();ghSha=r.sha;
+    if(ghForce){ghForce=false}else if(ghMerge(r.data)){try{localStorage.setItem(LK("hp-dpolls"),JSON.stringify(DP))}catch(e){}afterSync()}
+    if(push&&GH.token){
+      for(let n=0;n<3;n++){
+        const body={message:"Save poll lines",content:b64e(JSON.stringify(dpPrune(DP))),...(ghSha?{sha:ghSha}:{})};
+        const w=await fetch(ghUrl(),{method:"PUT",headers:{...ghHead(),"Content-Type":"application/json"},body:JSON.stringify(body)});
+        if(w.ok){const j=await w.json();ghSha=j.content&&j.content.sha;break}
+        if(w.status===409||w.status===422){r=await ghGet();ghSha=r.sha;if(ghMerge(r.data))afterSync();continue}
+        throw new Error(w.status===401||w.status===403||w.status===404?"Could not save (check token and repo)":"GitHub error "+w.status)}
+    }
+    syncMsg((push&&GH.token?"saved ":"synced ")+new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+(GH.token?"":" (read only, add a token to save)"));
+  }catch(e){syncMsg(String(e.message||e))}
+  ghBusy=false;if(ghAgain){ghAgain=false;ghSync(true)}}
+function schedPush(){if(!GH.token)return;clearTimeout(ghTimer);ghTimer=setTimeout(()=>ghSync(true),1200)}
+$("ghrepo").value=GH.repo;$("ghtok").value=GH.token;
+$("ghsave").onclick=()=>{GH.repo=$("ghrepo").value.trim().replace(/^https?:\/\/github\.com\//,"").replace(/\/$/,"");GH.token=$("ghtok").value.trim();try{localStorage.setItem("hp-gh",JSON.stringify(GH))}catch(e){}ghSync(true)};
+$("ghnow").onclick=()=>ghSync(false);
+$("ghoff").onclick=()=>{GH.token="";$("ghtok").value="";try{localStorage.setItem("hp-gh",JSON.stringify(GH))}catch(e){}syncMsg("token removed (read only)")};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)ghSync(false)});
+ghSync(false);
 /* ---------- EV calculator: sportsbook lines ---------- */
 function findOddsLoose(av,hv){
   if(!ODDS)return null;let best=null,bd=1e18;const now=Date.now();
