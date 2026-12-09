@@ -76,7 +76,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="tab-today">
 <section class="card" style="margin-top:16px" id="todaycard">
 <h2 id="tdtitle">Today's games: model vs the lines</h2>
-<div class="tabs" id="daybar" style="margin-bottom:8px"><button id="dy-0" class="on" type="button">Today</button><button id="dy-1" type="button">Tomorrow</button></div>
+<div class="tabs" id="daybar" style="margin-bottom:8px"><button id="dy-0" class="on" type="button">Today</button><button id="dy-1" type="button">Tomorrow</button><button id="bktog" type="button" style="margin-left:auto">Book lines: off</button></div>
 <p class="empty" id="tinfo" style="margin-top:0">Loading today's games…</p>
 <label for="confs" style="margin-top:0">Show games involving these conferences (Torvik codes, comma-separated)</label>
 <input id="confs" value="ACC, B10, B12, SEC, BE, P12" style="max-width:420px">
@@ -183,7 +183,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v35 (type Real lines in Today's games)</p>
+<p class="note" id="ver">Page version: v36 (book lines toggle)</p>
 </main>
 
 <script>
@@ -474,6 +474,7 @@ function blendAt(kind,ol,Lp,sd){
 function refLine(kind,ol){if(!ol)return null;const W=getW();let best=null;
   BOOKKEYS.forEach(b=>{const x=ol[b]&&ol[b][kind];if(x&&(!best||(W[b]||0)>(W[best.b]||0)))best={b,x,pt:x.pt}});return best}
 const blendCell=(name,p,bet)=>`<b class="${bet?"pos":"neg"}">${name}</b><br><small>Blend ${fmtO(fairAm(p))} · ${(p*100).toFixed(1)}%<br>${bet?"Bet 100":"Bet 0"}</small>`;
+let SHOWBK=false;try{SHOWBK=localStorage.getItem("hp-showbk")==="1"}catch(e){}
 function dpGet(id){try{return DP[id]||null}catch(e){return null}}
 function setPollLine(g,f,v){let e=DP[g.id];if(!e)e=DP[g.id]={ts:Date.now(),m:{},pp:{}};e.ts=Date.now();e.m=e.m||{};e.pp=e.pp||{};e.a=g.away.name;e.h=g.home.name;e.gid=g.id;
   if(v==="")delete e.m[f];else e.m[f]=v;saveDP();renderDPsum();if($("pgame").value===g.id)loadFields()}
@@ -510,7 +511,7 @@ function renderToday(){
     if(g.state==="post")return {t:t0,best:-8,html:`<tr><td>Final</td><td>${title}</td><td colspan="6" class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</td></tr>`};
     const m=(a&&h)?modelTeams(a,h,g.neutral):null;let best=-1,sp="—",tp="—",spl="—",tpl="—";
     const oe=ODDS?findOdds(g):null,ol=oe?bookLines(oe):null;
-    const mini=(kind,used)=>{if(!ol)return "";const parts=[];
+    const mini=(kind,used)=>{if(!ol||!SHOWBK)return "";const parts=[];
       const espnV=kind==="spread"?g.spread:g.total;
       if(used==="espn"&&espnV!==null&&espnV!==undefined)parts.push(`<b>ESPN ${kind==="spread"?sgn(espnV):espnV}</b>`);
       BOOKS.forEach(([k,tag])=>{const L=ol[k]&&ol[k][kind];if(!L)return;const txt=`${tag} ${kind==="spread"?sgn(L.pt):L.pt}`;parts.push(k===used?`<b>${txt}</b>`:txt)});
@@ -909,6 +910,8 @@ try{const b=localStorage.getItem(LK("hp-pbk"));if(b&&[...$("pbk").options].some(
 $("pbk").addEventListener("change",()=>{try{localStorage.setItem(LK("hp-pbk"),$("pbk").value)}catch(e){}});
 renderEV();
 $("confs").addEventListener("input",()=>{if(!$("tab-hist").hidden)renderHist()});
+const syncBK=()=>{$("bktog").textContent="Book lines: "+(SHOWBK?"on":"off");$("bktog").classList.toggle("on",SHOWBK)};syncBK();
+$("bktog").onclick=()=>{SHOWBK=!SHOWBK;try{localStorage.setItem("hp-showbk",SHOWBK?"1":"0")}catch(e){}syncBK();renderToday()};
 [0,1].forEach(n=>$("dy-"+n).onclick=()=>{DAYOFF=n;renderToday()});
 showTab((location.hash||"").slice(1));
 $("lg-"+LG).classList.add("on");
