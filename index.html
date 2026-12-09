@@ -116,7 +116,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 
 <section class="card" style="margin-top:16px" id="pollcard">
 <h2>EV calculator</h2>
-<p class="empty" style="margin-top:0">Choose a game and the spread and over/under load automatically for all three sportsbooks. Type in the number from the Real Sports poll if it differs from the sportsbook line, and the calculator moves the market's chance to the poll's line and compares it with the model. Green means positive expected value (EV).</p>
+<p class="empty" style="margin-top:0">Choose a game and the spread and over/under load automatically for all three sportsbooks. Type in the number from the Real Sports poll if it differs from the sportsbook line, and the calculator moves the market's chance to the poll's line and compares it with the model. Green means positive expected value (EV): bet 100 karma. Red means bet 0.</p>
 <div class="row"><div><label for="pgame">Today's game, earliest first</label><select id="pgame"><option value="">Choose a game, or pick teams below</option></select></div><div><label for="pbk">Sportsbooks</label><select id="pbk"><option value="all">All three (FanDuel, DraftKings, Pinnacle)</option><option value="fanduel">FanDuel only</option><option value="draftkings">DraftKings only</option><option value="pinnacle">Pinnacle only</option><option value="hand">Enter the odds by hand</option></select></div></div>
 <p class="empty" id="pbkst" style="margin:0 0 8px"></p>
 <div class="row"><div><label for="pa">Away team</label><input id="pa" list="teamlist" placeholder="e.g. Alabama A&amp;M"></div><div><label for="ph">Home team</label><input id="ph" list="teamlist" placeholder="e.g. Mississippi St."></div></div>
@@ -126,20 +126,20 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div class="row"><div><label for="htl">Total line</label><input id="htl" type="number" step="0.5"></div><div><label for="ht1">Over odds</label><input id="ht1" type="number" step="1" value="-110"></div><div><label for="ht2">Under odds</label><input id="ht2" type="number" step="1" value="-110"></div></div>
 </div>
 <h3 style="margin:18px 0 4px">Spread</h3>
-<div class="row"><div><label for="sppoll">Real poll spread (the home team's number: HOU by 11.5 → -11.5). Blank = use the sportsbook line.</label><input id="sppoll" type="number" step="0.5" placeholder="e.g. -11.5"></div><div></div></div>
+<div class="row"><div><label for="sppoll">Real poll spread (home team's number: HOU by 11.5 → -11.5). Blank = use the sportsbook line and odds.</label><input id="sppoll" type="number" step="0.5" placeholder="e.g. -11.5"></div><div><label for="spo1">Poll odds, away side (blank = even money)</label><input id="spo1" type="number" step="1" placeholder="+100"></div><div><label for="spo2">Poll odds, home side (blank = even money)</label><input id="spo2" type="number" step="1" placeholder="+100"></div></div>
 <div class="wrap" id="spres"></div>
 <h3 style="margin:18px 0 4px">Over / Under</h3>
-<div class="row"><div><label for="topoll">Real poll total. Blank = use the sportsbook line.</label><input id="topoll" type="number" step="0.5" placeholder="e.g. 155.5"></div><div></div></div>
+<div class="row"><div><label for="topoll">Real poll total. Blank = use the sportsbook line and odds.</label><input id="topoll" type="number" step="0.5" placeholder="e.g. 155.5"></div><div><label for="topo1">Poll odds, Over (blank = even money)</label><input id="topo1" type="number" step="1" placeholder="+100"></div><div><label for="topo2">Poll odds, Under (blank = even money)</label><input id="topo2" type="number" step="1" placeholder="+100"></div></div>
 <div class="wrap" id="tores"></div>
 <h3 style="margin:18px 0 4px">Player to get X+ (best EV pick)</h3>
-<p class="empty" style="margin-top:0">Real pays more points the less a player is picked: the most-picked player is worth 10 points, the 5th is worth 50, and 10th or lower is worth 100. Add each player from the poll with his rank in the list, and the calculator ranks them by expected points (hit chance × points).</p>
+<p class="empty" style="margin-top:0">Real pays more points the less a player is picked: the most-picked player is worth 10 points, the 5th is worth 50, and 10th or lower is worth 100. Add each player from the poll with his rank in the list, and the calculator ranks them by expected karma: hit chance × points if he hits, minus the karma you lose on a miss.</p>
 <div id="pg-player">
 <div class="row"><div><label for="pstat">Stat</label><select id="pstat"><option>Points</option><option selected>Rebounds</option><option>Assists</option><option>3-pointers made</option></select></div><div><label for="pk">Threshold (X+, like 11 for 11+ points)</label><input id="pk" type="number" step="1" value="3"></div></div>
 <div class="row"><div style="position:relative"><label for="ppl">Player</label><input id="ppl" autocomplete="off" placeholder="Start typing a name"><div id="sug2" class="sug" hidden></div></div><div><label for="prank">Place in the poll (1 = most picked)</label><input id="prank" type="number" step="1" min="1" value="1"></div></div>
-<div class="row"><div><label for="pmiss">Points lost on a miss (0 if you just score nothing)</label><input id="pmiss" type="number" step="1" min="0" value="0"></div><div></div></div>
+<div class="row"><div><label for="pmiss">Karma lost on a miss (100 if you bet 100)</label><input id="pmiss" type="number" step="1" min="0" value="100"></div><div></div></div>
 </div>
 <div class="btns"><button class="p" id="pcadd">Add player</button><button id="pcclear">Clear list</button></div>
-<div class="wrap"><table><thead><tr><th>Place</th><th>Player</th><th>Hit chance</th><th>Last games</th><th>Points if hit</th><th>Expected points</th><th></th></tr></thead><tbody id="pclist"></tbody></table></div>
+<div class="wrap"><table><thead><tr><th>Place</th><th>Player</th><th>Hit chance</th><th>Last games</th><th>Points if hit</th><th>Expected karma</th><th>Karma</th><th></th></tr></thead><tbody id="pclist"></tbody></table></div>
 <p class="note" id="pcnote" style="margin-top:6px"></p>
 <h3 style="margin:18px 0 4px">Saved polls</h3>
 <div class="wrap"><table><thead><tr><th>Poll</th><th>Pick</th><th>Odds</th><th>Model</th><th>EV per $1</th><th></th></tr></thead><tbody id="plist"></tbody></table></div>
@@ -165,7 +165,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="histbody"></div>
 </div>
 </div>
-<p class="note" id="ver">Page version: v24 (player poll best expected points)</p>
+<p class="note" id="ver">Page version: v26 (poll payouts: even money or typed odds)</p>
 </main>
 
 <script>
@@ -643,9 +643,9 @@ function renderPC(){
   const stat=$("pstat").value,k=parseFloat($("pk").value),loss=parseFloat($("pmiss").value)||0;
   const rows=PC.map((c,i)=>{const m=playerModel(c.pid,stat,k);if(m.err)return {i,c,err:m.err};const pts=ptsFor(c.rank);return {i,c,m,pts,ev:m.p*pts-(1-m.p)*loss}});
   const ok=rows.filter(r=>!r.err).sort((a,b)=>b.ev-a.ev),bad=rows.filter(r=>r.err);
-  body.innerHTML=ok.map((r,n)=>`<tr${n===0?' style="font-weight:700"':""}><td><input class="prk" data-i="${r.i}" type="number" min="1" step="1" value="${r.c.rank}" style="width:64px"></td><td>${n===0?"★ ":""}${esc(r.m.name)} <small>${esc(r.m.team||"")}</small></td><td>${(r.m.p*100).toFixed(1)}%</td><td>${r.m.hit} of ${r.m.m}</td><td>${r.pts}</td><td class="${r.ev>0?"pos":"neg"}">${r.ev.toFixed(1)}</td><td><button class="x" data-r="${r.i}" aria-label="Remove">✕</button></td></tr>`).join("")+
-    bad.map(r=>`<tr><td>${r.c.rank}</td><td colspan="5" class="empty">${esc(r.c.name)}: ${esc(r.err)}</td><td><button class="x" data-r="${r.i}">✕</button></td></tr>`).join("");
-  $("pcnote").textContent=ok.length?`Best pick: ${ok[0].m.name} (${ok[0].m.stat} ${isNaN(k)?"":k+"+"}) with ${ok[0].ev.toFixed(1)} expected points.`+(ok.length>1?` Next best: ${ok[1].m.name} at ${ok[1].ev.toFixed(1)}.`:""):(PC.length?"":"Add the players from the poll to rank them.");
+  body.innerHTML=ok.map((r,n)=>`<tr${n===0?' style="font-weight:700"':""}><td><input class="prk" data-i="${r.i}" type="number" min="1" step="1" value="${r.c.rank}" style="width:64px"></td><td>${n===0?"★ ":""}${esc(r.m.name)} <small>${esc(r.m.team||"")}</small></td><td>${(r.m.p*100).toFixed(1)}%</td><td>${r.m.hit} of ${r.m.m}</td><td>${r.pts}</td><td class="${r.ev>0?"pos":"neg"}">${(r.ev>=0?"+":"")+r.ev.toFixed(1)}</td><td class="${r.ev>0?"pos":"neg"}"><b>${r.ev>0?"Bet 100":"Bet 0"}</b></td><td><button class="x" data-r="${r.i}" aria-label="Remove">✕</button></td></tr>`).join("")+
+    bad.map(r=>`<tr><td>${r.c.rank}</td><td colspan="6" class="empty">${esc(r.c.name)}: ${esc(r.err)}</td><td><button class="x" data-r="${r.i}">✕</button></td></tr>`).join("");
+  $("pcnote").textContent=ok.length?(ok[0].ev>0?`Best pick: ${ok[0].m.name} (${ok[0].m.stat} ${isNaN(k)?"":k+"+"}), ${ok[0].ev.toFixed(1)} expected karma. Bet 100.`:"No player has positive EV in this poll. Bet 0.")+(ok.length>1&&ok[1].ev>0?` Next best: ${ok[1].m.name} at +${ok[1].ev.toFixed(1)}.`:""):(PC.length?"":"Add the players from the poll to rank them.");
 }
 $("pcadd").onclick=()=>{
   if(!curPidP){$("pcnote").textContent="Search and click a player in the box first.";return}
@@ -692,13 +692,13 @@ function evLines(){
   if(!e)return {L:null,books,msg:"No sportsbook lines found for this game. Choose \"Enter the odds by hand\" to type them in."};
   return {L:bookLines(e),books,msg:"Lines loaded from "+books.map(b=>BKN[b]).join(", ")+"."};
 }
-function evBuild(kind,m,sd,info,pollL){
+function evBuild(kind,m,sd,info,pollL,po){
   const rows=[];
   info.books.forEach(b=>{
     const x=info.L&&info.L[b]&&info.L[b][kind];
     const o1=x?(kind==="total"?x.op:x.ap):null,o2=x?(kind==="total"?x.up:x.hp):null;
     if(!x||typeof o1!=="number"||typeof o2!=="number"){rows.push({b,none:true});return}
-    const line=x.pt,alt=!isNaN(pollL)&&pollL!==line,Lp=alt?pollL:line;
+    const line=x.pt,alt=!isNaN(pollL),Lp=alt?pollL:line;
     const i1=1/dec(o1),i2=1/dec(o2),f1=i1/(i1+i2);
     let p1,mk1=f1,n1,n2;
     if(kind==="total"){
@@ -710,8 +710,8 @@ function evBuild(kind,m,sd,info,pollL){
       if(alt){const mu=-line-sd*invcdf(f1);mk1=cdf((-Lp-mu)/sd)}
       n1=m.a.name+" "+sgn(-Lp);n2=m.h.name+" "+sgn(Lp);
     }
-    const q1=alt?fairAm(mk1):o1,q2=alt?fairAm(1-mk1):o2;
-    const sides=[{name:n1,...sideCalc(p1,q1)},{name:n2,...sideCalc(1-p1,q2)}];
+    const q1=alt?(isNaN(po[0])?100:po[0]):o1,q2=alt?(isNaN(po[1])?100:po[1]):o2;
+    const sides=[{name:n1,...sideCalc(p1,q1),mk:mk1},{name:n2,...sideCalc(1-p1,q2),mk:1-mk1}];
     const best=sides[0].ev>=sides[1].ev?sides[0]:sides[1];
     rows.push({b,line,Lp,alt,best,label:`${m.a.name} @ ${m.h.name}: ${kind==="total"?"total":"spread"}`});
   });
@@ -720,13 +720,13 @@ function evBuild(kind,m,sd,info,pollL){
 function evHtml(kind,rows){
   const ok=rows.filter(r=>!r.none);
   if(!ok.length)return '<p class="empty">No '+(kind==="total"?"over/under":"spread")+' from these books for this game.</p>';
-  const top=ok.length>1?ok.reduce((a,c)=>c.best.ev>a.best.ev?c:a):null;
+  const top0=ok.length>1?ok.reduce((a,c)=>c.best.ev>a.best.ev?c:a):null,top=top0&&ok.some(r=>Math.abs(r.best.ev-top0.best.ev)>1e-9)?top0:null;
   const sgnL=x=>kind==="spread"?sgn(x):x;
-  return `<table><thead><tr><th>Book</th><th>Book line</th><th>Poll line</th><th>Pick</th><th>Odds</th><th>Model</th><th>Market</th><th>EV per $1</th><th></th></tr></thead><tbody>`+
-  rows.map((r,i)=>r.none?`<tr><td>${BKN[r.b]}</td><td colspan="8" class="empty">no line</td></tr>`:
-    `<tr${r===top?' style="font-weight:700"':""}><td>${BKN[r.b]}${r===top?" ★":""}</td><td>${sgnL(r.line)}</td><td>${r.alt?sgnL(r.Lp):"same"}</td><td>${esc(r.best.name)}</td><td>${fmtO(r.best.odds)}${r.alt?" fair":""}</td><td>${(r.best.p*100).toFixed(1)}%</td><td>${(r.best.be*100).toFixed(1)}%</td><td class="${r.best.ev>0?"pos":"neg"}">${(r.best.ev>=0?"+":"")+(r.best.ev*100).toFixed(1)}%</td><td><button class="x" data-k="${kind}" data-i="${i}">Save</button></td></tr>`).join("")+
+  return `<table><thead><tr><th>Book</th><th>Book line</th><th>Poll line</th><th>Pick</th><th>Payout odds</th><th>Model</th><th>Book chance</th><th>EV per $1</th><th>Karma</th><th></th></tr></thead><tbody>`+
+  rows.map((r,i)=>r.none?`<tr><td>${BKN[r.b]}</td><td colspan="9" class="empty">no line</td></tr>`:
+    `<tr${r===top?' style="font-weight:700"':""}><td>${BKN[r.b]}${r===top?" ★":""}</td><td>${sgnL(r.line)}</td><td>${r.alt?sgnL(r.Lp):"same"}</td><td>${esc(r.best.name)}</td><td>${fmtO(r.best.odds)}${r.alt?" poll":""}</td><td>${(r.best.p*100).toFixed(1)}%</td><td>${((r.alt?r.best.mk:r.best.be)*100).toFixed(1)}%</td><td class="${r.best.ev>0?"pos":"neg"}">${(r.best.ev>=0?"+":"")+(r.best.ev*100).toFixed(1)}%</td><td class="${r.best.ev>0?"pos":"neg"}"><b>${r.best.ev>0?"Bet 100":"Bet 0"}</b></td><td><button class="x" data-k="${kind}" data-i="${i}">Save</button></td></tr>`).join("")+
   `</tbody></table>`+(top?`<p class="note" style="margin-top:6px">★ Best EV: ${esc(top.best.name)} at ${BKN[top.b]}.</p>`:"")+
-  (ok.some(r=>r.alt)?`<p class="note" style="margin-top:6px">When the poll line differs, the odds are the fair price at the poll line (the sportsbook's chance moved to that line, vig removed), so EV is the model's edge over the market. Real's actual payout may differ.</p>`:"");
+  (ok.some(r=>r.alt)?`<p class="note" style="margin-top:6px">With a poll line entered, the payout is the poll's: even money (+100, win 100 or lose 100) unless you type odds, so you need better than 50% to bet. "Book chance" is the sportsbook's chance moved to the poll line, for comparison. Without a poll line, the sportsbook's own line and odds are used.</p>`:"");
 }
 function renderEV(){
   const sp=$("spres"),to=$("tores"),st=$("pbkst");if(!sp||!to)return;
@@ -737,8 +737,8 @@ function renderEV(){
   if(m.err){st.textContent="";return msgBoth(m.err)}
   const sd=parseFloat($("psd").value)||11,info=evLines();
   st.textContent=info.msg;
-  EVROWS.spread=evBuild("spread",m,sd,info,parseFloat($("sppoll").value));
-  EVROWS.total=evBuild("total",m,sd,info,parseFloat($("topoll").value));
+  EVROWS.spread=evBuild("spread",m,sd,info,parseFloat($("sppoll").value),[parseFloat($("spo1").value),parseFloat($("spo2").value)]);
+  EVROWS.total=evBuild("total",m,sd,info,parseFloat($("topoll").value),[parseFloat($("topo1").value),parseFloat($("topo2").value)]);
   sp.innerHTML=evHtml("spread",EVROWS.spread);to.innerHTML=evHtml("total",EVROWS.total);
   EVLAB=`Model margin ${m.h.name} by ${m.margin.toFixed(1)}, total ${m.total.toFixed(1)}`;
 }
@@ -749,7 +749,7 @@ function fillPollFromBook(){renderEV()}
   try{localStorage.setItem("hp-polls",JSON.stringify(polls))}catch(e2){}renderPolls();b.textContent="Saved";
 }));
 ["pa","ph"].forEach(i=>$(i).addEventListener("input",()=>{$("pgame").value="";renderEV()}));
-["psd","sppoll","topoll","hsl","hs1","hs2","htl","ht1","ht2"].forEach(i=>$(i).addEventListener("input",renderEV));
+["psd","sppoll","topoll","spo1","spo2","topo1","topo2","hsl","hs1","hs2","htl","ht1","ht2"].forEach(i=>$(i).addEventListener("input",renderEV));
 ["pbk","pneu"].forEach(i=>$(i).addEventListener("change",renderEV));
 $("pgame").addEventListener("change",()=>{const g=SCHED&&SCHED.games.find(x=>x.id===$("pgame").value);
   if(g){$("pa").value=g.away.name;$("ph").value=g.home.name;$("pneu").value=g.neutral?"neutral":"home"}
