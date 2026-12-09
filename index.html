@@ -179,7 +179,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v31 (blended odds bar)</p>
+<p class="note" id="ver">Page version: v32 (picks from the blend)</p>
 </main>
 
 <script>
@@ -454,6 +454,18 @@ const impl=o=>o<0?-o/(-o+100):100/(o+100);
 const fairP=(mine,other)=>{const a=impl(typeof mine==="number"?mine:-110),b=impl(typeof other==="number"?other:-110);return a/(a+b)};
 const evCell=(label,p,price,other,e)=>{const bp=fairP(price,other);
   return `<b class="${e>0?"pos":"neg"}">${label}</b><br><small>Model ${(p*100).toFixed(0)}% · Book ${(bp*100).toFixed(0)}%${typeof price==="number"?" · "+fmtO(price):""}<br>Edge ${((p-bp)*100>=0?"+":"")}${((p-bp)*100).toFixed(1)}% · EV ${e>=0?"+":""}${(e*100).toFixed(1)}%</small>`};
+// chance of side 1 (Over / away team) at line Lp from the weighted, vig-free sportsbook blend; null if no book has the market
+function blendAt(kind,ol,Lp,sd){
+  if(!ol)return null;const W=getW(),rows=[];
+  BOOKKEYS.forEach(b=>{const x=ol[b]&&ol[b][kind];if(!x)return;
+    const o1=kind==="total"?x.op:x.ap,o2=kind==="total"?x.up:x.hp;if(typeof o1!=="number"||typeof o2!=="number")return;
+    const i1=1/dec(o1),i2=1/dec(o2),f1=i1/(i1+i2);
+    const c1=kind==="total"?1-cdf((Lp-(x.pt-sd*invcdf(1-f1)))/sd):cdf((-Lp-(-x.pt-sd*invcdf(f1)))/sd);
+    rows.push({w:W[b]||0,c1})});
+  if(!rows.length)return null;if(!rows.some(r=>r.w>0))rows.forEach(r=>r.w=1);
+  const tw=rows.reduce((a,r)=>a+r.w,0);return rows.reduce((a,r)=>a+r.w*r.c1,0)/tw;
+}
+const blendCell=(name,p,bet)=>`<b class="${bet?"pos":"neg"}">${name}</b><br><small>Blend ${fmtO(fairAm(p))} · ${(p*100).toFixed(1)}%<br>${bet?"Bet 100":"Bet 0"}</small>`;
 function renderToday(){
   const body=$("today");if(!body)return;
   $("tdtitle").textContent=(DAYOFF?"Tomorrow's":"Today's")+" games: model vs the lines";[0,1].forEach(n=>$("dy-"+n).classList.toggle("on",n===DAYOFF));
@@ -464,7 +476,7 @@ function renderToday(){
   fillPollGames(games);
   const upd=new Date(SCHED.updated).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const books=[...new Set(games.map(g=>g.book).filter(Boolean))].join(", ");
-  info.textContent=`${games.length} games ${DAYOFF?"tomorrow":"today"} (before the conference filter). Lines${books?" from "+books:""}, last updated ${upd}. Green = positive expected value (model chance beats the sportsbook chance after the vig), red = negative. Picks are not guarantees, and the lines may differ a little from the ones in your app.`;
+  info.textContent=`${games.length} games ${DAYOFF?"tomorrow":"today"} (before the conference filter). Lines${books?" from "+books:""}, last updated ${upd}. Picks come from the blended sportsbook odds (weights and the bar are in the EV calculator tab); the model columns are for reference. Green means the blended odds meet the bar (Bet 100), red means Bet 0. Picks need odds loaded with your key (press Refresh odds). Picks are not guarantees, and the lines may differ a little from the ones in your app.`;
   if(!Object.keys(teams).length){body.innerHTML='<tr><td colspan="8" class="empty">Load the Torvik team ratings to see picks.</td></tr>';return}
   const sd=parseFloat($("psd").value)||11;
   const bkSel=$("bk").value;
@@ -486,7 +498,7 @@ function renderToday(){
     if(!a||!h)return {t:t0,best:-9,html:`<tr><td>${time}</td><td>${title}</td><td colspan="6" class="empty">No pick: ${esc(!a?g.away.name:g.home.name)} is not in the Torvik D-I table (a non-D-I opponent, or a name that doesn't match).</td></tr>`};
     if(g.state==="post")return {t:t0,best:-8,html:`<tr><td>Final</td><td>${title}</td><td colspan="6" class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</td></tr>`};
     const m=modelTeams(a,h,g.neutral);let best=-1,sp="—",tp="—",spl="—",tpl="—";
-    const oe=(ODDS&&bkSel!=="espn")?findOdds(g):null,ol=oe?bookLines(oe):null;
+    const oe=ODDS?findOdds(g):null,ol=oe?bookLines(oe):null;
     const mini=(kind,used)=>{if(!ol)return "";const parts=[];
       const espnV=kind==="spread"?g.spread:g.total;
       if(used==="espn"&&espnV!==null&&espnV!==undefined)parts.push(`<b>ESPN ${kind==="spread"?sgn(espnV):espnV}</b>`);
@@ -495,18 +507,20 @@ function renderToday(){
     let spread=g.spread,spPr=null,spUsed="espn";
     if(ol&&ol[bkSel]&&ol[bkSel].spread){spread=ol[bkSel].spread.pt;spPr=ol[bkSel].spread;spUsed=bkSel}
     if(spread!==null&&spread!==undefined){
-      const pH=1-cdf((-spread-m.margin)/sd),homeSide=pH>=0.5,p=Math.max(pH,1-pH);
-      const pr=spPr?(homeSide?spPr.hp:spPr.ap):null,known=typeof pr==="number",e=evP(p,known?pr:-110);best=Math.max(best,e);
       spl=`${esc(g.home.abbr)} ${sgn(spread)}`+mini("spread",spUsed);
-      sp=evCell(esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread)),p,known?pr:null,spPr?(homeSide?spPr.ap:spPr.hp):null,e);
+      const pa=blendAt("spread",ol,spread,sd);
+      if(pa===null)sp='<small class="empty">needs odds</small>';
+      else{const homeSide=pa<0.5,p=homeSide?1-pa:pa;best=Math.max(best,p);
+        sp=blendCell(esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread)),p,p>=impl(betThr()))}
     }
     let total=g.total,tPr=null,tUsed="espn";
     if(ol&&ol[bkSel]&&ol[bkSel].total){total=ol[bkSel].total.pt;tPr=ol[bkSel].total;tUsed=bkSel}
     if(total!==null&&total!==undefined){
-      const pO=1-cdf((total-m.total)/sd),over=pO>=0.5,p=Math.max(pO,1-pO);
-      const pr=tPr?(over?tPr.op:tPr.up):null,known=typeof pr==="number",e=evP(p,known?pr:-110);best=Math.max(best,e);
       tpl=`${total}`+mini("total",tUsed);
-      tp=evCell(`${over?"Over":"Under"} ${total}`,p,known?pr:null,tPr?(over?tPr.up:tPr.op):null,e);
+      const po=blendAt("total",ol,total,sd);
+      if(po===null)tp='<small class="empty">needs odds</small>';
+      else{const over=po>=0.5,p=over?po:1-po;best=Math.max(best,p);
+        tp=blendCell(`${over?"Over":"Under"} ${total}`,p,p>=impl(betThr()))}
     }
     const mm=m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     return {t:t0,best,html:`<tr><td>${time}</td><td>${title}</td><td>${spl}</td><td>${mm}</td><td>${sp}</td><td>${tpl}</td><td>${m.total.toFixed(1)}</td><td>${tp}</td></tr>`};
