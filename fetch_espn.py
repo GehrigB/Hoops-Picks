@@ -5,12 +5,15 @@ Usage: python fetch_espn.py [days_back]   (default 3; use ~45 for a first backfi
 """
 import datetime
 import json
+import os
 import pathlib
 import sys
 import time
 import urllib.request
 
-LEAGUE = "basketball/mens-college-basketball"
+# LEAGUE=womens python fetch_espn.py  -> women's logs in data/player_games_w.json
+WOMEN = os.environ.get("LEAGUE", "mens").lower().startswith("w")
+LEAGUE = "basketball/womens-college-basketball" if WOMEN else "basketball/mens-college-basketball"
 SCORE = f"https://site.api.espn.com/apis/site/v2/sports/{LEAGUE}/scoreboard?dates={{d}}&groups=50&limit=500"
 SUMM = f"https://site.web.api.espn.com/apis/site/v2/sports/{LEAGUE}/summary?region=us&lang=en&event={{e}}"
 UA = {"User-Agent": "personal-hoops-picks/1.0 (daily, small)"}
@@ -18,7 +21,7 @@ PAUSE = 0.4  # seconds between requests, to be gentle on ESPN
 
 OUT = pathlib.Path("data")
 OUT.mkdir(exist_ok=True)
-FILE = OUT / "player_games.json"
+FILE = OUT / ("player_games_w.json" if WOMEN else "player_games.json")
 
 
 def get(url):
