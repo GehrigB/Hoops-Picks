@@ -2,11 +2,19 @@ name: Update player data
 
 on:
   schedule:
-    - cron: "0 12 * * *"   # once a day, about 4am Pacific
+    - cron: "0 12 * * *"   # once a day, about 4am Pacific (runs both leagues)
   workflow_dispatch:        # run by hand from the Actions tab
     inputs:
+      league:
+        description: "Which league to update"
+        type: choice
+        options:
+          - both
+          - mens
+          - womens
+        default: both
       days:
-        description: "Days of games to fetch (use 45 for the first backfill)"
+        description: "Days of games to fetch (use 45 for a first backfill)"
         default: "3"
 
 permissions:
@@ -26,13 +34,16 @@ jobs:
         with:
           python-version: "3.12"
       - name: Download ESPN player game logs (men's)
+        if: ${{ github.event.inputs.league != 'womens' }}
         run: python fetch_espn.py "${{ github.event.inputs.days || '3' }}"
       - name: Download ESPN player game logs (women's)
+        if: ${{ github.event.inputs.league != 'mens' }}
         continue-on-error: true
         run: python fetch_espn.py "${{ github.event.inputs.days || '3' }}"
         env:
           LEAGUE: womens
       - name: Save changes
+        if: ${{ always() }}
         run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
