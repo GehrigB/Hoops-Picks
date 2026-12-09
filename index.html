@@ -41,6 +41,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
 th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 .x{padding:2px 8px}
+.lnin{width:5.5em;padding:3px 5px}
 .note{color:var(--mute);font-size:12.5px;margin-top:18px}
 .sug{position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:8px;margin-top:2px;max-height:250px;overflow:auto}
 .sug button{display:block;width:100%;text-align:left;border:0;border-radius:0;padding:8px 10px;background:transparent}
@@ -84,7 +85,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div class="row"><div><label for="okey">Your Odds API key</label><input id="okey" type="password" autocomplete="off" placeholder="Paste your key"></div><div><label for="bk">Compare the model against</label><select id="bk"><option value="espn">ESPN feed</option><option value="fanduel">FanDuel</option><option value="draftkings">DraftKings</option><option value="pinnacle">Pinnacle</option><option value="betmgm">BetMGM</option><option value="bovada">Bovada</option></select></div></div>
 <div class="btns"><button class="p" id="osave">Save key and load odds</button><button id="orefresh">Refresh odds</button><button id="oclear">Remove key</button></div>
 <p class="empty" id="ostat"></p></details>
-<div class="wrap"><table><thead><tr><th>Time</th><th>Game</th><th>Spread line</th><th>Model margin</th><th>Spread pick</th><th>Total line</th><th>Model total</th><th>Total pick</th></tr></thead><tbody id="today"></tbody></table></div>
+<div class="wrap"><table><thead><tr><th>Time</th><th>Game</th><th>Real spread (home line)</th><th>Model margin</th><th>Spread pick</th><th>Real total</th><th>Model total</th><th>Total pick</th></tr></thead><tbody id="today"></tbody></table></div>
 <details id="thid" style="margin-top:10px" hidden><summary class="empty" id="thsum"></summary><div id="thlist" class="empty" style="margin-top:6px"></div></details>
 </section>
 </div>
@@ -92,6 +93,9 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <section class="card" style="margin-top:16px" id="pollcard">
 <h2>EV calculator</h2>
 <p class="empty" style="margin-top:0">Choose a game and the spread and over/under load automatically from five sportsbooks. By default the win chance is a weighted blend of the books' own no-vig odds (Pinnacle 35%, FanDuel 20%, Bovada 20%, BetMGM 15%, DraftKings 10%), moved to the poll's line. Type in the number from the Real Sports poll if it differs from the sportsbook line, and the calculator moves the market's chance to the poll's line and compares it with the model. Green means positive expected value (EV): bet 100 karma. Red means bet 0.</p>
+<details id="dpbox" open style="margin:8px 0 12px"><summary style="cursor:pointer;font-weight:700">Polls entered for the day (saved in this browser for 24 hours)</summary>
+<div class="wrap" id="dpsum" style="margin-top:8px"></div>
+<div class="btns"><button id="dpclear" type="button">Clear all saved polls</button></div></details>
 <div class="row"><div><label for="pgame">Today's game, earliest first</label><select id="pgame"><option value="">Choose a game, or pick teams below</option></select></div><div><label for="pbk">Sportsbooks</label><select id="pbk"><option value="all">All five books</option><option value="fanduel">FanDuel only</option><option value="draftkings">DraftKings only</option><option value="betmgm">BetMGM only</option><option value="bovada">Bovada only</option><option value="pinnacle">Pinnacle only</option><option value="hand">Enter the odds by hand</option></select></div></div>
 <div class="row"><div><label for="pmode">Win chance comes from</label><select id="pmode"><option value="weighted">Weighted sportsbook chances (the books' own odds, no vig)</option><option value="model">Torvik model</option></select></div><div><label for="pthr">Bet 100 when the blended odds are this or better</label><input id="pthr" type="number" step="1" value="-117"></div></div>
 <details style="margin:2px 0 10px"><summary style="cursor:pointer">Book weights (percent, they are scaled to add up to 100)</summary>
@@ -179,7 +183,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v33 (blend picks for teams not in Torvik)</p>
+<p class="note" id="ver">Page version: v35 (type Real lines in Today's games)</p>
 </main>
 
 <script>
@@ -332,6 +336,7 @@ fetch("data/player_games"+SF+".json").then(r=>{if(!r.ok)throw 0;return r.json()}
   roster=[...byPlayer].map(([pid,g])=>{const l=g[g.length-1];return {pid,name:l.player,lname:l.player.toLowerCase(),team:l.team,n:g.length}}).sort((a,b)=>b.n-a.n);
   const last=rows.length?rows[rows.length-1].date:"?";
   $("dstat").textContent=`Player data loaded: ${byPlayer.size.toLocaleString()} players, games through ${last}.`;
+  try{renderPC();renderDPsum()}catch(e){}
 }).catch(()=>{$("dstat").textContent="Player data not found. You can still type game values by hand. Open this page from your GitHub Pages address to use the data."});
 function showSug(){
   const q=$("name").value.trim().toLowerCase(),box=$("sug");
@@ -469,6 +474,9 @@ function blendAt(kind,ol,Lp,sd){
 function refLine(kind,ol){if(!ol)return null;const W=getW();let best=null;
   BOOKKEYS.forEach(b=>{const x=ol[b]&&ol[b][kind];if(x&&(!best||(W[b]||0)>(W[best.b]||0)))best={b,x,pt:x.pt}});return best}
 const blendCell=(name,p,bet)=>`<b class="${bet?"pos":"neg"}">${name}</b><br><small>Blend ${fmtO(fairAm(p))} · ${(p*100).toFixed(1)}%<br>${bet?"Bet 100":"Bet 0"}</small>`;
+function dpGet(id){try{return DP[id]||null}catch(e){return null}}
+function setPollLine(g,f,v){let e=DP[g.id];if(!e)e=DP[g.id]={ts:Date.now(),m:{},pp:{}};e.ts=Date.now();e.m=e.m||{};e.pp=e.pp||{};e.a=g.away.name;e.h=g.home.name;e.gid=g.id;
+  if(v==="")delete e.m[f];else e.m[f]=v;saveDP();renderDPsum();if($("pgame").value===g.id)loadFields()}
 function renderToday(){
   const body=$("today");if(!body)return;
   $("tdtitle").textContent=(DAYOFF?"Tomorrow's":"Today's")+" games: model vs the lines";[0,1].forEach(n=>$("dy-"+n).classList.toggle("on",n===DAYOFF));
@@ -479,7 +487,7 @@ function renderToday(){
   fillPollGames(games);
   const upd=new Date(SCHED.updated).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const books=[...new Set(games.map(g=>g.book).filter(Boolean))].join(", ");
-  info.textContent=`${games.length} games ${DAYOFF?"tomorrow":"today"} (before the conference filter). Lines${books?" from "+books:""}, last updated ${upd}. Picks come from the blended sportsbook odds (weights and the bar are in the EV calculator tab); the model columns are for reference. Green means the blended odds meet the bar (Bet 100), red means Bet 0. Picks need odds loaded with your key (press Refresh odds). Picks are not guarantees, and the lines may differ a little from the ones in your app.`;
+  info.textContent=`${games.length} games ${DAYOFF?"tomorrow":"today"} (before the conference filter). Lines${books?" from "+books:""}, last updated ${upd}. Type the spread (the home team's line) and total from your Real poll in the boxes; they are saved for 24 hours and shared with the EV calculator. Picks come from the blended sportsbook odds (weights and the bar are in the EV calculator tab); the model columns are for reference. Green means the blended odds meet the bar (Bet 100), red means Bet 0. Picks need odds loaded with your key (press Refresh odds). Picks are not guarantees, and the lines may differ a little from the ones in your app.`;
   if(!Object.keys(teams).length){body.innerHTML='<tr><td colspan="8" class="empty">Load the Torvik team ratings to see picks.</td></tr>';return}
   const sd=parseFloat($("psd").value)||11;
   const bkSel=$("bk").value;
@@ -507,26 +515,23 @@ function renderToday(){
       if(used==="espn"&&espnV!==null&&espnV!==undefined)parts.push(`<b>ESPN ${kind==="spread"?sgn(espnV):espnV}</b>`);
       BOOKS.forEach(([k,tag])=>{const L=ol[k]&&ol[k][kind];if(!L)return;const txt=`${tag} ${kind==="spread"?sgn(L.pt):L.pt}`;parts.push(k===used?`<b>${txt}</b>`:txt)});
       return parts.length?`<br><small>${parts.join(" · ")}</small>`:""};
-    let spread=g.spread,spPr=null,spUsed="espn";
-    if(ol&&ol[bkSel]&&ol[bkSel].spread){spread=ol[bkSel].spread.pt;spPr=ol[bkSel].spread;spUsed=bkSel}
-    if((spread===null||spread===undefined)&&ol){const r=refLine("spread",ol);if(r){spread=r.pt;spPr=r.x;spUsed=r.b}}
-    if(spread!==null&&spread!==undefined){
-      spl=`${esc(g.home.abbr)} ${sgn(spread)}`+mini("spread",spUsed);
+    const dpe=dpGet(g.id),pv=f=>{const v=dpe&&dpe.m&&dpe.m[f];const n=parseFloat(v);return isNaN(n)?null:n};
+    const inp=(f,ph)=>`<input class="lnin" data-gid="${esc(g.id)}" data-f="${f}" value="${esc((dpe&&dpe.m&&dpe.m[f])||"")}" placeholder="${ph}" inputmode="decimal" size="6">`;
+    const spread=pv("sppoll"),total=pv("topoll");
+    spl=`${esc(g.home.abbr)} ${inp("sppoll","line")}`+mini("spread","");
+    if(spread!==null){
       const pa=blendAt("spread",ol,spread,sd);
       if(pa===null)sp='<small class="empty">needs odds</small>';
       else{const homeSide=pa<0.5,p=homeSide?1-pa:pa;best=Math.max(best,p);
         sp=blendCell(esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread)),p,p>=impl(betThr()))}
-    }
-    let total=g.total,tPr=null,tUsed="espn";
-    if(ol&&ol[bkSel]&&ol[bkSel].total){total=ol[bkSel].total.pt;tPr=ol[bkSel].total;tUsed=bkSel}
-    if((total===null||total===undefined)&&ol){const r=refLine("total",ol);if(r){total=r.pt;tPr=r.x;tUsed=r.b}}
-    if(total!==null&&total!==undefined){
-      tpl=`${total}`+mini("total",tUsed);
+    }else sp='<small class="empty">type the poll line</small>';
+    tpl=inp("topoll","total")+mini("total","");
+    if(total!==null){
       const po=blendAt("total",ol,total,sd);
       if(po===null)tp='<small class="empty">needs odds</small>';
       else{const over=po>=0.5,p=over?po:1-po;best=Math.max(best,p);
         tp=blendCell(`${over?"Over":"Under"} ${total}`,p,p>=impl(betThr()))}
-    }
+    }else tp='<small class="empty">type the poll line</small>';
     const mm=!m?"—":m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     return {t:t0,best,html:`<tr><td>${time}</td><td>${title}</td><td>${spl}</td><td>${mm}</td><td>${sp}</td><td>${tpl}</td><td>${m?m.total.toFixed(1):"—"}</td><td>${tp}</td></tr>`};
   });
@@ -678,7 +683,7 @@ function renderHist(){
     Object.keys(days).sort().reverse().slice(0,30).map(k=>{const d=days[k];return `<tr><td>${k}</td><td>${d.n}</td><td>${f1(avg(d.mm))}</td><td>${f1(avg(d.lm))}</td><td>${d.w}-${d.l}</td><td>${unit(d.u)}</td></tr>`}).join("")+`</tbody></table></div>`;
   // recent games
   const ab=t=>t.abbr||t.name;
-  html+=`<h3 style="margin:18px 0 4px">Last 30 games</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Line</th><th>Model</th><th>Spread</th><th>Total line</th><th>Model total</th><th>Total</th></tr></thead><tbody>`+
+  html+=`<h3 style="margin:18px 0 4px">Last 30 games</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Line</th><th>Model</th><th>Spread</th><th>Real total</th><th>Model total</th><th>Total</th></tr></thead><tbody>`+
     ev.slice(-30).reverse().map(o=>{const r=o.r,c=x=>x==="W"?'<span class="pos">W</span>':x==="L"?'<span class="neg">L</span>':x||"–";
       const sl=r.spread==null?"–":(r.spread>0?"+":"")+r.spread;
       return `<tr><td>${o.date}</td><td>${esc(ab(r.away))} @ ${esc(ab(r.home))}</td><td>${r.final.away}–${r.final.home}</td><td>${esc(ab(r.home))} ${sl}</td><td>${r.model.margin>=0?esc(ab(r.home))+" -":esc(ab(r.away))+" -"}${Math.abs(r.model.margin).toFixed(1)}</td><td>${c(o.sp)}</td><td>${r.total==null?"–":r.total}</td><td>${r.model.total.toFixed(1)}</td><td>${c(o.to)}</td></tr>`}).join("")+`</tbody></table></div>`;
@@ -700,13 +705,56 @@ $("pcadd").onclick=()=>{
   if(!curPidP){$("pcnote").textContent="Search and click a player in the box first.";return}
   const rk=Math.max(1,parseInt($("prank").value)||PC.length+1),g=byPlayer.get(curPidP);
   PC=PC.filter(c=>c.pid!==curPidP);PC.push({pid:curPidP,rank:rk,name:g[g.length-1].player});
-  curPidP=null;$("ppl").value="";$("prank").value=PC.length+1;renderPC();
+  curPidP=null;$("ppl").value="";$("prank").value=PC.length+1;savePC();renderPC();
 };
-$("pcclear").onclick=()=>{PC=[];$("prank").value=1;renderPC()};
-$("pclist").addEventListener("change",e=>{const i=e.target.closest("input.prk");if(!i)return;PC[+i.dataset.i].rank=Math.max(1,parseInt(i.value)||1);renderPC()});
-$("pclist").addEventListener("click",e=>{const b=e.target.closest("button[data-r]");if(!b)return;PC.splice(+b.dataset.r,1);renderPC()});
-["pstat","pk","pmiss"].forEach(i=>$(i).addEventListener("input",renderPC));
+$("pcclear").onclick=()=>{PC=[];$("prank").value=1;savePC();renderPC()};
+$("pclist").addEventListener("change",e=>{const i=e.target.closest("input.prk");if(!i)return;PC[+i.dataset.i].rank=Math.max(1,parseInt(i.value)||1);savePC();renderPC()});
+$("pclist").addEventListener("click",e=>{const b=e.target.closest("button[data-r]");if(!b)return;PC.splice(+b.dataset.r,1);savePC();renderPC()});
+["pstat","pk"].forEach(i=>$(i).addEventListener("input",()=>{loadPC();renderPC()}));
+$("pmiss").addEventListener("input",()=>{renderPC();renderDPsum()});
 renderPC();
+/* ---------- polls entered for the day: saved per game for 24 hours ---------- */
+const MFIELDS=["sppoll","spo1","spo2","topoll","topo1","topo2"];
+let DP={};try{DP=JSON.parse(localStorage.getItem(LK("hp-dpolls"))||"{}")||{}}catch(e){DP={}}
+Object.keys(DP).forEach(k=>{if(!DP[k]||Date.now()-DP[k].ts>864e5)delete DP[k]});
+const saveDP=()=>{try{localStorage.setItem(LK("hp-dpolls"),JSON.stringify(DP))}catch(e){}};
+const gkey=()=>$("pgame").value||(($("pa").value.trim()&&$("ph").value.trim())?"m:"+nk($("pa").value)+"@"+nk($("ph").value):"");
+function dpEntry(){const k=gkey();if(!k)return null;
+  if(!DP[k])DP[k]={ts:Date.now(),m:{},pp:{}};
+  const e=DP[k];e.ts=Date.now();e.a=$("pa").value.trim();e.h=$("ph").value.trim();e.gid=$("pgame").value||"";return e}
+function saveFields(){const e=dpEntry();if(!e)return;e.m={};MFIELDS.forEach(f=>{const v=$(f).value;if(v!=="")e.m[f]=v});saveDP();renderDPsum()}
+function loadFields(){const e=DP[gkey()];MFIELDS.forEach(f=>$(f).value=(e&&e.m&&e.m[f])||"")}
+const pcKey=()=>$("pstat").value+"|"+$("pk").value;
+function loadPC(){const e=DP[gkey()];PC=e&&e.pp&&e.pp[pcKey()]?e.pp[pcKey()].map(x=>({...x})):[];$("prank").value=PC.length+1}
+function savePC(){const e=dpEntry();if(!e)return;if(PC.length)e.pp[pcKey()]=PC.map(x=>({...x}));else delete e.pp[pcKey()];saveDP();renderDPsum()}
+function renderDPsum(){
+  const box=$("dpsum");if(!box)return;
+  const sd=parseFloat($("psd").value)||11,thr=betThr(),keys=Object.keys(DP).filter(k=>{const e=DP[k];return e&&((e.m&&(e.m.sppoll||e.m.topoll))||Object.keys(e.pp||{}).length)});
+  if(!keys.length){box.innerHTML='<p class="empty">Nothing saved yet. Choose a game, type its Real poll lines, and they stay here for the rest of the day.</p>';return}
+  const start=k=>{const g=SCHED&&SCHED.games.find(x=>x.id===DP[k].gid);return g?new Date(g.start).getTime():9e15+DP[k].ts};
+  keys.sort((a,b)=>start(a)-start(b));
+  const verdict=(kind,line,name1,name2,ol)=>{
+    const L=parseFloat(line);if(isNaN(L))return "–";
+    const p1=blendAt(kind,ol,L,sd);if(p1===null)return '<small class="empty">needs odds</small>';
+    const first=p1>=0.5,p=first?p1:1-p1,go=p>=impl(thr);
+    const nm=kind==="total"?(first?"Over ":"Under ")+L:(first?name1+" "+sgn(-L):name2+" "+sgn(L));
+    return `<b class="${go?"pos":"neg"}">${esc(nm)}</b> <small>${fmtO(fairAm(p))}</small> <b class="${go?"pos":"neg"}">${go?"Bet 100":"Bet 0"}</b>`};
+  box.innerHTML=`<table><thead><tr><th>Game</th><th>Spread poll</th><th>Over/Under poll</th><th>Player polls</th><th></th></tr></thead><tbody>`+keys.map(k=>{
+    const e=DP[k],sg=SCHED&&SCHED.games.find(x=>x.id===e.gid);
+    const ev=ODDS?(sg?findOdds(sg):findOddsLoose(e.a,e.h)):null,ol=ev?bookLines(ev):null;
+    const an=sg?(sg.away.abbr||sg.away.name):e.a,hn=sg?(sg.home.abbr||sg.home.name):e.h;
+    const pl=Object.keys(e.pp||{}).map(pk=>{const [st,kk]=pk.split("|"),list=e.pp[pk],loss=parseFloat($("pmiss").value)||0;
+      const rs=list.map(c=>{const m=playerModel(c.pid,st,parseFloat(kk));return m.err?null:{m,ev:m.p*ptsFor(c.rank)-(1-m.p)*loss}}).filter(Boolean).sort((a,b)=>b.ev-a.ev);
+      return rs.length?`${esc(st)} ${esc(kk)}+: <b class="${rs[0].ev>0?"pos":"neg"}">${esc(rs[0].m.name)}</b> <b class="${rs[0].ev>0?"pos":"neg"}">${rs[0].ev>0?"Bet 100":"Bet 0"}</b>`:`${esc(st)} ${esc(kk)}+: ${list.length} saved`}).join("<br>")||"–";
+    return `<tr><td>${esc(an)} @ ${esc(hn)}</td><td>${verdict("spread",e.m&&e.m.sppoll,an,hn,ol)}</td><td>${verdict("total",e.m&&e.m.topoll,an,hn,ol)}</td><td>${pl}</td><td><button class="x" data-open="${esc(k)}" type="button">Open</button></td></tr>`}).join("")+`</tbody></table>`;
+}
+$("dpsum").addEventListener("click",e=>{const b=e.target.closest("button[data-open]");if(!b)return;const k=b.dataset.open,en=DP[k];if(!en)return;
+  if(en.gid){$("pgame").value=en.gid;$("pgame").dispatchEvent(new Event("change"))}
+  else{$("pgame").value="";$("pa").value=en.a;$("ph").value=en.h;$("pa").dispatchEvent(new Event("input"))}});
+$("today").addEventListener("change",e=>{const i=e.target.closest("input.lnin");if(!i)return;const g=SCHED&&SCHED.games.find(x=>x.id===i.dataset.gid);if(!g)return;
+  const v=i.value.trim().replace(/^\+/,"");setPollLine(g,i.dataset.f,isNaN(parseFloat(v))?"":v);renderToday()});
+$("dpclear").onclick=()=>{DP={};saveDP();loadFields();loadPC();renderPC();renderDPsum()};
+MFIELDS.forEach(f=>$(f).addEventListener("input",saveFields));
 /* ---------- EV calculator: sportsbook lines ---------- */
 function findOddsLoose(av,hv){
   if(!ODDS)return null;let best=null,bd=1e18;const now=Date.now();
@@ -815,6 +863,7 @@ function evHtmlW(kind,R){
   `</tbody></table><p class="note" style="margin-top:6px">${R.usedRef?"No poll line typed, so the line of the heaviest-weighted book is used. ":""}Each book's no-vig chance is moved to ${sg(R.Lp)}, then blended using your weights (books without this market are left out). Green when the blended odds are at or better than your bar, otherwise red.</p>`;
 }
 function renderEV(){
+  renderDPsum();
   const sp=$("spres"),to=$("tores"),st=$("pbkst");if(!sp||!to)return;
   $("hand").hidden=$("pbk").value!=="hand";
   const msgBoth=t=>{sp.innerHTML=to.innerHTML=`<p class="empty">${esc(t)}</p>`;EVROWS={spread:[],total:[]}};
@@ -843,7 +892,7 @@ function fillPollFromBook(){renderEV()}
   polls.push({label:r.label+(r.alt?" (poll line)":""),pick:`${r.best.name} (${BKN[r.b]})`,odds:r.best.odds,p:r.best.p,ev:r.best.ev});
   try{localStorage.setItem(LK("hp-polls"),JSON.stringify(polls))}catch(e2){}renderPolls();b.textContent="Saved";
 }));
-["pa","ph"].forEach(i=>$(i).addEventListener("input",()=>{$("pgame").value="";renderEV()}));
+["pa","ph"].forEach(i=>$(i).addEventListener("input",()=>{$("pgame").value="";loadFields();loadPC();renderPC();renderEV()}));
 ["psd","sppoll","topoll","spo1","spo2","topo1","topo2","hsl","hs1","hs2","htl","ht1","ht2"].forEach(i=>$(i).addEventListener("input",renderEV));
 ["pbk","pneu","pmode"].forEach(i=>$(i).addEventListener("change",renderEV));
 try{const t=localStorage.getItem(LK("hp-thr"));if(t)$("pthr").value=t}catch(e){}
@@ -852,6 +901,7 @@ try{const w=JSON.parse(localStorage.getItem(LK("hp-wts"))||"null");if(w)BOOKKEYS
 BOOKKEYS.forEach(b=>$("w-"+b).addEventListener("input",()=>{try{localStorage.setItem(LK("hp-wts"),JSON.stringify(getW()))}catch(e){}renderEV()}));
 $("pgame").addEventListener("change",()=>{const g=SCHED&&SCHED.games.find(x=>x.id===$("pgame").value);
   if(g){$("pa").value=g.away.name;$("ph").value=g.home.name;$("pneu").value=g.neutral?"neutral":"home"}
+  loadFields();loadPC();renderPC();
   renderEV();
   // use the saved key automatically: refresh the odds if they are missing or older than 15 minutes (about 2 credits)
   if(g&&OKEY&&(!ODDS||Date.now()-ODDS.fetched>15*60e3)){$("pbkst").textContent="Loading the latest sportsbook lines with your saved key…";loadOdds()}});
