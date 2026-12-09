@@ -11,14 +11,19 @@ website reads). Run by .github/workflows/schedule.yml.
 import datetime
 import json
 import math
+import os
 import pathlib
 import re
 import sys
 import time
 import urllib.request
 
-URL = ("https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/"
-       "scoreboard?dates={d}&groups=50&limit=500")
+# LEAGUE=womens python fetch_today.py  -> women's games, ratings file and history (files end in _w)
+WOMEN = os.environ.get("LEAGUE", "mens").lower().startswith("w")
+SPORT = "womens-college-basketball" if WOMEN else "mens-college-basketball"
+SFX = "_w" if WOMEN else ""
+URL = ("https://site.api.espn.com/apis/site/v2/sports/basketball/" + SPORT +
+       "/scoreboard?dates={d}&groups=50&limit=500")
 UA = {"User-Agent": "personal-hoops-picks/1.0 (a few requests per day)"}
 D1_EFF = 107.1   # average D-I efficiency, used by the model
 HOME_COURT = 3.0  # points of home-court advantage in the model
@@ -103,10 +108,11 @@ def parse_teams(txt):
     return teams
 
 
-def model(a, h, neutral):
+def model(a, h, neutral, d1=None):
+    d1 = d1 or D1_EFF
     poss = (a["tempo"] + h["tempo"]) / 2
-    pts_a = a["adjoe"] * h["adjde"] / D1_EFF * poss / 100
-    pts_h = h["adjoe"] * a["adjde"] / D1_EFF * poss / 100
+    pts_a = a["adjoe"] * h["adjde"] / d1 * poss / 100
+    pts_h = h["adjoe"] * a["adjde"] / d1 * poss / 100
     return {"margin": pts_h - pts_a + (0 if neutral else HOME_COURT), "total": pts_a + pts_h}
 
 
@@ -152,11 +158,19 @@ def load_games(today):
     return games
 
 
+def league_avg(ratings):
+    """Men's keeps the fixed 107.1; women's uses the average adjusted offense of the loaded teams."""
+    if WOMEN and len(ratings) >= 50:
+        return sum(t["adjoe"] for t in ratings.values()) / len(ratings)
+    return D1_EFF
+
+
 def update_history(games, ratings, hist):
     """Freeze pre-game predictions and record final scores. Returns (new_snapshots, new_finals)."""
     H = hist.setdefault("games", {})
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     snaps = finals = 0
+    d1 = league_avg(ratings) if ratings else D1_EFF
     for g in games:
         rec = H.get(g["id"])
         if g["state"] == "pre" and ratings:
@@ -164,7 +178,7 @@ def update_history(games, ratings, hist):
             h = ratings.get(nk(g["home"]["name"]))
             if not (a and h):
                 continue
-            m = model(a, h, g["neutral"])
+            m = model(a, h, g["neutral"], d1)
             rec = rec or {"id": g["id"], "spread": None, "total": None, "book": None}
             rec.update({
                 "start": g["start"],
@@ -197,17 +211,17 @@ def main():
     today = datetime.date.today()
     games = load_games(today)
     DATA.mkdir(exist_ok=True)
-    (DATA / "schedule.json").write_text(json.dumps(
+    (DATA / f"schedule{SFX}.json").write_text(json.dumps(
         {"updated": datetime.datetime.now(datetime.timezone.utc).isoformat(), "games": games},
         separators=(",", ":")))
     with_lines = sum(1 for g in games if g["spread"] is not None or g["total"] is not None)
     print(f"OK games: {len(games)}, with betting lines: {with_lines}")
 
-    paste = DATA / "torvik_paste.txt"
+    paste = DATA / f"torvik_paste{SFX}.txt"
     ratings = parse_teams(paste.read_text()) if paste.exists() else {}
     if not ratings:
-        print("NOTE: data/torvik_paste.txt is missing or unreadable, so no predictions were saved to the history.")
-    hp = DATA / "history.json"
+        print(f"NOTE: data/torvik_paste{SFX}.txt is missing or unreadable, so no predictions were saved to the history.")
+    hp = DATA / f"history{SFX}.json"
     hist = json.loads(hp.read_text()) if hp.exists() else {}
     snaps, finals = update_history(games, ratings, hist)
     tracked = len(hist.get("games", {}))
@@ -217,7 +231,11 @@ def main():
     print(f"HISTORY teams rated: {len(ratings)}, snapshots saved this run: {snaps}, "
           f"new final scores: {finals}, games tracked: {tracked}, finished: {done}")
     if not games:
-        sys.exit("No games found. See the log above.")
+        msg = "No games found. See the log above."
+        if WOMEN:
+            print(msg)  # a quiet day or off-season is not an error for the women's run
+        else:
+            sys.exit(msg)
 
 
 if __name__ == "__main__":
