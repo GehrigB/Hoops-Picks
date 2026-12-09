@@ -89,6 +89,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div class="btns"><button class="p" id="osave">Save key and load odds</button><button id="orefresh">Refresh odds</button><button id="oclear">Remove key</button></div>
 <p class="empty" id="ostat"></p></details>
 <div class="wrap"><table><thead><tr><th>Time</th><th>Game</th><th>Real spread (home line)</th><th>Model margin</th><th>Spread pick</th><th>Real total</th><th>Model total</th><th>Total pick</th></tr></thead><tbody id="today"></tbody></table></div>
+<details id="noodds" style="margin-top:10px" hidden><summary class="empty" id="nosum"></summary><div id="nolist" class="empty" style="margin-top:6px"></div></details>
 <details id="thid" style="margin-top:10px" hidden><summary class="empty" id="thsum"></summary><div id="thlist" class="empty" style="margin-top:6px"></div></details>
 </section>
 </div>
@@ -502,6 +503,7 @@ function renderToday(){
   const useConf=CONFS.size>0&&hasConf;
   const inConf=t=>!!(t&&t.conf&&CONFS.has(t.conf.toLowerCase()));
   if(CONFS.size>0&&!hasConf)info.textContent+=" The conference filter needs conference info: reload the Torvik table (the shared file does this automatically).";
+  const noOdds=[],usedEv=new Set();
   const rows=games.map(g=>{
     const time=new Date(g.start).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
     const t0=new Date(g.start).getTime();
@@ -514,6 +516,8 @@ function renderToday(){
     if(g.state==="post")return {t:t0,best:-8,html:`<tr><td>Final</td><td>${title}</td><td colspan="6" class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</td></tr>`};
     const m=(a&&h)?modelTeams(a,h,g.neutral):null;let best=-1,sp="—",tp="—",spl="—",tpl="—";
     const oe=ODDS?findOdds(g):null,ol=oe?bookLines(oe):null;
+    if(oe)usedEv.add(oe.id);
+    if(g.state!=="post"){if(!ODDS)noOdds.push(`${g.away.name} @ ${g.home.name}: odds not loaded (press Refresh odds)`);else if(!oe)noOdds.push(`${g.away.name} @ ${g.home.name}: no matching game in the odds data`);else if(!ol||!BOOKKEYS.some(b=>ol[b]&&(ol[b].spread||ol[b].total)))noOdds.push(`${g.away.name} @ ${g.home.name}: game found, but no book has posted a spread or total yet`)}
     const mini=(kind,used)=>{if(!ol||!SHOWBK)return "";const parts=[];
       const espnV=kind==="spread"?g.spread:g.total;
       if(used==="espn"&&espnV!==null&&espnV!==undefined)parts.push(`<b>ESPN ${kind==="spread"?sgn(espnV):espnV}</b>`);
@@ -542,6 +546,9 @@ function renderToday(){
   const shown=rows.filter(Boolean);
   shown.sort((x,y)=>x.t-y.t);
   body.innerHTML=shown.length?shown.map(r=>r.html).join(""):'<tr><td colspan="8" class="empty">No games involving the selected conferences found for '+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day":"today")+'.</td></tr>';
+  {const nd=$("noodds"),unm=ODDS?ODDS.events.filter(e=>!usedEv.has(e.id)&&dayKey(new Date(e.commence_time))===key).map(e=>`${e.away_team} @ ${e.home_team}`):[];
+   nd.hidden=!noOdds.length;if(noOdds.length){$("nosum").textContent=`${noOdds.length} game${noOdds.length>1?"s":""} without odds (why)`;
+   $("nolist").innerHTML=noOdds.map(esc).join("<br>")+(unm.length?"<br><br>Games in the odds data that did not match a game here:<br>"+unm.map(esc).join("<br>"):"")+"<br><br>If a game is listed under both, the team names differ between ESPN and the odds feed. Tell me the two spellings and I will add them. If it is only in the first list, the books have not posted it (or The Odds API does not carry it) yet, so press Refresh odds later."}}
   const det=$("thid");
   det.hidden=!hidden.length;
   if(hidden.length){$("thsum").textContent=`${hidden.length} game${hidden.length>1?"s":""} hidden (no team from the selected conferences)`;$("thlist").innerHTML=hidden.map(esc).join("<br>")}
@@ -550,8 +557,12 @@ function renderToday(){
 let ODDS=null,OKEY="";
 try{OKEY=localStorage.getItem("hp-okey")||"";const c=JSON.parse(localStorage.getItem(LK("hp-odds"))||"null");if(c&&Array.isArray(c.events))ODDS=c;const sb=localStorage.getItem(LK("hp-bk"));if(sb)$("bk").value=sb}catch(e){}
 const BOOKS=[["pinnacle","PIN"],["fanduel","FD"],["bovada","BOV"],["betmgm","MGM"],["draftkings","DK"]];
-const nm=x=>String(x||"").toLowerCase().replace(/[.']/g,"").replace(/\s+/g," ").trim().replace(/\bstate\b/g,"st").replace(/\bsaint\b/g,"st");
-function teamMatch(espn,oddsName){const o=nm(oddsName);return [nm(espn),nk(espn)].some(x=>x&&(o===x||o.startsWith(x+" ")))}
+const nm=x=>String(x||"").toLowerCase().replace(/[.'’]/g,"").replace(/[()]/g," ").replace(/&/g," and ").replace(/\s+/g," ").trim().replace(/\bstate\b/g,"st").replace(/\bsaint\b/g,"st");
+const OALIAS=[[/^(cal st northridge|csu northridge|northridge)\b/,"csun"],[/^california baptist\b/,"cal baptist"],[/^(purdue fort wayne|fort wayne)\b/,"pfw"],[/^connecticut\b/,"uconn"],[/^mississippi(?! st)\b/,"ole miss"],[/^massachusetts\b/,"umass"],[/^(siu edwardsville|southern illinois edwardsville)\b/,"siue"],[/^appalachian st\b/,"app st"],[/^(louisiana monroe|ul monroe)\b/,"ulm"],[/^nevada las vegas\b/,"unlv"],[/^tennessee martin\b/,"ut martin"],[/^fairleigh dickinson\b/,"fdu"],[/^(illinois chicago|uic)\b/,"uic"],[/^virginia commonwealth\b/,"vcu"],[/^(long island university|liu brooklyn)\b/,"liu"],[/^(texas a and m corpus christi|texas am corpus christi|a and m corpus christi)\b/,"tamucc"],[/^(miami fl|miami florida)\b/,"miami"],[/^(pitt)\b/,"pittsburgh"],[/^(ucsb)\b/,"uc santa barbara"],[/^(umkc)\b/,"kansas city"]];
+const canon=x=>{let n=nm(x);for(const [r,c] of OALIAS)if(r.test(n)){n=n.replace(r,c);break}return n};
+function teamMatch(espn,oddsName){const o=canon(oddsName),a=canon(espn),k=nk(espn);
+  if(o===a||o.startsWith(a+" ")||(k&&(o===k||o.startsWith(k+" "))))return true;
+  const at=a.split(" "),ot=o.split(" ");return at.length>=2&&at.every(t=>ot.includes(t))}
 function findOdds(g){
   if(!ODDS)return null;let best=null,bd=1e18;const t=new Date(g.start).getTime();
   ODDS.events.forEach(e=>{
