@@ -74,13 +74,14 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 </div>
 <div id="tab-today">
 <section class="card" style="margin-top:16px" id="todaycard">
-<h2>Today's games: model vs the lines</h2>
+<h2 id="tdtitle">Today's games: model vs the lines</h2>
+<div class="tabs" id="daybar" style="margin-bottom:8px"><button id="dy-0" class="on" type="button">Today</button><button id="dy-1" type="button">Tomorrow</button></div>
 <p class="empty" id="tinfo" style="margin-top:0">Loading today's games…</p>
 <label for="confs" style="margin-top:0">Show games involving these conferences (Torvik codes, comma-separated)</label>
 <input id="confs" value="ACC, B10, B12, SEC, BE, P12" style="max-width:420px">
-<details id="oddsbox" style="margin:12px 0"><summary style="cursor:pointer">Sportsbook odds: FanDuel, DraftKings, Pinnacle (optional, uses your own free key)</summary>
+<details id="oddsbox" style="margin:12px 0"><summary style="cursor:pointer">Sportsbook odds: Pinnacle, FanDuel, Bovada, BetMGM, DraftKings (optional, uses your own free key)</summary>
 <p class="empty" style="margin-top:8px">Get a free key at <a href="https://the-odds-api.com" target="_blank" rel="noopener">the-odds-api.com</a>, paste it below, and the table will compare the model against real sportsbook lines. Your key is saved only in this browser and is sent only to the-odds-api.com. Each refresh costs about 2 credits from your own monthly allowance, and odds never refresh unless you press the button.</p>
-<div class="row"><div><label for="okey">Your Odds API key</label><input id="okey" type="password" autocomplete="off" placeholder="Paste your key"></div><div><label for="bk">Compare the model against</label><select id="bk"><option value="espn">ESPN feed</option><option value="fanduel">FanDuel</option><option value="draftkings">DraftKings</option><option value="pinnacle">Pinnacle</option></select></div></div>
+<div class="row"><div><label for="okey">Your Odds API key</label><input id="okey" type="password" autocomplete="off" placeholder="Paste your key"></div><div><label for="bk">Compare the model against</label><select id="bk"><option value="espn">ESPN feed</option><option value="fanduel">FanDuel</option><option value="draftkings">DraftKings</option><option value="pinnacle">Pinnacle</option><option value="betmgm">BetMGM</option><option value="bovada">Bovada</option></select></div></div>
 <div class="btns"><button class="p" id="osave">Save key and load odds</button><button id="orefresh">Refresh odds</button><button id="oclear">Remove key</button></div>
 <p class="empty" id="ostat"></p></details>
 <div class="wrap"><table><thead><tr><th>Time</th><th>Game</th><th>Spread line</th><th>Model margin</th><th>Spread pick</th><th>Total line</th><th>Model total</th><th>Total pick</th></tr></thead><tbody id="today"></tbody></table></div>
@@ -90,8 +91,11 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="tab-ev" hidden>
 <section class="card" style="margin-top:16px" id="pollcard">
 <h2>EV calculator</h2>
-<p class="empty" style="margin-top:0">Choose a game and the spread and over/under load automatically for all three sportsbooks. Type in the number from the Real Sports poll if it differs from the sportsbook line, and the calculator moves the market's chance to the poll's line and compares it with the model. Green means positive expected value (EV): bet 100 karma. Red means bet 0.</p>
-<div class="row"><div><label for="pgame">Today's game, earliest first</label><select id="pgame"><option value="">Choose a game, or pick teams below</option></select></div><div><label for="pbk">Sportsbooks</label><select id="pbk"><option value="all">All three (FanDuel, DraftKings, Pinnacle)</option><option value="fanduel">FanDuel only</option><option value="draftkings">DraftKings only</option><option value="pinnacle">Pinnacle only</option><option value="hand">Enter the odds by hand</option></select></div></div>
+<p class="empty" style="margin-top:0">Choose a game and the spread and over/under load automatically from five sportsbooks. By default the win chance is a weighted blend of the books' own no-vig odds (Pinnacle 35%, FanDuel 20%, Bovada 20%, BetMGM 15%, DraftKings 10%), moved to the poll's line. Type in the number from the Real Sports poll if it differs from the sportsbook line, and the calculator moves the market's chance to the poll's line and compares it with the model. Green means positive expected value (EV): bet 100 karma. Red means bet 0.</p>
+<div class="row"><div><label for="pgame">Today's game, earliest first</label><select id="pgame"><option value="">Choose a game, or pick teams below</option></select></div><div><label for="pbk">Sportsbooks</label><select id="pbk"><option value="all">All five books</option><option value="fanduel">FanDuel only</option><option value="draftkings">DraftKings only</option><option value="betmgm">BetMGM only</option><option value="bovada">Bovada only</option><option value="pinnacle">Pinnacle only</option><option value="hand">Enter the odds by hand</option></select></div></div>
+<div class="row"><div><label for="pmode">Win chance comes from</label><select id="pmode"><option value="weighted">Weighted sportsbook chances (the books' own odds, no vig)</option><option value="model">Torvik model</option></select></div><div></div></div>
+<details style="margin:2px 0 10px"><summary style="cursor:pointer">Book weights (percent, they are scaled to add up to 100)</summary>
+<div class="row" style="margin-top:8px"><div><label for="w-pinnacle">Pinnacle</label><input id="w-pinnacle" type="number" min="0" step="1" value="35"></div><div><label for="w-fanduel">FanDuel</label><input id="w-fanduel" type="number" min="0" step="1" value="20"></div><div><label for="w-bovada">Bovada</label><input id="w-bovada" type="number" min="0" step="1" value="20"></div><div><label for="w-betmgm">BetMGM</label><input id="w-betmgm" type="number" min="0" step="1" value="15"></div><div><label for="w-draftkings">DraftKings</label><input id="w-draftkings" type="number" min="0" step="1" value="10"></div></div></details>
 <p class="empty" id="pbkst" style="margin:0 0 8px"></p>
 <div class="row"><div><label for="pa">Away team</label><input id="pa" list="teamlist" placeholder="e.g. Alabama A&amp;M"></div><div><label for="ph">Home team</label><input id="ph" list="teamlist" placeholder="e.g. Mississippi St."></div></div>
 <div class="row"><div><label for="pneu">Court</label><select id="pneu"><option value="home">Home team has the court</option><option value="neutral">Neutral court</option></select></div><div><label for="psd">Std dev of result (points)</label><input id="psd" type="number" step="0.5" value="11"></div></div>
@@ -175,7 +179,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v28 (men's and women's)</p>
+<p class="note" id="ver">Page version: v30 (weighted books formula)</p>
 </main>
 
 <script>
@@ -183,7 +187,10 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 let LG="m";try{if(localStorage.getItem("hp-league")==="w")LG="w"}catch(e){}
 const SF=LG==="w"?"_w":"";                 // data file suffix
 const LK=n=>n+(LG==="w"?"-w":"");         // per-league localStorage key
-let D1_EFF=107.1;                          // men's average efficiency; women's is computed from the loaded ratings
+let D1_EFF=107.1;
+const BKN={fanduel:"FanDuel",draftkings:"DraftKings",pinnacle:"Pinnacle",betmgm:"BetMGM",bovada:"Bovada",hand:"Your numbers",wtd:"Weighted books"};
+const BOOKKEYS=["pinnacle","fanduel","bovada","betmgm","draftkings"];
+const WDEF={pinnacle:35,fanduel:20,bovada:20,betmgm:15,draftkings:10};                          // men's average efficiency; women's is computed from the loaded ratings
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let slate=[],current=null;
@@ -431,7 +438,7 @@ fetch("data/torvik_paste"+SF+".txt").then(r=>{if(!r.ok)throw 0;return r.text()})
 }).catch(()=>{});
 
 /* ---------- today's games (data/schedule.json from ESPN) ---------- */
-let SCHED=null;
+let SCHED=null,DAYOFF=0;   // 0 = today, 1 = tomorrow
 const pad2=n=>String(n).padStart(2,"0");
 const dayKey=d=>d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate());
 const sgn=x=>(x>0?"+":"")+x;
@@ -449,14 +456,15 @@ const evCell=(label,p,price,other,e)=>{const bp=fairP(price,other);
   return `<b class="${e>0?"pos":"neg"}">${label}</b><br><small>Model ${(p*100).toFixed(0)}% · Book ${(bp*100).toFixed(0)}%${typeof price==="number"?" · "+fmtO(price):""}<br>Edge ${((p-bp)*100>=0?"+":"")}${((p-bp)*100).toFixed(1)}% · EV ${e>=0?"+":""}${(e*100).toFixed(1)}%</small>`};
 function renderToday(){
   const body=$("today");if(!body)return;
+  $("tdtitle").textContent=(DAYOFF?"Tomorrow's":"Today's")+" games: model vs the lines";[0,1].forEach(n=>$("dy-"+n).classList.toggle("on",n===DAYOFF));
   const info=$("tinfo");
   if(!SCHED){info.textContent="No schedule file yet. It appears after the first scheduled update runs (Actions tab).";body.innerHTML="";return}
-  const key=dayKey(new Date());
+  const key=dayKey(new Date(Date.now()+DAYOFF*864e5));
   const games=SCHED.games.filter(g=>dayKey(new Date(g.start))===key).sort((x,y)=>new Date(x.start)-new Date(y.start));
   fillPollGames(games);
   const upd=new Date(SCHED.updated).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   const books=[...new Set(games.map(g=>g.book).filter(Boolean))].join(", ");
-  info.textContent=`${games.length} games today (before the conference filter). Lines${books?" from "+books:""}, last updated ${upd}. Green = positive expected value (model chance beats the sportsbook chance after the vig), red = negative. Picks are not guarantees, and the lines may differ a little from the ones in your app.`;
+  info.textContent=`${games.length} games ${DAYOFF?"tomorrow":"today"} (before the conference filter). Lines${books?" from "+books:""}, last updated ${upd}. Green = positive expected value (model chance beats the sportsbook chance after the vig), red = negative. Picks are not guarantees, and the lines may differ a little from the ones in your app.`;
   if(!Object.keys(teams).length){body.innerHTML='<tr><td colspan="8" class="empty">Load the Torvik team ratings to see picks.</td></tr>';return}
   const sd=parseFloat($("psd").value)||11;
   const bkSel=$("bk").value;
@@ -505,7 +513,7 @@ function renderToday(){
   });
   const shown=rows.filter(Boolean);
   shown.sort((x,y)=>x.t-y.t);
-  body.innerHTML=shown.length?shown.map(r=>r.html).join(""):'<tr><td colspan="8" class="empty">No games involving the selected conferences found for today.</td></tr>';
+  body.innerHTML=shown.length?shown.map(r=>r.html).join(""):'<tr><td colspan="8" class="empty">No games involving the selected conferences found for '+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day":"today")+'.</td></tr>';
   const det=$("thid");
   det.hidden=!hidden.length;
   if(hidden.length){$("thsum").textContent=`${hidden.length} game${hidden.length>1?"s":""} hidden (no team from the selected conferences)`;$("thlist").innerHTML=hidden.map(esc).join("<br>")}
@@ -513,7 +521,7 @@ function renderToday(){
 /* ---------- sportsbook odds (bring your own The Odds API key) ---------- */
 let ODDS=null,OKEY="";
 try{OKEY=localStorage.getItem("hp-okey")||"";const c=JSON.parse(localStorage.getItem(LK("hp-odds"))||"null");if(c&&Array.isArray(c.events))ODDS=c;const sb=localStorage.getItem(LK("hp-bk"));if(sb)$("bk").value=sb}catch(e){}
-const BOOKS=[["fanduel","FD"],["draftkings","DK"],["pinnacle","PIN"]];
+const BOOKS=[["pinnacle","PIN"],["fanduel","FD"],["bovada","BOV"],["betmgm","MGM"],["draftkings","DK"]];
 const nm=x=>String(x||"").toLowerCase().replace(/[.']/g,"").replace(/\s+/g," ").trim().replace(/\bstate\b/g,"st").replace(/\bsaint\b/g,"st");
 function teamMatch(espn,oddsName){const o=nm(oddsName);return [nm(espn),nk(espn)].some(x=>x&&(o===x||o.startsWith(x+" ")))}
 function findOdds(g){
@@ -543,7 +551,7 @@ async function loadOdds(){
   if(!OKEY){oddsStatus("Paste your Odds API key first.");return}
   $("ostat").textContent="Loading odds…";
   try{
-    const r=await fetch("https://api.the-odds-api.com/v4/sports/basketball_"+(LG==="w"?"wncaab":"ncaab")+"/odds/?apiKey="+encodeURIComponent(OKEY)+"&bookmakers=fanduel,draftkings,pinnacle&markets=spreads,totals&oddsFormat=american");
+    const r=await fetch("https://api.the-odds-api.com/v4/sports/basketball_"+(LG==="w"?"wncaab":"ncaab")+"/odds/?apiKey="+encodeURIComponent(OKEY)+"&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=spreads,totals&oddsFormat=american");
     if(!r.ok){
       oddsStatus(r.status===401?"The service rejected that key. Check that you copied it fully.":(r.status===429||r.status===422)?"Your monthly credits may be used up, or you're refreshing too fast. Try again later.":`The odds service returned an error (${r.status}).`);
       return}
@@ -696,7 +704,6 @@ function fillPollGames(list){
   sel.value=cur;
   renderEV();
 }
-const BKN={fanduel:"FanDuel",draftkings:"DraftKings",pinnacle:"Pinnacle",hand:"Your numbers"};
 let EVROWS={spread:[],total:[]},EVLAB="";
 function evLines(){
   const mode=$("pbk").value,av=$("pa").value.trim(),hv=$("ph").value.trim();
@@ -706,7 +713,7 @@ function evLines(){
     if(![n("htl"),n("ht1"),n("ht2")].some(isNaN))h.total={pt:n("htl"),op:n("ht1"),up:n("ht2")};
     return {L:{hand:h},books:["hand"],msg:"Using the odds you typed in."};
   }
-  const books=mode==="all"?["fanduel","draftkings","pinnacle"]:[mode];
+  const books=mode==="all"?BOOKKEYS.slice():[mode];
   if(!ODDS)return {L:null,books,msg:"Paste your Odds API key in the Today's games tab and press Refresh odds to load the sportsbooks, or choose \"Enter the odds by hand\"."};
   if(!av||!hv)return {L:null,books,msg:"Choose a game (or both teams) to load the lines."};
   const sg=SCHED&&SCHED.games.find(x=>x.id===$("pgame").value);
@@ -750,17 +757,63 @@ function evHtml(kind,rows){
   `</tbody></table>`+(top?`<p class="note" style="margin-top:6px">★ Best EV: ${esc(top.best.name)} at ${BKN[top.b]}.</p>`:"")+
   (ok.some(r=>r.alt)?`<p class="note" style="margin-top:6px">With a poll line entered, the payout is the poll's: even money (+100, win 100 or lose 100) unless you type odds, so you need better than 50% to bet. "Book chance" is the sportsbook's chance moved to the poll line, for comparison. Without a poll line, the sportsbook's own line and odds are used.</p>`:"");
 }
+function getW(){const w={};BOOKKEYS.forEach(b=>{const v=parseFloat($("w-"+b).value);w[b]=isNaN(v)||v<0?0:v});return w}
+function evWeighted(kind,names,sd,info,pollL,po,pModelFn){
+  const W=getW(),rows=[];
+  info.books.forEach(b=>{
+    const x=info.L&&info.L[b]&&info.L[b][kind];
+    const o1=x?(kind==="total"?x.op:x.ap):null,o2=x?(kind==="total"?x.up:x.hp):null;
+    if(!x||typeof o1!=="number"||typeof o2!=="number")return;
+    const i1=1/dec(o1),i2=1/dec(o2);
+    rows.push({b,line:x.pt,f1:i1/(i1+i2),w:W[b]||0});
+  });
+  if(!rows.length)return null;
+  if(!rows.some(r=>r.w>0))rows.forEach(r=>r.w=1);          // all weights zero: count every book equally
+  const ref=rows.reduce((a,c)=>c.w>a.w?c:a);               // heaviest book sets the line when no poll line is typed
+  const Lp=isNaN(pollL)?ref.line:pollL;
+  // each book's no-vig chance of side 1 (Over / away team), moved from its own line to the poll line
+  rows.forEach(r=>{
+    if(kind==="total"){const mu=r.line-sd*invcdf(1-r.f1);r.c1=1-cdf((Lp-mu)/sd)}
+    else{const mu=-r.line-sd*invcdf(r.f1);r.c1=cdf((-Lp-mu)/sd)}
+  });
+  const tw=rows.reduce((a,r)=>a+r.w,0),p1=rows.reduce((a,r)=>a+r.w*r.c1,0)/tw;
+  const n1=kind==="total"?"Over "+Lp:names.a+" "+sgn(-Lp),n2=kind==="total"?"Under "+Lp:names.h+" "+sgn(Lp);
+  const q1=isNaN(po[0])?100:po[0],q2=isNaN(po[1])?100:po[1];
+  const sides=[{name:n1,...sideCalc(p1,q1)},{name:n2,...sideCalc(1-p1,q2)}];
+  const first=sides[0].ev>=sides[1].ev,best=first?sides[0]:sides[1];
+  const pm=pModelFn?pModelFn(Lp):null;                      // model's chance for the same side, for comparison
+  return {kind,Lp,best,first,rows:rows.map(r=>({...r,share:r.w/tw,cb:first?r.c1:1-r.c1})),pModel:pm==null?null:(first?pm:1-pm),usedRef:isNaN(pollL),label:names.a+" @ "+names.h+": "+(kind==="total"?"total":"spread")};
+}
+function evHtmlW(kind,R){
+  if(!R)return '<p class="empty">No '+(kind==="total"?"over/under":"spread")+' from these books for this game.</p>';
+  const b=R.best,g=b.ev>0,sg=kind==="spread"?sgn:(x=>x);
+  return `<p style="margin:6px 0"><b>${esc(b.name)}</b>: weighted win chance <b>${(b.p*100).toFixed(1)}%</b> at payout ${fmtO(b.odds)}, EV <span class="${g?"pos":"neg"}"><b>${(b.ev>=0?"+":"")+(b.ev*100).toFixed(1)}% per $1</b></span> → <span class="${g?"pos":"neg"}"><b>${g?"Bet 100":"Bet 0"}</b></span> <button class="x" data-k="${kind}" data-i="0">Save</button></p>`+
+  `<table><thead><tr><th>Book</th><th>Weight</th><th>Book line</th><th>Chance at ${sg(R.Lp)}</th></tr></thead><tbody>`+
+  R.rows.map(r=>`<tr><td>${BKN[r.b]}</td><td>${(r.share*100).toFixed(0)}%</td><td>${sg(r.line)}</td><td>${(r.cb*100).toFixed(1)}%</td></tr>`).join("")+
+  `<tr style="font-weight:700"><td>Weighted</td><td>100%</td><td></td><td>${(b.p*100).toFixed(1)}%</td></tr>`+
+  (R.pModel==null?"":`<tr><td>Torvik model (for comparison)</td><td></td><td></td><td>${(R.pModel*100).toFixed(1)}%</td></tr>`)+
+  `</tbody></table><p class="note" style="margin-top:6px">${R.usedRef?"No poll line typed, so the line of the heaviest-weighted book is used. ":""}Each book's no-vig chance is moved to ${sg(R.Lp)}, then blended using your weights (books without this market are left out). The payout is even money (+100) unless you type the poll's odds.</p>`;
+}
 function renderEV(){
   const sp=$("spres"),to=$("tores"),st=$("pbkst");if(!sp||!to)return;
   $("hand").hidden=$("pbk").value!=="hand";
   const msgBoth=t=>{sp.innerHTML=to.innerHTML=`<p class="empty">${esc(t)}</p>`;EVROWS={spread:[],total:[]}};
   if(!$("pa").value.trim()||!$("ph").value.trim()){st.textContent="";return msgBoth("Choose a game to see the spread and over/under.")}
-  const m=gameModel();
-  if(m.err){st.textContent="";return msgBoth(m.err)}
+  const m=gameModel(),weighted=$("pmode").value==="weighted";
+  if(m.err&&!weighted){st.textContent="";return msgBoth(m.err)}
   const sd=parseFloat($("psd").value)||11,info=evLines();
   st.textContent=info.msg;
-  EVROWS.spread=evBuild("spread",m,sd,info,parseFloat($("sppoll").value),[parseFloat($("spo1").value),parseFloat($("spo2").value)]);
-  EVROWS.total=evBuild("total",m,sd,info,parseFloat($("topoll").value),[parseFloat($("topo1").value),parseFloat($("topo2").value)]);
+  const sPo=[parseFloat($("spo1").value),parseFloat($("spo2").value)],tPo=[parseFloat($("topo1").value),parseFloat($("topo2").value)];
+  if(weighted){
+    const names={a:m.err?$("pa").value.trim():m.a.name,h:m.err?$("ph").value.trim():m.h.name};
+    const pS=m.err?null:(L=>cdf((-L-m.margin)/sd)),pT=m.err?null:(L=>1-cdf((L-m.total)/sd));
+    const rs=evWeighted("spread",names,sd,info,parseFloat($("sppoll").value),sPo,pS),rt=evWeighted("total",names,sd,info,parseFloat($("topoll").value),tPo,pT);
+    EVROWS.spread=rs?[{b:"wtd",best:rs.best,label:rs.label,alt:true}]:[];EVROWS.total=rt?[{b:"wtd",best:rt.best,label:rt.label,alt:true}]:[];
+    sp.innerHTML=evHtmlW("spread",rs);to.innerHTML=evHtmlW("total",rt);
+    return;
+  }
+  EVROWS.spread=evBuild("spread",m,sd,info,parseFloat($("sppoll").value),sPo);
+  EVROWS.total=evBuild("total",m,sd,info,parseFloat($("topoll").value),tPo);
   sp.innerHTML=evHtml("spread",EVROWS.spread);to.innerHTML=evHtml("total",EVROWS.total);
   EVLAB=`Model margin ${m.h.name} by ${m.margin.toFixed(1)}, total ${m.total.toFixed(1)}`;
 }
@@ -772,7 +825,9 @@ function fillPollFromBook(){renderEV()}
 }));
 ["pa","ph"].forEach(i=>$(i).addEventListener("input",()=>{$("pgame").value="";renderEV()}));
 ["psd","sppoll","topoll","spo1","spo2","topo1","topo2","hsl","hs1","hs2","htl","ht1","ht2"].forEach(i=>$(i).addEventListener("input",renderEV));
-["pbk","pneu"].forEach(i=>$(i).addEventListener("change",renderEV));
+["pbk","pneu","pmode"].forEach(i=>$(i).addEventListener("change",renderEV));
+try{const w=JSON.parse(localStorage.getItem(LK("hp-wts"))||"null");if(w)BOOKKEYS.forEach(b=>{if(typeof w[b]==="number")$("w-"+b).value=w[b]})}catch(e){}
+BOOKKEYS.forEach(b=>$("w-"+b).addEventListener("input",()=>{try{localStorage.setItem(LK("hp-wts"),JSON.stringify(getW()))}catch(e){}renderEV()}));
 $("pgame").addEventListener("change",()=>{const g=SCHED&&SCHED.games.find(x=>x.id===$("pgame").value);
   if(g){$("pa").value=g.away.name;$("ph").value=g.home.name;$("pneu").value=g.neutral?"neutral":"home"}
   renderEV();
@@ -782,6 +837,7 @@ try{const b=localStorage.getItem(LK("hp-pbk"));if(b&&[...$("pbk").options].some(
 $("pbk").addEventListener("change",()=>{try{localStorage.setItem(LK("hp-pbk"),$("pbk").value)}catch(e){}});
 renderEV();
 $("confs").addEventListener("input",()=>{if(!$("tab-hist").hidden)renderHist()});
+[0,1].forEach(n=>$("dy-"+n).onclick=()=>{DAYOFF=n;renderToday()});
 showTab((location.hash||"").slice(1));
 $("lg-"+LG).classList.add("on");
 ["m","w"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
