@@ -198,7 +198,11 @@ def update_history(games, ratings, hist):
             rec["book"] = g["book"] or rec.get("book")
             H[g["id"]] = rec
             snaps += 1
-        elif g["completed"] and rec and not rec.get("final"):
+        elif g["completed"] and not (rec and rec.get("final")):
+            if rec is None:   # keep the final score of every game, so polls you typed for unrated teams can still be graded
+                rec = {"id": g["id"], "start": g["start"], "spread": g["spread"], "total": g["total"], "book": g["book"],
+                       "away": {"name": g["away"]["name"], "abbr": g["away"]["abbr"]},
+                       "home": {"name": g["home"]["name"], "abbr": g["home"]["abbr"]}, "neutral": g["neutral"]}
             try:
                 a_s, h_s = int(g["away"]["score"]), int(g["home"]["score"])
             except (TypeError, ValueError):
@@ -206,6 +210,7 @@ def update_history(games, ratings, hist):
             if a_s == 0 and h_s == 0:
                 continue
             rec["final"] = {"away": a_s, "home": h_s}
+            H[g["id"]] = rec
             finals += 1
     return snaps, finals
 
