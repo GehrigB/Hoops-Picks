@@ -176,8 +176,9 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 </div>
 <div id="tab-hist" hidden>
 <div class="card">
-<h2 style="margin-top:0">Model vs sportsbook line</h2>
+<h2 style="margin-top:0">History: your Real polls</h2>
 <p class="sub" id="hinfo" style="font-size:13px"></p>
+<div class="tabs" id="hsub" style="margin:6px 0 10px"><button type="button" data-hs="model">Model</button><button type="button" data-hs="blend">EV blend</button><button type="button" data-hs="both">Model + EV blend</button></div>
 <div id="histbody"></div>
 </div>
 </div>
@@ -187,7 +188,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v38 (show every game)</p>
+<p class="note" id="ver">Page version: v39 (history from your Real polls)</p>
 </main>
 
 <script>
@@ -479,9 +480,19 @@ function refLine(kind,ol){if(!ol)return null;const W=getW();let best=null;
   BOOKKEYS.forEach(b=>{const x=ol[b]&&ol[b][kind];if(x&&(!best||(W[b]||0)>(W[best.b]||0)))best={b,x,pt:x.pt}});return best}
 const blendCell=(name,p,bet)=>`<b class="${bet?"pos":"neg"}">${name}</b><br><small>Blend ${fmtO(fairAm(p))} · ${(p*100).toFixed(1)}%<br>${bet?"Bet 100":"Bet 0"}</small>`;
 let SHOWBK=false;try{SHOWBK=localStorage.getItem("hp-showbk")==="1"}catch(e){}
+function logPoll(g,kind,v,ac,hc){try{
+  if(g.state!=="pre"||typeof PLOG==="undefined")return;
+  const k=g.id+"|"+kind,old=PLOG[k],r3=x=>x==null?null:Math.round(x*1000)/1000;
+  const e={gid:g.id,kind,line:v.line,start:g.start,a:{name:g.away.name,abbr:g.away.abbr,conf:ac},h:{name:g.home.name,abbr:g.home.abbr,conf:hc},
+    ms:v.ms||null,mp:r3(v.mp),mb:!!v.mb,bs:v.bs||null,bp:r3(v.bp),bb:!!v.bb,ts:Date.now()};
+  if(old&&old.line===e.line){  // a device without odds must not wipe the blend that another device saved
+    if(!e.bs&&old.bs){e.bs=old.bs;e.bp=old.bp;e.bb=old.bb}
+    if(!e.ms&&old.ms){e.ms=old.ms;e.mp=old.mp;e.mb=old.mb}
+    const f=x=>JSON.stringify([x.ms,x.mp,x.mb,x.bs,x.bp,x.bb]);if(f(old)===f(e))return}
+  PLOG[k]=e;savePLOG()}catch(x){}}
 function dpGet(id){try{return DP[id]||null}catch(e){return null}}
 function setPollLine(g,f,v){let e=DP[g.id];if(!e)e=DP[g.id]={ts:Date.now(),m:{},pp:{}};e.ts=Date.now();e.m=e.m||{};e.pp=e.pp||{};e.a=g.away.name;e.h=g.home.name;e.gid=g.id;
-  if(v==="")delete e.m[f];else e.m[f]=v;saveDP();renderDPsum();if($("pgame").value===g.id)loadFields()}
+  if(v===""){delete e.m[f];try{const k=g.id+"|"+(f==="sppoll"?"spread":"total");if(PLOG[k]&&g.state==="pre"){delete PLOG[k];savePLOG()}}catch(x){}}else e.m[f]=v;saveDP();renderDPsum();if($("pgame").value===g.id)loadFields()}
 function renderToday(){
   const body=$("today");if(!body)return;
   $("tdtitle").textContent=(DAYOFF?"Tomorrow's":"Today's")+" games: model vs the lines";[0,1].forEach(n=>$("dy-"+n).classList.toggle("on",n===DAYOFF));
@@ -525,20 +536,26 @@ function renderToday(){
     const dpe=dpGet(g.id),pv=f=>{const v=dpe&&dpe.m&&dpe.m[f];const n=parseFloat(v);return isNaN(n)?null:n};
     const inp=(f,ph)=>`<input class="lnin" data-gid="${esc(g.id)}" data-f="${f}" value="${esc((dpe&&dpe.m&&dpe.m[f])||"")}" placeholder="${ph}" inputmode="decimal" size="6">`;
     const spread=pv("sppoll"),total=pv("topoll");
+    const lg={sp:null,to:null};
+    const ac=a&&a.conf||null,hc=h&&h.conf||null;
     spl=`${esc(g.home.abbr)} ${inp("sppoll","line")}`+mini("spread","");
     if(spread!==null){
       const pa=blendAt("spread",ol,spread,sd);
       if(pa===null)sp='<small class="empty">needs odds</small>';
       else{const homeSide=pa<0.5,p=homeSide?1-pa:pa;best=Math.max(best,p);
-        sp=blendCell(esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread)),p,p>=impl(betThr()))}
+        sp=blendCell(esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread)),p,p>=impl(betThr()));
+        lg.sp={bs:homeSide?"H":"A",bp:p,bb:p>=impl(betThr())}}
     }else sp='<small class="empty">type the poll line</small>';
     tpl=inp("topoll","total")+mini("total","");
     if(total!==null){
       const po=blendAt("total",ol,total,sd);
       if(po===null)tp='<small class="empty">needs odds</small>';
       else{const over=po>=0.5,p=over?po:1-po;best=Math.max(best,p);
-        tp=blendCell(`${over?"Over":"Under"} ${total}`,p,p>=impl(betThr()))}
+        tp=blendCell(`${over?"Over":"Under"} ${total}`,p,p>=impl(betThr()));
+        lg.to={bs:over?"O":"U",bp:p,bb:p>=impl(betThr())}}
     }else tp='<small class="empty">type the poll line</small>';
+    if(spread!==null){lg.sp=lg.sp||{};if(m){const pm=cdf((m.margin+spread)/sd);lg.sp.ms=pm>=0.5?"H":"A";lg.sp.mp=Math.max(pm,1-pm);lg.sp.mb=lg.sp.mp>=impl(betThr())}lg.sp.line=spread;logPoll(g,"spread",lg.sp,ac,hc)}
+    if(total!==null){lg.to=lg.to||{};if(m){const pm=cdf((m.total-total)/sd);lg.to.ms=pm>=0.5?"O":"U";lg.to.mp=Math.max(pm,1-pm);lg.to.mb=lg.to.mp>=impl(betThr())}lg.to.line=total;logPoll(g,"total",lg.to,ac,hc)}
     const mm=!m?"—":m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     return {t:t0,best,html:`<tr><td>${time}</td><td>${title}</td><td>${spl}</td><td>${mm}</td><td>${sp}</td><td>${tpl}</td><td>${m?m.total.toFixed(1):"—"}</td><td>${tp}</td></tr>`};
   });
@@ -624,85 +641,62 @@ function showTab(t){
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 
 fetch("data/history"+SF+".json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{HIST=j;if(!$("tab-hist").hidden)renderHist()}).catch(()=>{});
+let HSEC="blend";
+function finalOf(gid){const r=HIST&&HIST.games&&HIST.games[gid];if(r&&r.final)return r.final;
+  const g=SCHED&&SCHED.games.find(x=>x.id===gid);if(g&&g.state==="post"){const a=parseInt(g.away.score),h=parseInt(g.home.score);if(!isNaN(a)&&!isNaN(h)&&(a||h))return {away:a,home:h}}return null}
+function gradeSide(kind,side,line,f){
+  if(!side)return null;
+  if(kind==="spread"){const m=f.home-f.away+line;if(m===0)return "P";return ((m>0)===(side==="H"))?"W":"L"}
+  const d=f.home+f.away-line;if(d===0)return "P";return ((d>0)===(side==="O"))?"W":"L"}
 function renderHist(){
   const body=$("histbody"),info=$("hinfo");if(!body)return;
-  if(!HIST){info.textContent="";body.innerHTML='<p class="empty">No history file yet. It starts after the next scheduled update runs (Actions tab) and fills in as games finish.</p>';return}
-  const sd=parseFloat($("psd").value)||11;
+  document.querySelectorAll("#hsub button").forEach(b=>b.classList.toggle("on",b.dataset.hs===HSEC));
   const CONFS=new Set(($("confs").value||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
   const inC=c=>!!(c&&CONFS.has(String(c).toLowerCase()));
-  const all=Object.values(HIST.games||{});
-  const done=all.filter(r=>r.final&&r.model);
-  const recs=done.filter(r=>CONFS.size===0||inC(r.away&&r.away.conf)||inC(r.home&&r.home.conf)).sort((a,b)=>new Date(a.start)-new Date(b.start));
-  const pend=all.filter(r=>!r.final&&r.model).length;
-  info.textContent=`${recs.length} finished games tracked (conference filter applied), ${pend} waiting on a final score. Predictions are saved before tip-off from the last snapshot, so this is a fair out-of-sample test. Lines are the ones ESPN showed, usually DraftKings.`;
-  if(!recs.length){body.innerHTML='<p class="empty">Nothing finished yet. Check back after today\'s games end and the next update runs.</p>';return}
-  const U=r=>r==="W"?100/110:r==="L"?-1:0;
-  const ev=recs.map(r=>{
-    const am=r.final.home-r.final.away,at=r.final.home+r.final.away,o={r,am,at,date:dayKey(new Date(r.start))};
-    if(r.spread!=null){
-      o.spLine=-r.spread;                 // line's predicted home margin
-      o.spErrM=Math.abs(r.model.margin-am);o.spErrL=Math.abs(o.spLine-am);
-      const cov=am+r.spread,pickH=r.model.margin+r.spread>0;
-      o.sp=cov===0?"P":((cov>0)===pickH?"W":"L");
-      o.spP=Math.max(cdf((r.model.margin-o.spLine)/sd),1-cdf((r.model.margin-o.spLine)/sd));
-    }
-    if(r.total!=null){
-      o.toErrM=Math.abs(r.model.total-at);o.toErrL=Math.abs(r.total-at);
-      const pickO=r.model.total>r.total;
-      o.to=at===r.total?"P":((at>r.total)===pickO?"W":"L");
-      o.toP=cdf(Math.abs(r.model.total-r.total)/sd);
-    }
-    return o;
-  });
-  const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
-  const f1=x=>x==null?"–":x.toFixed(2);
-  const rec=(arr,k)=>{const x=arr.filter(o=>o[k]);const w=x.filter(o=>o[k]==="W").length,l=x.filter(o=>o[k]==="L").length,p=x.filter(o=>o[k]==="P").length;
-    const u=x.reduce((s,o)=>s+U(o[k]),0);return {n:x.length,w,l,p,u,pct:w+l?w/(w+l):null}};
-  const unit=u=>`<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u.toFixed(1)}u</span>`;
+  const all=Object.values(PLOG||{});
+  const okConf=e=>CONFS.size===0||(!e.a.conf&&!e.h.conf)||inC(e.a.conf)||inC(e.h.conf);
+  const items=[];let pend=0;
+  all.filter(okConf).forEach(e=>{const f=finalOf(e.gid);if(!f){pend++;return}
+    const agree=!!(e.ms&&e.bs&&e.ms===e.bs);
+    items.push({e,f,date:dayKey(new Date(e.start)),mr:gradeSide(e.kind,e.ms,e.line,f),br:gradeSide(e.kind,e.bs,e.line,f),agree})});
+  items.sort((x,y)=>new Date(x.e.start)-new Date(y.e.start));
+  info.textContent=`Only games where you typed a Real line are counted (${all.length} logged, ${items.length} finished, ${pend} waiting on a final score). The pick is frozen from the odds and model you had when the line was last set before tip-off. Bet 100 means the chance cleared your bar (${fmtO(betThr())}); karma assumes even money, +100 for a win and -100 for a loss.`;
+  // each section picks which result and which "Bet 100" flag to use
+  const SEC={
+    model:{label:"Model",use:i=>i.e.ms?{res:i.mr,bet:i.e.mb,p:i.e.mp,side:i.e.ms}:null},
+    blend:{label:"EV blend",use:i=>i.e.bs?{res:i.br,bet:i.e.bb,p:i.e.bp,side:i.e.bs}:null},
+    both:{label:"Model + EV blend (they pick the same side)",use:i=>i.agree?{res:i.br,bet:i.e.bb,p:i.e.bp,side:i.e.bs}:null}};
+  const S=SEC[HSEC];
+  const rows=items.map(i=>({i,u:S.use(i)})).filter(x=>x.u);
+  const disNote=(()=>{const dis=items.filter(i=>i.e.ms&&i.e.bs&&!i.agree&&i.mr&&i.br&&i.mr!=="P"&&i.br!=="P"),mw=dis.filter(i=>i.mr==="W").length,bw=dis.filter(i=>i.br==="W").length,both=items.filter(i=>i.e.ms&&i.e.bs).length;
+    return `They agreed on ${items.filter(i=>i.agree).length} of ${both} polls. When they disagreed (${dis.length} polls), the model was right ${mw} times and the EV blend ${bw} times.`})();
+  if(!rows.length){body.innerHTML='<p class="empty">Nothing to show here yet. Type the Real lines in Today\'s games before tip-off; once those games finish and the next update runs, they show up here.'+(HSEC==="blend"?" The EV blend needs odds loaded when you type the line.":"")+'</p>'+(HSEC==="both"&&items.length?'<p class="note">'+disNote+'</p>':'');return}
+  const U=r=>r==="W"?100:r==="L"?-100:0;
   const pct=x=>x==null?"–":(x*100).toFixed(1)+"%";
-  const section=(label,k,eM,eL,pk,bias)=>{
-    const g=ev.filter(o=>o[eM]!=null);
-    const R=rec(ev,k),mae_m=avg(g.map(o=>o[eM])),mae_l=avg(g.map(o=>o[eL]));
-    const closer=g.filter(o=>o[eM]<o[eL]).length,lc=g.filter(o=>o[eL]<o[eM]).length;
-    const hi=(th)=>{const x=ev.filter(o=>o[k]&&o[pk]>=th);const w=x.filter(o=>o[k]==="W").length,l=x.filter(o=>o[k]==="L").length;return {n:x.length,w,l,u:x.reduce((s,o)=>s+U(o[k]),0)}};
-    const h55=hi(.55),h60=hi(.60);
-    const b=avg(g.map(o=>bias(o)));
-    let verdict;
-    if(g.length<30)verdict=`Only ${g.length} games so far. Too early to say anything. Aim for 100 or more.`;
-    else if(mae_m<mae_l)verdict=`Model is closer on average by ${(mae_l-mae_m).toFixed(2)} points. Closer on ${closer} games, line closer on ${lc}.`;
-    else verdict=`The sportsbook line is closer on average by ${(mae_m-mae_l).toFixed(2)} points. Model closer on ${closer} games, line closer on ${lc}.`;
-    return `<h3 style="margin:18px 0 4px">${label}</h3><p style="margin:0 0 6px">${verdict}</p>
-<div class="hstat">
-<div><b>${f1(mae_m)}</b><span>Model avg miss (pts)</span></div>
-<div><b>${f1(mae_l)}</b><span>Line avg miss (pts)</span></div>
-<div><b>${R.w}-${R.l}${R.p?"-"+R.p:""}</b><span>Model picks vs line (${pct(R.pct)}, need 52.4% to break even)</span></div>
-<div><b>${unit(R.u)}</b><span>Units at -110</span></div>
-<div><b>${h55.w}-${h55.l}</b><span>Picks at 55%+ confidence (${unit(h55.u)})</span></div>
-<div><b>${h60.w}-${h60.l}</b><span>Picks at 60%+ confidence (${unit(h60.u)})</span></div>
-<div><b>${b==null?"–":(b>=0?"+":"")+b.toFixed(2)}</b><span>${label==="Spread"?"Model avg lean toward home (pts, vs actual)":"Model total minus actual (pts, avg)"}</span></div>
-</div>`;
-  };
-  let html=section("Spread","sp","spErrM","spErrL","spP",o=>o.r.model.margin-o.am)+section("Total","to","toErrM","toErrL","toP",o=>o.r.model.total-o.at);
-  // cumulative units chart
-  let cum=0;const pts=ev.map(o=>{cum+=(o.sp?U(o.sp):0)+(o.to?U(o.to):0);return cum});
-  if(pts.length>1){
-    const W=640,H=140,mn=Math.min(0,...pts),mx=Math.max(0,...pts),rng=(mx-mn)||1;
-    const X=i=>10+i*(W-20)/(pts.length-1),Y=v=>H-10-(v-mn)/rng*(H-20);
-    html+=`<h3 style="margin:18px 0 4px">Cumulative units (spread + total picks, -110)</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px" role="img" aria-label="Cumulative units"><line x1="10" x2="${W-10}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${pts.map((v,i)=>X(i).toFixed(1)+","+Y(v).toFixed(1)).join(" ")}"/></svg><p class="note" style="margin-top:2px">Ends at ${unit(cum)} after ${ev.length} games.</p>`;
-  }
-  // daily table
-  const days={};ev.forEach(o=>{const d=days[o.date]=days[o.date]||{n:0,mm:[],lm:[],u:0,w:0,l:0};d.n++;if(o.spErrM!=null){d.mm.push(o.spErrM);d.lm.push(o.spErrL)}
-    [o.sp,o.to].forEach(x=>{if(x){d.u+=U(x);if(x==="W")d.w++;if(x==="L")d.l++}})});
-  html+=`<h3 style="margin:18px 0 4px">By day</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Games</th><th>Model spread miss</th><th>Line spread miss</th><th>Pick W-L</th><th>Units</th></tr></thead><tbody>`+
-    Object.keys(days).sort().reverse().slice(0,30).map(k=>{const d=days[k];return `<tr><td>${k}</td><td>${d.n}</td><td>${f1(avg(d.mm))}</td><td>${f1(avg(d.lm))}</td><td>${d.w}-${d.l}</td><td>${unit(d.u)}</td></tr>`}).join("")+`</tbody></table></div>`;
-  // recent games
-  const ab=t=>t.abbr||t.name;
-  html+=`<h3 style="margin:18px 0 4px">Last 30 games</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Line</th><th>Model</th><th>Spread</th><th>Real total</th><th>Model total</th><th>Total</th></tr></thead><tbody>`+
-    ev.slice(-30).reverse().map(o=>{const r=o.r,c=x=>x==="W"?'<span class="pos">W</span>':x==="L"?'<span class="neg">L</span>':x||"–";
-      const sl=r.spread==null?"–":(r.spread>0?"+":"")+r.spread;
-      return `<tr><td>${o.date}</td><td>${esc(ab(r.away))} @ ${esc(ab(r.home))}</td><td>${r.final.away}–${r.final.home}</td><td>${esc(ab(r.home))} ${sl}</td><td>${r.model.margin>=0?esc(ab(r.home))+" -":esc(ab(r.away))+" -"}${Math.abs(r.model.margin).toFixed(1)}</td><td>${c(o.sp)}</td><td>${r.total==null?"–":r.total}</td><td>${r.model.total.toFixed(1)}</td><td>${c(o.to)}</td></tr>`}).join("")+`</tbody></table></div>`;
+  const unit=u=>`<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`;
+  const tally=arr=>{const w=arr.filter(x=>x.u.res==="W").length,l=arr.filter(x=>x.u.res==="L").length,p=arr.filter(x=>x.u.res==="P").length;return {w,l,p,pct:w+l?w/(w+l):null,k:arr.reduce((a,x)=>a+U(x.u.res),0)}};
+  const rec=t=>`${t.w}-${t.l}${t.p?"-"+t.p:""}`;
+  const line=(name,arr)=>{const a=tally(arr),b=tally(arr.filter(x=>x.u.bet));
+    return `<tr><td><b>${name}</b></td><td>${arr.length}</td><td>${rec(a)}</td><td>${pct(a.pct)}</td><td>${rec(b)}</td><td>${pct(b.pct)}</td><td>${unit(b.k)}</td></tr>`};
+  const sp=rows.filter(x=>x.i.e.kind==="spread"),to=rows.filter(x=>x.i.e.kind==="total");
+  let html=`<h3 style="margin:8px 0 4px">${esc(S.label)}</h3><div class="wrap"><table><thead><tr><th></th><th>Polls</th><th>All picks</th><th>Win %</th><th>Bet 100 picks</th><th>Win %</th><th>Karma from Bet 100</th></tr></thead><tbody>${line("Spread",sp)}${line("Over/Under",to)}${line("All",rows)}</tbody></table></div>`;
+  if(HSEC==="both")html+=`<p class="note" style="margin-top:8px">${disNote}</p>`;
+  // cumulative karma
+  let cum=0;const pts=rows.filter(x=>x.u.bet).map(x=>{cum+=U(x.u.res);return cum});
+  if(pts.length>1){const W=640,H=140,mn=Math.min(0,...pts),mx=Math.max(0,...pts),rg=(mx-mn)||1,X=k=>10+k*(W-20)/(pts.length-1),Y=v=>H-10-(v-mn)/rg*(H-20);
+    html+=`<h3 style="margin:18px 0 4px">Karma from Bet 100 picks, in order</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px" role="img" aria-label="Cumulative karma"><line x1="10" x2="${W-10}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${pts.map((v,k)=>X(k).toFixed(1)+","+Y(v).toFixed(1)).join(" ")}"/></svg><p class="note" style="margin-top:2px">Ends at ${unit(cum)} karma after ${pts.length} Bet 100 picks.</p>`}
+  // by day
+  const days={};rows.forEach(x=>{const d=days[x.i.date]=days[x.i.date]||{n:0,w:0,l:0,bw:0,bl:0,k:0};d.n++;if(x.u.res==="W")d.w++;if(x.u.res==="L")d.l++;if(x.u.bet){if(x.u.res==="W")d.bw++;if(x.u.res==="L")d.bl++;d.k+=U(x.u.res)}});
+  html+=`<h3 style="margin:18px 0 4px">By day</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Polls</th><th>All picks</th><th>Bet 100</th><th>Karma</th></tr></thead><tbody>`+
+   Object.keys(days).sort().reverse().slice(0,30).map(k=>{const d=days[k];return `<tr><td>${k}</td><td>${d.n}</td><td>${d.w}-${d.l}</td><td>${d.bw}-${d.bl}</td><td>${unit(d.k)}</td></tr>`}).join("")+`</tbody></table></div>`;
+  // recent
+  const ab=t=>t.abbr||t.name,c=x=>x==="W"?'<span class="pos">W</span>':x==="L"?'<span class="neg">L</span>':x||"–";
+  const pk=x=>{const e=x.i.e,s=x.u.side;return e.kind==="spread"?(s==="H"?ab(e.h)+" "+sgn(e.line):ab(e.a)+" "+sgn(-e.line)):(s==="O"?"Over ":"Under ")+e.line};
+  html+=`<h3 style="margin:18px 0 4px">Last 30 polls</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Poll</th><th>Pick</th><th>Chance</th><th>Bet</th><th>Result</th></tr></thead><tbody>`+
+   rows.slice(-30).reverse().map(x=>{const e=x.i.e;return `<tr><td>${x.i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${x.i.f.away}–${x.i.f.home}</td><td>${e.kind==="spread"?"Spread "+esc(ab(e.h))+" "+sgn(e.line):"Total "+e.line}</td><td>${esc(pk(x))}</td><td>${x.u.p==null?"–":(x.u.p*100).toFixed(1)+"%"}</td><td>${x.u.bet?"Bet 100":"Bet 0"}</td><td>${c(x.u.res)}</td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html;
 }
+document.querySelectorAll("#hsub button").forEach(b=>b.onclick=()=>{HSEC=b.dataset.hs;renderHist()});
 /* ---------- player poll: best expected points ---------- */
 let PC=[];
 const ptsFor=r=>Math.min(100,Math.max(10,Math.round(r)*10));
@@ -770,21 +764,27 @@ $("today").addEventListener("change",e=>{const i=e.target.closest("input.lnin");
 $("dpclear").onclick=()=>{DP={};ghForce=true;saveDP();loadFields();loadPC();renderPC();renderDPsum()};
 MFIELDS.forEach(f=>$(f).addEventListener("input",saveFields));
 
+/* ---------- permanent log of the picks made at your typed Real lines (feeds the History tab) ---------- */
+let PLOG={};try{PLOG=JSON.parse(localStorage.getItem(LK("hp-plog"))||"{}")||{}}catch(e){PLOG={}}
+Object.keys(PLOG).forEach(k=>{if(!PLOG[k]||Date.now()-PLOG[k].ts>150*864e5)delete PLOG[k]});
+let plogDirty=false;
+const savePLOG=()=>{plogDirty=true;try{localStorage.setItem(LK("hp-plog"),JSON.stringify(PLOG))}catch(e){}schedPush()};
 /* ---------- sync poll lines through the GitHub repo (works across browsers) ---------- */
 let GH={repo:"GehrigB/Hoops-Picks",token:""};
 try{const g=JSON.parse(localStorage.getItem("hp-gh")||"null");if(g){GH.repo=g.repo||GH.repo;GH.token=g.token||""}}catch(e){}
 const ghPath=()=>"data/dpolls"+SF+".json";
-const ghUrl=()=>"https://api.github.com/repos/"+GH.repo+"/contents/"+ghPath();
+const ghPathL=()=>"data/plog"+SF+".json";
+const ghUrl=(p)=>"https://api.github.com/repos/"+GH.repo+"/contents/"+(p||ghPath());
 const ghHead=()=>{const h={"Accept":"application/vnd.github+json"};if(GH.token)h.Authorization="Bearer "+GH.token;return h};
 const b64e=t=>btoa(unescape(encodeURIComponent(t))),b64d=t=>decodeURIComponent(escape(atob(t.replace(/\s/g,""))));
 let ghSha=null,ghTimer=null,ghBusy=false,ghForce=false,ghAgain=false;
 const syncMsg=t=>{const e=$("syncst");if(e)e.textContent=t?"· "+t:""};
 function dpPrune(o){Object.keys(o).forEach(k=>{if(!o[k]||Date.now()-o[k].ts>864e5)delete o[k]});return o}
-async function ghGet(){
-  const r=await fetch(ghUrl()+"?t="+Date.now(),{headers:ghHead(),cache:"no-store"});
+async function ghGet(path){
+  const r=await fetch(ghUrl(path)+"?t="+Date.now(),{headers:ghHead(),cache:"no-store"});
   if(r.status===404)return {sha:null,data:{}};
   if(!r.ok)throw new Error(r.status===401||r.status===403?"GitHub refused (check the token)":"GitHub error "+r.status);
-  const j=await r.json();let d={};try{d=JSON.parse(b64d(j.content))||{}}catch(e){}return {sha:j.sha,data:dpPrune(d)}}
+  const j=await r.json();let d={};try{d=JSON.parse(b64d(j.content))||{}}catch(e){}return {sha:j.sha,data:d}}
 function ghMerge(remote){let changed=false;
   Object.keys(remote).forEach(k=>{const l=DP[k],r=remote[k];if(!l||r.ts>l.ts){DP[k]=r;changed=true}});return changed}
 function afterSync(){try{loadFields();loadPC();renderPC();renderDPsum();renderToday()}catch(e){}}
@@ -792,16 +792,24 @@ async function ghSync(push){
   if(!GH.repo)return;if(ghBusy){ghAgain=ghAgain||push;return}ghBusy=true;
   try{
     syncMsg("syncing…");
-    let r=await ghGet();ghSha=r.sha;
+    let r=await ghGet();ghSha=r.sha;dpPrune(r.data);
     if(ghForce){ghForce=false}else if(ghMerge(r.data)){try{localStorage.setItem(LK("hp-dpolls"),JSON.stringify(DP))}catch(e){}afterSync()}
     if(push&&GH.token){
       for(let n=0;n<3;n++){
         const body={message:"Save poll lines",content:b64e(JSON.stringify(dpPrune(DP))),...(ghSha?{sha:ghSha}:{})};
         const w=await fetch(ghUrl(),{method:"PUT",headers:{...ghHead(),"Content-Type":"application/json"},body:JSON.stringify(body)});
         if(w.ok){const j=await w.json();ghSha=j.content&&j.content.sha;break}
-        if(w.status===409||w.status===422){r=await ghGet();ghSha=r.sha;if(ghMerge(r.data))afterSync();continue}
+        if(w.status===409||w.status===422){r=await ghGet();ghSha=r.sha;dpPrune(r.data);if(ghMerge(r.data))afterSync();continue}
         throw new Error(w.status===401||w.status===403||w.status===404?"Could not save (check token and repo)":"GitHub error "+w.status)}
     }
+    // the pick log: merge (newer entry wins), then save if this device changed it
+    {let rl=await ghGet(ghPathL()),ch=false;Object.keys(rl.data).forEach(k=>{const l=PLOG[k],q=rl.data[k];if(q&&(!l||q.ts>l.ts)){PLOG[k]=q;ch=true}});
+     if(ch){try{localStorage.setItem(LK("hp-plog"),JSON.stringify(PLOG))}catch(e){}try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}
+     if(push&&GH.token&&plogDirty){let sha=rl.sha;
+       for(let n=0;n<3;n++){const w=await fetch(ghUrl(ghPathL()),{method:"PUT",headers:{...ghHead(),"Content-Type":"application/json"},body:JSON.stringify({message:"Save pick log",content:b64e(JSON.stringify(PLOG)),...(sha?{sha}:{})})});
+         if(w.ok){plogDirty=false;break}
+         if(w.status===409||w.status===422){const r2=await ghGet(ghPathL());sha=r2.sha;Object.keys(r2.data).forEach(k=>{const l=PLOG[k],q=r2.data[k];if(q&&(!l||q.ts>l.ts))PLOG[k]=q});continue}
+         throw new Error("Could not save the pick log ("+w.status+")")}}}
     syncMsg((push&&GH.token?"saved ":"synced ")+new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+(GH.token?"":" (read only, add a token to save)"));
   }catch(e){syncMsg(String(e.message||e))}
   ghBusy=false;if(ghAgain){ghAgain=false;ghSync(true)}}
