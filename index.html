@@ -193,7 +193,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v47 (compact games list with Bet 100/0 markers)</p>
+<p class="note" id="ver">Page version: v48 (markers show the pick)</p>
 </main>
 
 <script>
@@ -530,7 +530,7 @@ function renderToday(){
     // teams missing from the Torvik table can't be filtered by conference, so they are kept when odds exist for the game
     if(useConf&&(a||h)&&!(inConf(a)||inConf(h))){hidden.push(`${g.away.name}${a&&a.conf?" ("+a.conf+")":""} @ ${g.home.name}${h&&h.conf?" ("+h.conf+")":""}`);return null}
     if(g.state==="post")return {t:t0,best:-8,html:`<tr><td>Final</td><td>${title} <span class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</span></td></tr>`};
-    const m=(a&&h)?modelTeams(a,h,g.neutral):null;let best=-1,sp="—",tp="—",spl="—",tpl="—",mkS=null,mkT=null;
+    const m=(a&&h)?modelTeams(a,h,g.neutral):null;let best=-1,sp="—",tp="—",spl="—",tpl="—",mkS=null,mkT=null,lbS="",lbT="";
     const oe=ODDS?findOdds(g):null,ol=oe?bookLines(oe):null;
     if(oe)usedEv.add(oe.id);
     if(g.state!=="post"){if(!ODDS)noOdds.push(`${g.away.name} @ ${g.home.name}: odds not loaded (press Refresh odds)`);else if(!oe)noOdds.push(`${g.away.name} @ ${g.home.name}: no matching game in the odds data`);else if(!ol||!BOOKKEYS.some(b=>ol[b]&&(ol[b].spread||ol[b].total)))noOdds.push(`${g.away.name} @ ${g.home.name}: game found, but no book has posted a spread or total yet`)}
@@ -551,12 +551,12 @@ function renderToday(){
       const pa=blendAt("spread",ol,spread,sd);
       if(pa===null)sp='<small class="empty">needs odds</small>';
       else{const homeSide=pa<0.5,p=homeSide?1-pa:pa;best=Math.max(best,p);
-        mkS=p>=impl(betThr());
+        mkS=p>=impl(betThr());lbS=homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread);
         sp=blendCell(esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread)),p,p>=impl(betThr()));
         lg.sp={bs:homeSide?"H":"A",bp:p,bb:p>=impl(betThr())}}
     }else{const rw=!RLOFF&&RL[g.id];
       if(rw&&rw.winner){
-        if(typeof rw.pHome==="number"){const homeF=rw.pHome>=0.5,p=homeF?rw.pHome:1-rw.pHome,go=p>=impl(betThr());best=Math.max(best,p);mkS=go;
+        if(typeof rw.pHome==="number"){const homeF=rw.pHome>=0.5,p=homeF?rw.pHome:1-rw.pHome,go=p>=impl(betThr());best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
           sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · Real ML ${fmtO(homeF?rw.mlHome:rw.mlAway)} · ${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet 0"}</small>`}
         else sp='<small class="empty">Winner poll (no moneyline yet)</small>';
         spl+='<br><small class="empty">Winner poll for now</small>'}
@@ -566,7 +566,7 @@ function renderToday(){
       const po=blendAt("total",ol,total,sd);
       if(po===null)tp='<small class="empty">needs odds</small>';
       else{const over=po>=0.5,p=over?po:1-po;best=Math.max(best,p);
-        mkT=p>=impl(betThr());
+        mkT=p>=impl(betThr());lbT=(over?"Over ":"Under ")+total;
         tp=blendCell(`${over?"Over":"Under"} ${total}`,p,p>=impl(betThr()));
         lg.to={bs:over?"O":"U",bp:p,bb:p>=impl(betThr())}}
     }else tp='<small class="empty">type the poll line</small>';
@@ -574,8 +574,8 @@ function renderToday(){
     if(total!==null){lg.to=lg.to||{};if(m){const pm=cdf((m.total-total)/sd);lg.to.ms=pm>=0.5?"O":"U";lg.to.mp=Math.max(pm,1-pm);lg.to.mb=lg.to.mp>=impl(betThr())}lg.to.line=total;logPoll(g,"total",lg.to,ac,hc)}
     const mm=!m?"—":m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     const isOpen=TOPEN.has(String(g.id));
-    const pill=(n,v)=>v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet 100":"Bet 0"}">${n} ${v?"100":"0"}</span>`;
-    const pills=(mkS===null&&mkT===null)?'<span class="pill none">no lines yet</span>':pill("Spread",mkS)+pill("Total",mkT);
+    const pill=(n,l,v)=>v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet 100":"Bet 0"}">${esc(l)} · ${v?"100":"0"}</span>`;
+    const pills=(mkS===null&&mkT===null)?'<span class="pill none">no lines yet</span>':pill("Spread",lbS,mkS)+pill("Total",lbT,mkT);
     const det=`<div class="gdet"><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div></div>`;
     return {t:t0,best,html:`<tr class="gm" data-gid="${esc(g.id)}"><td>${time}</td><td><span class="car">${isOpen?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${isOpen?"":" hidden"}><td colspan="2">${det}</td></tr>`};
   });
