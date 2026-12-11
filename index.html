@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v58 (women's winner polls posted as an empty Spread poll)</p>
+<p class="note" id="ver">Page version: v59 (minimum bet of 10 where Real will not let you skip)</p>
 </main>
 
 <script>
@@ -485,19 +485,19 @@ function blendAt(kind,ol,Lp,sd){
 // when ESPN has no line, use the line of the heaviest-weighted book that has this market
 function refLine(kind,ol){if(!ol)return null;const W=getW();let best=null;
   BOOKKEYS.forEach(b=>{const x=ol[b]&&ol[b][kind];if(x&&(!best||(W[b]||0)>(W[best.b]||0)))best={b,x,pt:x.pt}});return best}
-const blendCell=(name,p,bet)=>`<b class="${bet?"pos":"neg"}">${name}</b><br><small>Blend ${fmtO(fairAm(p))} · ${(p*100).toFixed(1)}%<br>${bet?"Bet 100":"Bet 0"}</small>`;
+const blendCell=(name,p,bet)=>`<b class="${bet?"pos":"neg"}">${name}</b><br><small>Blend ${fmtO(fairAm(p))} · ${(p*100).toFixed(1)}%<br>${bet?"Bet 100":"Bet "+MB}</small>`;
 let SHOWBK=false;try{SHOWBK=localStorage.getItem("hp-showbk")==="1"}catch(e){}
 function logPoll(g,kind,v,ac,hc){try{
   if(g.state!=="pre"||typeof PLOG==="undefined")return;
   const k=g.id+"|"+kind,old=PLOG[k],r3=x=>x==null?null:Math.round(x*1000)/1000;
   const e={gid:g.id,kind,line:v.line,start:g.start,a:{name:g.away.name,abbr:g.away.abbr,conf:ac},h:{name:g.home.name,abbr:g.home.abbr,conf:hc},
-    ms:v.ms||null,mp:r3(v.mp),mb:!!v.mb,bs:v.bs||null,bp:r3(v.bp),bb:!!v.bb,ts:Date.now()};
+    ms:v.ms||null,mp:r3(v.mp),mb:!!v.mb,bs:v.bs||null,bp:r3(v.bp),bb:!!v.bb,mn:v.mn||0,ts:Date.now()};
   if(old&&old.line===e.line){  // a device without odds must not wipe the blend that another device saved
     if(!e.bs&&old.bs){e.bs=old.bs;e.bp=old.bp;e.bb=old.bb}
     if(!e.ms&&old.ms){e.ms=old.ms;e.mp=old.mp;e.mb=old.mb}
-    const f=x=>JSON.stringify([x.ms,x.mp,x.mb,x.bs,x.bp,x.bb]);if(f(old)===f(e))return}
+    const f=x=>JSON.stringify([x.ms,x.mp,x.mb,x.bs,x.bp,x.bb,x.mn||0]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
-const TOPEN=new Set(),SLOPEN={};
+const TOPEN=new Set(),SLOPEN={};let MB=0;
 /* average place of each player in Real's player polls (data/placements.json, filled by the update script once games tip off) */
 let PLACE={players:{}};const pkey=n=>String(n||"").toLowerCase().replace(/[^a-z]/g,"");
 fetch("data/placements"+SF+".json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{PLACE=j||{players:{}};try{renderToday()}catch(e){}}).catch(()=>{});
@@ -549,8 +549,8 @@ function logPP(g,po,rs,ac,hc,proj){try{
   if(!rs.length){if(old){delete PLOG[k];savePLOG()}return}
   const t=rs[0],r3=x=>Math.round(x*1000)/1000;
   const e={gid:g.id,kind:"player",stat:po.stat,k:po.k,start:g.start,a:{name:g.away.name,abbr:g.away.abbr,conf:ac},h:{name:g.home.name,abbr:g.home.abbr,conf:hc},
-    pid:t.c.pid,name:t.m.name,team:t.m.team||"",proj:!!proj,rank:t.c.rank,p:r3(t.m.p),pts:t.pts,ev:Math.round(t.ev*10)/10,bet:t.ev>0,loss:ppLoss(),n:rs.length,ts:Date.now()};
-  if(old){const f=x=>JSON.stringify([x.pid,x.rank,x.p,x.pts,x.ev,x.bet,x.loss,x.n,!!x.proj]);if(f(old)===f(e))return}
+    pid:t.c.pid,name:t.m.name,team:t.m.team||"",proj:!!proj,rank:t.c.rank,p:r3(t.m.p),pts:t.pts,ev:Math.round(t.ev*10)/10,bet:t.ev>0,mn:MB,loss:ppLoss(),n:rs.length,ts:Date.now()};
+  if(old){const f=x=>JSON.stringify([x.pid,x.rank,x.p,x.pts,x.ev,x.bet,x.loss,x.n,!!x.proj,x.mn||0]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
 function ppBlock(g,ac,hc,ol){try{
   if(LG==='w')return {html:"",pills:"",cell:"",none:true};
@@ -561,11 +561,11 @@ function ppBlock(g,ac,hc,ol){try{
     const man=(DP[g.id]&&DP[g.id].pp&&DP[g.id].pp[po.key])||[],pj=man.length?[]:projList(g,po),isP=!!pj.length,list=man.length?man:pj,rs=ppRank(list,po.stat,po.k,g,env);
     logPP(g,po,rs,ac,hc,isP);
     if(rs.length){const t=rs[0],go=t.ev>0;
-      if(t.ev>bestEv){bestEv=t.ev;cell=`<b class="${go?"pos":"neg"}">${esc(t.m.name)}</b><br><small>${esc(po.stat)} ${po.k}+${po.assumed?" (usual poll)":""} · #${t.c.rank} · ${(t.m.p*100).toFixed(0)}% hit · ${t.pts} pts<br>EV ${t.ev>=0?"+":""}${t.ev.toFixed(1)} · ${go?"Bet 100":"Bet 0"}</small>`}
-      pills+=`<span class="pill ${go?"pos":"neg"}" title="${esc(po.stat)} ${po.k}+ poll: ${go?"Bet 100":"Bet 0"}">${STSHORT[po.stat]||po.stat} ${po.k}+: ${esc(t.m.name)} · ${go?"100":"0"}</span>`}
+      if(t.ev>bestEv){bestEv=t.ev;cell=`<b class="${go?"pos":"neg"}">${esc(t.m.name)}</b><br><small>${esc(po.stat)} ${po.k}+${po.assumed?" (usual poll)":""} · #${t.c.rank} · ${(t.m.p*100).toFixed(0)}% hit · ${t.pts} pts<br>EV ${t.ev>=0?"+":""}${t.ev.toFixed(1)} · ${go?"Bet 100":"Bet "+MB}</small>`}
+      pills+=`<span class="pill ${go?"pos":"neg"}" title="${esc(po.stat)} ${po.k}+ poll: ${go?"Bet 100":"Bet "+MB}">${STSHORT[po.stat]||po.stat} ${po.k}+: ${esc(t.m.name)} · ${go?"100":MB}</span>`}
     const bad=isP?[]:list.filter(c=>!rs.some(r=>r.c===c));
     html+=`<div class="gpp" data-gid="${esc(g.id)}" data-key="${esc(po.key)}" style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ ${po.assumed?"(Real's poll for this game isn't up yet, so this is the usual poll; picks here aren't logged to History)":isP?(pj[0]&&pj[0].byAvg?"(projected by who produces most in this stat, until placement history builds up; add players below to use Real's list)":"(projected from each player's average place in past polls; add players below to use Real's real list)"):"(add the players from Real's list with their place)"}</span>`+
-      (env?`<div class="empty"><small>Sportsbook blend (${env.src}): total ${env.T.toFixed(1)}${env.S===null?"":", "+esc(g.home.abbr)+" "+sgn(env.S)}. Implied points ${esc(g.away.abbr)} ${env.ap.toFixed(1)}, ${esc(g.home.abbr)} ${env.hp.toFixed(1)}. Hit chances are scaled for this game${env.ha&&env.aa?"":" (pace only: not enough team data)"}.</small></div>`:`<div class="empty"><small>No sportsbook lines for this game yet, so hit chances use recent games only.</small></div>`)+(rs.length?`<div>${rs.map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?(r.ev>0?"pos":"neg"):""}">${esc(r.m.name)}</b> <small>#${r.c.rank}${isP&&r.c.avg!=null?` (avg ${r.c.avg.toFixed(1)}, ${r.c.n} polls)`:""} · ${(r.m.p*100).toFixed(0)}% hit${r.m.fac&&Math.abs(r.m.fac-1)>0.004?` (×${r.m.fac.toFixed(2)})`:""} · ${r.pts} pts · EV ${r.ev>=0?"+":""}${r.ev.toFixed(1)}${n===0?" · "+(r.ev>0?"Bet 100":"Bet 0"):""}</small>${isP?"":` <button class="x" data-px="${esc(r.c.pid)}" type="button">✕</button>`}</div>`).join("")}</div>`:"")+
+      (env?`<div class="empty"><small>Sportsbook blend (${env.src}): total ${env.T.toFixed(1)}${env.S===null?"":", "+esc(g.home.abbr)+" "+sgn(env.S)}. Implied points ${esc(g.away.abbr)} ${env.ap.toFixed(1)}, ${esc(g.home.abbr)} ${env.hp.toFixed(1)}. Hit chances are scaled for this game${env.ha&&env.aa?"":" (pace only: not enough team data)"}.</small></div>`:`<div class="empty"><small>No sportsbook lines for this game yet, so hit chances use recent games only.</small></div>`)+(rs.length?`<div>${rs.map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?(r.ev>0?"pos":"neg"):""}">${esc(r.m.name)}</b> <small>#${r.c.rank}${isP&&r.c.avg!=null?` (avg ${r.c.avg.toFixed(1)}, ${r.c.n} polls)`:""} · ${(r.m.p*100).toFixed(0)}% hit${r.m.fac&&Math.abs(r.m.fac-1)>0.004?` (×${r.m.fac.toFixed(2)})`:""} · ${r.pts} pts · EV ${r.ev>=0?"+":""}${r.ev.toFixed(1)}${n===0?" · "+(r.ev>0?"Bet 100":"Bet "+MB):""}</small>${isP?"":` <button class="x" data-px="${esc(r.c.pid)}" type="button">✕</button>`}</div>`).join("")}</div>`:"")+
       (bad.length?`<div class="empty">${bad.map(c=>esc(c.name)).join(", ")}: no player data yet <button class="x" data-px="${esc(bad[0].pid)}" type="button">✕</button></div>`:"")+
       `<div style="margin-top:4px"><input class="ppn" list="${dl}" placeholder="Player" autocomplete="off" style="width:11em"> <input class="ppr" type="number" min="1" step="1" value="${list.length+1}" style="width:4.5em" title="Place in Real's poll (1 = most picked)"> <button data-pa type="button">Add</button> <small class="ppmsg empty"></small></div></div>`});
   return {html:html+"</div>",pills,cell:cell||'<small class="empty">no player data yet</small>'}}catch(e){return {html:"",pills:"",cell:'<small class="empty">no player data yet</small>'}}}
@@ -626,6 +626,7 @@ function renderToday(){
     const inp=(f,ph)=>{const mv=dpe&&dpe.m&&dpe.m[f],a=autoLine(g.id,kd(f)),au=!mv&&a!==null;
       return `<input class="lnin${au?" auto":""}" data-gid="${esc(g.id)}" data-f="${f}" value="${esc(mv||(au?String(a):""))}" placeholder="${ph}" inputmode="decimal" size="6"${au?' title="Read from Real. Type a number to override it."':""}>`};
     const spread=pv("sppoll"),total=pv("topoll");
+    {const rw0=!RLOFF&&RL[g.id];MB=(dpe&&dpe.mb!=null)?dpe.mb:((rw0&&rw0.winner&&spread===null)?10:0)}
     const lg={sp:null,to:null};
     const ac=a&&a.conf||null,hc=h&&h.conf||null;
     spl=`${esc(g.home.abbr)} ${inp("sppoll","line")}`+mini("spread","");
@@ -639,12 +640,12 @@ function renderToday(){
     }else{const rw=!RLOFF&&RL[g.id];
       if(rw&&rw.winner){
         if(typeof rw.pHome==="number"){const homeF=rw.pHome>=0.5,p=homeF?rw.pHome:1-rw.pHome,go=p>=impl(betThr());best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
-          sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · Real ML ${fmtO(homeF?rw.mlHome:rw.mlAway)} · ${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet 0"}</small>`}
+          sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · Real ML ${fmtO(homeF?rw.mlHome:rw.mlAway)} · ${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet "+MB}</small>`}
         else{let pH=null,src="";const S2=wavg(ol,"spread");   // Real has no moneyline yet: use the sportsbook blend, then the model
           if(S2!==null){pH=cdf(-S2/sd);src="books"}else if(m){pH=cdf(m.margin/sd);src="model"}
           if(pH===null)sp='<small class="empty">Winner poll (no lines yet)</small>';
           else{const homeF=pH>=0.5,p=homeF?pH:1-pH,go=p>=impl(betThr());best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
-            sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · ${src} · ${fairAm(p)>0?"+":""}${fairAm(p)} · ${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet 0"}</small>`}}
+            sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · ${src} · ${fairAm(p)>0?"+":""}${fairAm(p)} · ${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet "+MB}</small>`}}
         spl+='<br><small class="empty">Winner poll for now</small>'}
       else sp='<small class="empty">type the poll line</small>'}
     tpl=inp("topoll","total")+mini("total","");
@@ -656,14 +657,14 @@ function renderToday(){
         tp=blendCell(`${over?"Over":"Under"} ${total}`,p,p>=impl(betThr()));
         lg.to={bs:over?"O":"U",bp:p,bb:p>=impl(betThr())}}
     }else tp='<small class="empty">type the poll line</small>';
-    if(spread!==null){lg.sp=lg.sp||{};if(m){const pm=cdf((m.margin+spread)/sd);lg.sp.ms=pm>=0.5?"H":"A";lg.sp.mp=Math.max(pm,1-pm);lg.sp.mb=lg.sp.mp>=impl(betThr())}lg.sp.line=spread;logPoll(g,"spread",lg.sp,ac,hc)}
-    if(total!==null){lg.to=lg.to||{};if(m){const pm=cdf((m.total-total)/sd);lg.to.ms=pm>=0.5?"O":"U";lg.to.mp=Math.max(pm,1-pm);lg.to.mb=lg.to.mp>=impl(betThr())}lg.to.line=total;logPoll(g,"total",lg.to,ac,hc)}
+    if(spread!==null){lg.sp=lg.sp||{};if(m){const pm=cdf((m.margin+spread)/sd);lg.sp.ms=pm>=0.5?"H":"A";lg.sp.mp=Math.max(pm,1-pm);lg.sp.mb=lg.sp.mp>=impl(betThr())}lg.sp.line=spread;lg.sp.mn=MB;logPoll(g,"spread",lg.sp,ac,hc)}
+    if(total!==null){lg.to=lg.to||{};if(m){const pm=cdf((m.total-total)/sd);lg.to.ms=pm>=0.5?"O":"U";lg.to.mp=Math.max(pm,1-pm);lg.to.mb=lg.to.mp>=impl(betThr())}lg.to.line=total;lg.to.mn=MB;logPoll(g,"total",lg.to,ac,hc)}
     const mm=!m?"—":m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     const isOpen=TOPEN.has(String(g.id));
     const PP=ppBlock(g,ac,hc,ol);
-    const pill=(n,l,v)=>v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet 100":"Bet 0"}">${esc(l)} · ${v?"100":"0"}</span>`;
+    const pill=(n,l,v)=>v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet 100":"Bet "+MB}">${esc(l)} · ${v?"100":MB}</span>`;
     const pills=(mkS===null&&mkT===null&&!PP.pills)?'<span class="pill none">no lines yet</span>':pill("Total",lbT,mkT)+pill("Spread",lbS,mkS)+PP.pills;
-    const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div>${PP.none?"":`<div><span class="gl">Player pick</span>${PP.cell}</div>`}${PP.html}</div>`;
+    const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div>${PP.none?"":`<div><span class="gl">Player pick</span>${PP.cell}</div>`}<div><span class="gl">Smallest bet Real allows</span><select class="mbsel" data-gid="${esc(g.id)}"><option value="0"${MB===0?" selected":""}>0 (you can skip)</option><option value="10"${MB===10?" selected":""}>10 (cannot skip)</option></select></div>${PP.html}</div>`;
     return {t:t0,best,html:`<tr class="gm" data-gid="${esc(g.id)}"><td>${time}</td><td><span class="car">${isOpen?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${isOpen?"":" hidden"}><td colspan="2">${det}</td></tr>`};
   });
   const shown=rows.filter(Boolean);
@@ -801,19 +802,19 @@ function renderHistPlayers(body,info,inC){
   items.sort((x,y)=>new Date(x.e.start)-new Date(y.e.start));
   info.textContent=`Player polls you entered in Today's games (${all.length} logged, ${items.length} graded, ${pend} waiting on the game or its box score). The pick is the player with the best expected karma in your list, frozen at tip-off. Bet 100 means expected karma above zero. Karma uses Real's points for the place you gave the player (10 at 1st, up to 100 from 10th) for a hit, and the miss amount (${ppLoss()}) for a miss.`;
   if(!items.length){body.innerHTML='<p class="empty">Nothing graded yet. Open a game in Today\'s games, find its player poll, add the players from Real\'s list with their place, and the pick shows up here once the game is over and the player data updates.</p>';return}
-  const kar=i=>i.e.bet?(i.r.res==="W"?i.e.pts:-i.e.loss):0;
+  const kar=i=>i.e.bet?(i.r.res==="W"?i.e.pts:-i.e.loss):(i.e.mn?(i.r.res==="W"?Math.round(i.e.pts*i.e.mn/100):-i.e.mn):0);
   const sum=arr=>{const w=arr.filter(x=>x.r.res==="W").length,l=arr.length-w,b=arr.filter(x=>x.e.bet),bw=b.filter(x=>x.r.res==="W").length;
     return {n:arr.length,rec:w+"-"+l,pct:arr.length?(w/arr.length*100).toFixed(1)+"%":"–",brec:bw+"-"+(b.length-bw),bpct:b.length?(bw/b.length*100).toFixed(1)+"%":"–",k:arr.reduce((a,x)=>a+kar(x),0)}};
   const unit=u=>`<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`;
   const line=(n,arr)=>{const t=sum(arr);return `<tr><td><b>${esc(n)}</b></td><td>${t.n}</td><td>${t.rec}</td><td>${t.pct}</td><td>${t.brec}</td><td>${t.bpct}</td><td>${unit(t.k)}</td></tr>`};
   const stats=[...new Set(items.map(i=>i.e.stat))];
-  let html=`<h3 style="margin:8px 0 4px">Player polls</h3><div class="wrap"><table><thead><tr><th></th><th>Polls</th><th>All picks</th><th>Hit %</th><th>Bet 100 picks</th><th>Hit %</th><th>Karma from Bet 100</th></tr></thead><tbody>${stats.map(st=>line(st,items.filter(i=>i.e.stat===st))).join("")}${line("All",items)}</tbody></table></div>`;
+  let html=`<h3 style="margin:8px 0 4px">Player polls</h3><div class="wrap"><table><thead><tr><th></th><th>Polls</th><th>All picks</th><th>Hit %</th><th>Bet 100 picks</th><th>Hit %</th><th>Karma</th></tr></thead><tbody>${stats.map(st=>line(st,items.filter(i=>i.e.stat===st))).join("")}${line("All",items)}</tbody></table></div>`;
   const days={};items.forEach(i=>{const d=days[i.date]=days[i.date]||[];d.push(i)});
   html+=`<h3 style="margin:18px 0 4px">By day</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Polls</th><th>All picks</th><th>Bet 100</th><th>Karma</th></tr></thead><tbody>`+
     Object.keys(days).sort().reverse().slice(0,30).map(k=>{const t=sum(days[k]);return `<tr><td>${k}</td><td>${t.n}</td><td>${t.rec}</td><td>${t.brec}</td><td>${unit(t.k)}</td></tr>`}).join("")+`</tbody></table></div>`;
   const ab=t=>t.abbr||t.name;
   html+=`<h3 style="margin:18px 0 4px">Recent polls</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Poll</th><th>Pick</th><th>Hit chance</th><th>Result</th><th>Bet</th><th>Karma</th></tr></thead><tbody>`+
-    items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${esc(STSHORT[e.stat]||e.stat)} ${e.k}+</td><td>${esc(e.name)} <small>#${e.rank}${e.proj?" projected":""}</small></td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.r.v}</small></td><td>${e.bet?"Bet 100":"Bet 0"}</td><td>${e.bet?unit(kar(i)):"–"}</td></tr>`}).join("")+`</tbody></table></div>`;
+    items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${esc(STSHORT[e.stat]||e.stat)} ${e.k}+</td><td>${esc(e.name)} <small>#${e.rank}${e.proj?" projected":""}</small></td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.r.v}</small></td><td>${e.bet?"Bet 100":"Bet "+(e.mn||0)}</td><td>${e.bet||e.mn?unit(kar(i)):"–"}</td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html}
 function renderHist(){
   if(LG==="w"){const b=$("hs-player");if(b)b.hidden=true;if(HSEC==="player")HSEC="blend"}
@@ -829,7 +830,7 @@ function renderHist(){
     const agree=!!(e.ms&&e.bs&&e.ms===e.bs);
     items.push({e,f,date:dayKey(new Date(e.start)),mr:gradeSide(e.kind,e.ms,e.line,f),br:gradeSide(e.kind,e.bs,e.line,f),agree})});
   items.sort((x,y)=>new Date(x.e.start)-new Date(y.e.start));
-  info.textContent=`Only games where you typed a Real line are counted (${all.length} logged, ${items.length} finished, ${pend} waiting on a final score). The pick is frozen from the odds and model you had when the line was last set before tip-off. Bet 100 means the chance cleared your bar (${fmtO(betThr())}); karma assumes even money, +100 for a win and -100 for a loss.`;
+  info.textContent=`Only games where you typed a Real line are counted (${all.length} logged, ${items.length} finished, ${pend} waiting on a final score). The pick is frozen from the odds and model you had when the line was last set before tip-off. Bet 100 means the chance cleared your bar (${fmtO(betThr())}); karma assumes even money: +100 for a win and -100 for a loss on Bet 100 picks. On polls where Real makes you bet at least 10, the other picks count +10 or -10.`;
   // each section picks which result and which "Bet 100" flag to use
   const SEC={
     model:{label:"Model",use:i=>i.e.ms?{res:i.mr,bet:i.e.mb,p:i.e.mp,side:i.e.ms}:null},
@@ -841,28 +842,29 @@ function renderHist(){
     return `They agreed on ${items.filter(i=>i.agree).length} of ${both} polls. When they disagreed (${dis.length} polls), the model was right ${mw} times and the EV blend ${bw} times.`})();
   if(!rows.length){body.innerHTML='<p class="empty">Nothing to show here yet. Type the Real lines in Today\'s games before tip-off; once those games finish and the next update runs, they show up here.'+(HSEC==="blend"?" The EV blend needs odds loaded when you type the line.":"")+'</p>'+(HSEC==="both"&&items.length?'<p class="note">'+disNote+'</p>':'');return}
   const U=r=>r==="W"?100:r==="L"?-100:0;
+  const kar=x=>x.u.bet?U(x.u.res):(x.i.e.mn?(x.u.res==="W"?x.i.e.mn:x.u.res==="L"?-x.i.e.mn:0):0);
   const pct=x=>x==null?"–":(x*100).toFixed(1)+"%";
   const unit=u=>`<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`;
   const tally=arr=>{const w=arr.filter(x=>x.u.res==="W").length,l=arr.filter(x=>x.u.res==="L").length,p=arr.filter(x=>x.u.res==="P").length;return {w,l,p,pct:w+l?w/(w+l):null,k:arr.reduce((a,x)=>a+U(x.u.res),0)}};
   const rec=t=>`${t.w}-${t.l}${t.p?"-"+t.p:""}`;
   const line=(name,arr)=>{const a=tally(arr),b=tally(arr.filter(x=>x.u.bet));
-    return `<tr><td><b>${name}</b></td><td>${arr.length}</td><td>${rec(a)}</td><td>${pct(a.pct)}</td><td>${rec(b)}</td><td>${pct(b.pct)}</td><td>${unit(b.k)}</td></tr>`};
+    return `<tr><td><b>${name}</b></td><td>${arr.length}</td><td>${rec(a)}</td><td>${pct(a.pct)}</td><td>${rec(b)}</td><td>${pct(b.pct)}</td><td>${unit(arr.reduce((q,x)=>q+kar(x),0))}</td></tr>`};
   const sp=rows.filter(x=>x.i.e.kind==="spread"),to=rows.filter(x=>x.i.e.kind==="total");
-  let html=`<h3 style="margin:8px 0 4px">${esc(S.label)}</h3><div class="wrap"><table><thead><tr><th></th><th>Polls</th><th>All picks</th><th>Win %</th><th>Bet 100 picks</th><th>Win %</th><th>Karma from Bet 100</th></tr></thead><tbody>${line("Spread",sp)}${line("Over/Under",to)}${line("All",rows)}</tbody></table></div>`;
+  let html=`<h3 style="margin:8px 0 4px">${esc(S.label)}</h3><div class="wrap"><table><thead><tr><th></th><th>Polls</th><th>All picks</th><th>Win %</th><th>Bet 100 picks</th><th>Win %</th><th>Karma</th></tr></thead><tbody>${line("Spread",sp)}${line("Over/Under",to)}${line("All",rows)}</tbody></table></div>`;
   if(HSEC==="both")html+=`<p class="note" style="margin-top:8px">${disNote}</p>`;
   // cumulative karma
-  let cum=0;const pts=rows.filter(x=>x.u.bet).map(x=>{cum+=U(x.u.res);return cum});
+  let cum=0;const pts=rows.filter(x=>x.u.bet||x.i.e.mn).map(x=>{cum+=kar(x);return cum});
   if(pts.length>1){const W=640,H=140,mn=Math.min(0,...pts),mx=Math.max(0,...pts),rg=(mx-mn)||1,X=k=>10+k*(W-20)/(pts.length-1),Y=v=>H-10-(v-mn)/rg*(H-20);
-    html+=`<h3 style="margin:18px 0 4px">Karma from Bet 100 picks, in order</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px" role="img" aria-label="Cumulative karma"><line x1="10" x2="${W-10}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${pts.map((v,k)=>X(k).toFixed(1)+","+Y(v).toFixed(1)).join(" ")}"/></svg><p class="note" style="margin-top:2px">Ends at ${unit(cum)} karma after ${pts.length} Bet 100 picks.</p>`}
+    html+=`<h3 style="margin:18px 0 4px">Karma, in order</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px" role="img" aria-label="Cumulative karma"><line x1="10" x2="${W-10}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${pts.map((v,k)=>X(k).toFixed(1)+","+Y(v).toFixed(1)).join(" ")}"/></svg><p class="note" style="margin-top:2px">Ends at ${unit(cum)} karma after ${pts.length} Bet 100 picks.</p>`}
   // by day
-  const days={};rows.forEach(x=>{const d=days[x.i.date]=days[x.i.date]||{n:0,w:0,l:0,bw:0,bl:0,k:0};d.n++;if(x.u.res==="W")d.w++;if(x.u.res==="L")d.l++;if(x.u.bet){if(x.u.res==="W")d.bw++;if(x.u.res==="L")d.bl++;d.k+=U(x.u.res)}});
+  const days={};rows.forEach(x=>{const d=days[x.i.date]=days[x.i.date]||{n:0,w:0,l:0,bw:0,bl:0,k:0};d.n++;if(x.u.res==="W")d.w++;if(x.u.res==="L")d.l++;if(x.u.bet){if(x.u.res==="W")d.bw++;if(x.u.res==="L")d.bl++}d.k+=kar(x)});
   html+=`<h3 style="margin:18px 0 4px">By day</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Polls</th><th>All picks</th><th>Bet 100</th><th>Karma</th></tr></thead><tbody>`+
    Object.keys(days).sort().reverse().slice(0,30).map(k=>{const d=days[k];return `<tr><td>${k}</td><td>${d.n}</td><td>${d.w}-${d.l}</td><td>${d.bw}-${d.bl}</td><td>${unit(d.k)}</td></tr>`}).join("")+`</tbody></table></div>`;
   // recent
   const ab=t=>t.abbr||t.name,c=x=>x==="W"?'<span class="pos">W</span>':x==="L"?'<span class="neg">L</span>':x||"–";
   const pk=x=>{const e=x.i.e,s=x.u.side;return e.kind==="spread"?(s==="H"?ab(e.h)+" "+sgn(e.line):ab(e.a)+" "+sgn(-e.line)):(s==="O"?"Over ":"Under ")+e.line};
   html+=`<h3 style="margin:18px 0 4px">Last 30 polls</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Poll</th><th>Pick</th><th>Chance</th><th>Bet</th><th>Result</th></tr></thead><tbody>`+
-   rows.slice(-30).reverse().map(x=>{const e=x.i.e;return `<tr><td>${x.i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${x.i.f.away}–${x.i.f.home}</td><td>${e.kind==="spread"?"Spread "+esc(ab(e.h))+" "+sgn(e.line):"Total "+e.line}</td><td>${esc(pk(x))}</td><td>${x.u.p==null?"–":(x.u.p*100).toFixed(1)+"%"}</td><td>${x.u.bet?"Bet 100":"Bet 0"}</td><td>${c(x.u.res)}</td></tr>`}).join("")+`</tbody></table></div>`;
+   rows.slice(-30).reverse().map(x=>{const e=x.i.e;return `<tr><td>${x.i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${x.i.f.away}–${x.i.f.home}</td><td>${e.kind==="spread"?"Spread "+esc(ab(e.h))+" "+sgn(e.line):"Total "+e.line}</td><td>${esc(pk(x))}</td><td>${x.u.p==null?"–":(x.u.p*100).toFixed(1)+"%"}</td><td>${x.u.bet?"Bet 100":"Bet "+(e.mn||0)}</td><td>${c(x.u.res)}</td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html;
 }
 document.querySelectorAll("#hsub button").forEach(b=>b.onclick=()=>{HSEC=b.dataset.hs;renderHist()});
@@ -989,7 +991,9 @@ $("today").addEventListener("click",e=>{
   if(!pl){msg.textContent=roster.length?"Pick a name from the list (or type it fully).":"Player data not loaded yet.";return}
   const rk=Math.max(1,parseInt(box.querySelector(".ppr").value)||cur.length+1);
   ppSave(g,key,cur.filter(c=>c.pid!==pl.pid).concat([{pid:pl.pid,rank:rk,name:pl.name}]));renderToday()});
-$("today").addEventListener("change",e=>{const i=e.target.closest("input.lnin");if(!i)return;const g=SCHED&&SCHED.games.find(x=>x.id===i.dataset.gid);if(!g)return;
+$("today").addEventListener("change",e=>{const sel=e.target.closest("select.mbsel");if(sel){const g=SCHED&&SCHED.games.find(x=>String(x.id)===sel.dataset.gid);if(!g)return;
+  let en=DP[g.id];if(!en)en=DP[g.id]={ts:Date.now(),m:{},pp:{}};en.ts=Date.now();en.m=en.m||{};en.pp=en.pp||{};en.a=g.away.name;en.h=g.home.name;en.gid=g.id;en.mb=parseInt(sel.value)||0;saveDP();renderToday();return}
+  const i=e.target.closest("input.lnin");if(!i)return;const g=SCHED&&SCHED.games.find(x=>x.id===i.dataset.gid);if(!g)return;
   const v=i.value.trim().replace(/^\+/,"");setPollLine(g,i.dataset.f,isNaN(parseFloat(v))?"":v);renderToday()});
 $("dpclear").onclick=()=>{DP={};ghForce=true;saveDP();loadFields();loadPC();renderPC();renderDPsum()};
 MFIELDS.forEach(f=>$(f).addEventListener("input",saveFields));
