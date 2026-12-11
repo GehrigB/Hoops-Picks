@@ -67,7 +67,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <body>
 <main>
 <h1>Hardwood <span>Picks</span></h1>
-<div class="tabs" id="lgbar" style="margin-bottom:10px"><button id="lg-m" type="button">CBB</button><button id="lg-w" type="button">WCBB</button></div>
+<div class="tabs" id="lgbar" style="margin-bottom:10px"><button id="lg-m" type="button">CBB</button><button id="lg-w" type="button">WCBB</button><button id="lg-f" type="button">FC</button></div>
 <p class="sub">College basketball picks from the Bart Torvik model, compared with the sportsbook lines.</p>
 <p class="sub" id="dstat" style="margin-top:-10px;font-size:13px">Loading player data…</p>
 
@@ -194,14 +194,14 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v59 (minimum bet of 10 where Real will not let you skip)</p>
+<p class="note" id="ver">Page version: v60 (FC soccer mode)</p>
 </main>
 
 <script>
 /* ---------- league: men's or women's (separate data files and saved settings) ---------- */
-let LG="m";try{if(localStorage.getItem("hp-league")==="w")LG="w"}catch(e){}
-const SF=LG==="w"?"_w":"";                 // data file suffix
-const LK=n=>n+(LG==="w"?"-w":"");         // per-league localStorage key
+let LG="m";try{const _l=localStorage.getItem("hp-league");if(_l==="w"||_l==="f")LG=_l}catch(e){}
+const SF=LG==="w"?"_w":LG==="f"?"_f":"";                 // data file suffix
+const LK=n=>n+(LG==="w"?"-w":LG==="f"?"-f":"");         // per-league localStorage key
 let D1_EFF=107.1;
 const BKN={fanduel:"FanDuel",draftkings:"DraftKings",pinnacle:"Pinnacle",betmgm:"BetMGM",bovada:"Bovada",hand:"Your numbers",wtd:"Weighted books"};
 const BOOKKEYS=["pinnacle","fanduel","bovada","betmgm","draftkings"];
@@ -349,7 +349,7 @@ fetch("data/player_games"+SF+".json").then(r=>{if(!r.ok)throw 0;return r.json()}
   $("dstat").textContent=`Player data loaded: ${byPlayer.size.toLocaleString()} players, games through ${last}.`;
   try{renderPC();renderDPsum()}catch(e){}try{renderToday()}catch(e){}
 try{if(!$("tab-hist").hidden)renderHist()}catch(e){}
-}).catch(()=>{$("dstat").textContent="Player data not found. You can still type game values by hand. Open this page from your GitHub Pages address to use the data."});
+}).catch(()=>{if(LG!=="f")$("dstat").textContent="Player data not found. You can still type game values by hand. Open this page from your GitHub Pages address to use the data."});
 function showSug(){
   const q=$("name").value.trim().toLowerCase(),box=$("sug");
   if(q.length<2||!roster.length){box.hidden=true;return}
@@ -582,6 +582,7 @@ function dpGet(id){try{return DP[id]||null}catch(e){return null}}
 function setPollLine(g,f,v){let e=DP[g.id];if(!e)e=DP[g.id]={ts:Date.now(),m:{},pp:{}};e.ts=Date.now();e.m=e.m||{};e.pp=e.pp||{};e.a=g.away.name;e.h=g.home.name;e.gid=g.id;
   if(v===""){delete e.m[f];try{const k=g.id+"|"+(f==="sppoll"?"spread":"total");if(PLOG[k]&&g.state==="pre"){delete PLOG[k];savePLOG()}}catch(x){}}else e.m[f]=v;saveDP();renderDPsum();if($("pgame").value===g.id)loadFields()}
 function renderToday(){
+  if(LG==="f"){try{fcRender()}catch(e){}return}
   const body=$("today");if(!body)return;
   $("tdtitle").textContent=(DAYOFF?"Tomorrow's":"Today's")+" games: model vs the lines";[0,1].forEach(n=>$("dy-"+n).classList.toggle("on",n===DAYOFF));
   const info=$("tinfo");
@@ -723,6 +724,7 @@ function oddsStatus(extra){
 let oBusy=false;
 async function loadOdds(){if(oBusy)return;oBusy=true;try{await loadOddsRaw()}finally{oBusy=false}}
 async function loadOddsRaw(){
+  if(LG==="f")return fcOdds();
   if(!OKEY){oddsStatus("Paste your Odds API key first.");return}
   $("ostat").textContent="Loading odds…";
   try{
@@ -754,6 +756,7 @@ setInterval(()=>{if(!document.hidden)loadSched()},300000);
 // keep the sportsbook odds fresh, within a credit budget
 let OAUTO=60;try{const v=localStorage.getItem("hp-oauto");if(v!==null&&!isNaN(parseInt(v)))OAUTO=parseInt(v)}catch(e){}
 function autoOdds(){try{
+  if(LG==="f")return;
   if(!OKEY||!OAUTO||document.hidden||oBusy)return;
   if(ODDS&&Date.now()-ODDS.fetched<OAUTO*60e3)return;
   if(ODDS&&ODDS.left!=null&&parseFloat(ODDS.left)<40)return;     // keep a reserve of credits
@@ -817,6 +820,7 @@ function renderHistPlayers(body,info,inC){
     items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${esc(STSHORT[e.stat]||e.stat)} ${e.k}+</td><td>${esc(e.name)} <small>#${e.rank}${e.proj?" projected":""}</small></td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.r.v}</small></td><td>${e.bet?"Bet 100":"Bet "+(e.mn||0)}</td><td>${e.bet||e.mn?unit(kar(i)):"–"}</td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html}
 function renderHist(){
+  if(LG==="f"){try{fcHist()}catch(e){}return}
   if(LG==="w"){const b=$("hs-player");if(b)b.hidden=true;if(HSEC==="player")HSEC="blend"}
   const body=$("histbody"),info=$("hinfo");if(!body)return;
   document.querySelectorAll("#hsub button").forEach(b=>b.classList.toggle("on",b.dataset.hs===HSEC));
@@ -1214,9 +1218,203 @@ $("rlbtn").onclick=()=>{RLOFF=!RLOFF;try{localStorage.setItem("hp-realoff",RLOFF
 const syncBK=()=>{$("bktog").textContent="Book lines: "+(SHOWBK?"on":"off");$("bktog").classList.toggle("on",SHOWBK)};syncBK();
 $("bktog").onclick=()=>{SHOWBK=!SHOWBK;try{localStorage.setItem("hp-showbk",SHOWBK?"1":"0")}catch(e){}syncBK();renderToday()};
 [0,1].forEach(n=>$("dy-"+n).onclick=()=>{DAYOFF=n;renderToday()});
+/* ---------- FC (soccer): Real's match list + public match feeds, 3-way winner, total goals, both teams score ---------- */
+const FCL={EPL:["Premier League","soccer_epl"],UCL:["Champions League","soccer_uefa_champs_league"],MLS:["MLS","soccer_usa_mls"],LIGA:["La Liga","soccer_spain_la_liga"],BUN:["Bundesliga","soccer_germany_bundesliga"],SERA:["Serie A","soccer_italy_serie_a"],LIG1:["Ligue 1","soccer_france_ligue_one"],EFL:["EFL Championship","soccer_efl_champ"],UEL:["Europa League","soccer_uefa_europa_league"],LIGAMX:["Liga MX","soccer_mexico_ligamx"],UNL:["Nations League","soccer_uefa_nations_league"],FA:["FA Cup","soccer_fa_cup"],WC:["World Cup","soccer_fifa_world_cup"]};
+let FCG={},FCF={},FCFIN={},FCMB={},FCODDS=null,FCSEL="ALL",FCBUSY=false;
+try{FCG=JSON.parse(localStorage.getItem(LK("hp-fclist"))||"{}")||{}}catch(e){}
+try{FCF=JSON.parse(localStorage.getItem(LK("hp-fcfeed"))||"{}")||{}}catch(e){}
+try{FCFIN=JSON.parse(localStorage.getItem(LK("hp-fcfin"))||"{}")||{}}catch(e){}
+try{FCMB=JSON.parse(localStorage.getItem(LK("hp-fcmb"))||"{}")||{}}catch(e){}
+try{FCODDS=JSON.parse(localStorage.getItem(LK("hp-odds"))||"null")}catch(e){}
+try{FCSEL=localStorage.getItem(LK("hp-fcsel"))||"ALL"}catch(e){}
+const fcSave=()=>{try{localStorage.setItem(LK("hp-fclist"),JSON.stringify(FCG));localStorage.setItem(LK("hp-fcfeed"),JSON.stringify(FCF));localStorage.setItem(LK("hp-fcfin"),JSON.stringify(FCFIN));localStorage.setItem(LK("hp-fcmb"),JSON.stringify(FCMB))}catch(e){}};
+const fcIsFinal=s=>/final|post|complet|closed|ended|finish/i.test(typeof s==="string"?s:s&&(s.name||s.type||s.state)||"");
+const fcAb=(n,k)=>String(k||n||"").replace(/[^A-Za-z0-9 ]/g,"").slice(0,3).toUpperCase();
+function fcAdd(txt){
+  let j;try{j=JSON.parse(txt)}catch(e){return "That is not valid JSON. Copy the whole response body."}
+  let list=[];
+  if(Array.isArray(j))list=j;else{if(j.latestDayContent&&j.latestDayContent.games)list=list.concat(j.latestDayContent.games);if(j.games)list=list.concat(j.games);if(j.dayContent&&j.dayContent.games)list=list.concat(j.dayContent.games)}
+  let n=0;
+  list.forEach(g=>{if(!g||g.id==null||!g.homeTeam||!g.awayTeam||!g.dateTime)return;
+    const conf=String(g.conference||g.homeTeam.conference||"?").toUpperCase();
+    const o={id:String(g.id),conf,h:g.homeTeam.name,a:g.awayTeam.name,hk:g.homeTeamKey||g.homeTeam.key,ak:g.awayTeamKey||g.awayTeam.key,dt:g.dateTime,st:g.status,ou:g.overUnder==null?null:parseFloat(g.overUnder),ml:[g.homeMoneyline,g.drawMoneyline,g.awayMoneyline].map(x=>typeof x==="number"?x:null),ts:Date.now()};
+    if(typeof g.homeTeamScore==="number"&&typeof g.awayTeamScore==="number"&&fcIsFinal(g.status))FCFIN[o.id]={h:g.homeTeamScore,a:g.awayTeamScore};
+    FCG[o.id]=Object.assign(FCG[o.id]||{},o);n++});
+  Object.keys(FCG).forEach(k=>{if(Date.now()-new Date(FCG[k].dt).getTime()>10*864e5)delete FCG[k]});
+  fcSave();return n?`Added ${n} matches.`:"No matches found in that text. Copy the response of the request named \"next\" (the whole body)."}
+function fcParseFeed(j){
+  const gm=j&&j.game;if(!gm)return null;const posts=j.posts||[],polls={};
+  posts.forEach(p=>{const ai=p.additionalInfo||{},t=String(ai.type||"").toLowerCase();
+    if(t==="gamewinner")polls.win=ai.pollId||1;
+    else if(t==="totaloverunder"||ai.isOverUnder)polls.tot=ai.pollId||1;
+    else if(t==="bothteamsscore")polls.btts=ai.pollId||1});
+  const out={ts:Date.now(),polls,ml:[gm.homeMoneyline,gm.drawMoneyline,gm.awayMoneyline].map(x=>typeof x==="number"?x:null),ou:gm.overUnder==null?null:parseFloat(gm.overUnder),st:gm.status,n:posts.length};
+  const pl=j.players||[];out.out=[0,0];pl.forEach(p=>{if(/out/i.test(p.injuryStatus||"")){const hh=p.teamId===gm.homeTeamId||p.teamKey===gm.homeTeamKey;out.out[hh?0:1]++}});
+  if(typeof gm.homeTeamScore==="number"&&typeof gm.awayTeamScore==="number"){out.hs=gm.homeTeamScore;out.as=gm.awayTeamScore}
+  return out}
+async function fcLoadFeeds(force){
+  if(FCBUSY)return;const now=Date.now();
+  const todo=Object.values(FCG).filter(g=>{const s=new Date(g.dt).getTime();if(s-now>40*36e5||now-s>30*36e5)return false;if(FCFIN[g.id])return false;
+    const f=FCF[g.id];return force||!f||now-f.ts>(s<now?5:10)*6e4}).sort((a,b)=>new Date(a.dt)-new Date(b.dt));
+  if(!todo.length)return;FCBUSY=true;let n=0;
+  for(const g of todo){
+    try{const r=await fetch(`https://web.realapp.com/games/${encodeURIComponent(g.id)}/sport/soccer/feed?version=2&view=recent&viewFrame=default`,{credentials:"omit"});
+      if(!r.ok)FCF[g.id]={ts:Date.now(),none:true,st:r.status};
+      else{const f=fcParseFeed(await r.json());FCF[g.id]=f||{ts:Date.now(),none:true,st:"no game data"};
+        if(f){if(f.ou!=null)g.ou=f.ou;if(f.ml.every(x=>x!=null))g.ml=f.ml;if(f.hs!=null&&fcIsFinal(f.st))FCFIN[g.id]={h:f.hs,a:f.as}}}}
+    catch(e){FCF[g.id]={ts:Date.now(),none:true,st:"blocked or offline"}}
+    if(++n%5===0){fcSave();fcRender(true)}
+    await new Promise(r=>setTimeout(r,150))}
+  fcSave();FCBUSY=false;fcRender(true)}
+/* Poisson helpers */
+const fcP=(k,l)=>{let p=Math.exp(-l);for(let i=1;i<=k;i++)p*=l/i;return p};
+function fcMat(lh,la){const m=[];for(let h=0;h<=10;h++){m.push([]);for(let a=0;a<=10;a++)m[h].push(fcP(h,lh)*fcP(a,la))}return m}
+function fcWDL(lh,la){const m=fcMat(lh,la);let H=0,D=0,A=0;for(let h=0;h<=10;h++)for(let a=0;a<=10;a++){const v=m[h][a];if(h>a)H+=v;else if(h===a)D+=v;else A+=v}const s=H+D+A;return [H/s,D/s,A/s]}
+function fcOver(T,L){let o=0,e=0;for(let k=0;k<=24;k++){const v=fcP(k,T);if(k>L)o+=v;else if(k===L)e+=v}return o/(1-e)}   // pushes removed on whole lines
+function fcSolveT(L,po){let lo=.2,hi=7;for(let i=0;i<40;i++){const mid=(lo+hi)/2;if(fcOver(mid,L)<po)lo=mid;else hi=mid}return (lo+hi)/2}
+function fcFit(p,T){   // split a total-goals mean between the teams to match the win/draw/loss chances (T=null: fit both)
+  let best=null,bs=9;
+  if(T!=null){for(let d=-3;d<=3;d+=.02){const lh=(T+d)/2,la=(T-d)/2;if(lh<.05||la<.05)continue;const q=fcWDL(lh,la),e=(q[0]-p[0])**2+(q[1]-p[1])**2+(q[2]-p[2])**2;if(e<bs){bs=e;best=[lh,la]}}return best}
+  for(let t=1.2;t<=5;t+=.2)for(let d=-3;d<=3;d+=.2){const lh=(t+d)/2,la=(t-d)/2;if(lh<.05||la<.05)continue;const q=fcWDL(lh,la),e=(q[0]-p[0])**2+(q[1]-p[1])**2+(q[2]-p[2])**2;if(e<bs){bs=e;best=[lh,la,t]}}
+  const T2=best[0]+best[1];return fcFit(p,T2)}
+const fcDev=a=>{const i=a.map(impl),s=i[0]+i[1]+i[2];return i.map(x=>x/s)};
+function fcBook(g){
+  if(!FCODDS||!FCODDS.events)return null;
+  const e=FCODDS.events.find(x=>x.league===g.conf&&teamMatch(g.h,x.home_team)&&teamMatch(g.a,x.away_team));if(!e)return null;
+  const W=getW();let sp=[0,0,0],sw=0,tp=0,tw=0,tpt=null;const used=[];
+  (e.bookmakers||[]).forEach(b=>{const w=W[b.key]||0;if(!w)return;
+    const h=(b.markets||[]).find(m=>m.key==="h2h");
+    if(h){const o=n=>{const x=h.outcomes.find(y=>y.name===n);return x?x.price:null},ph=o(e.home_team),pa=o(e.away_team),pd=o("Draw");
+      if(ph!=null&&pa!=null&&pd!=null){const d=fcDev([ph,pd,pa]);sp=sp.map((v,i)=>v+d[i]*w);sw+=w;used.push(BKN[b.key]||b.key)}}
+    const t=(b.markets||[]).find(m=>m.key==="totals");
+    if(t){const ov=t.outcomes.find(y=>/over/i.test(y.name)),un=t.outcomes.find(y=>/under/i.test(y.name));
+      if(ov&&un&&(tpt===null||ov.point===tpt)){const io=impl(ov.price),iu=impl(un.price);tpt=ov.point;tp+=io/(io+iu)*w;tw+=w}}});
+  if(!sw)return null;return {p:sp.map(v=>v/sw),tpt,tpo:tw?tp/tw:null,books:used}}
+const fcMemo={};
+function fcModel(g){
+  const f=FCF[g.id]||{},ml=(f.ml&&f.ml.every(x=>x!=null))?f.ml:g.ml,bk=fcBook(g);
+  let p=null,src="";
+  if(bk){p=bk.p;src=bk.books.length+" books"}else if(ml&&ml.every(x=>x!=null)){p=fcDev(ml);src="Real odds"}
+  if(!p)return null;
+  const L=f.ou!=null&&!isNaN(f.ou)?f.ou:(g.ou!=null&&!isNaN(g.ou)?g.ou:null);
+  const key=[p.map(x=>x.toFixed(4)),bk&&bk.tpt,bk&&bk.tpo,L].join("|");if(fcMemo[g.id+key])return fcMemo[g.id+key];
+  let T=null;if(bk&&bk.tpt!=null&&bk.tpo!=null)T=fcSolveT(bk.tpt,bk.tpo);
+  const lam=fcFit(p,T),mean=lam[0]+lam[1];
+  const btts=(1-Math.exp(-lam[0]))*(1-Math.exp(-lam[1]));
+  const out={p,src,mean,bookTotal:T!=null,L,pOver:L!=null?fcOver(mean,L):null,btts,lam};
+  fcMemo[g.id+key]=out;return out}
+const fcPicks=(g,m)=>{if(!m)return {};const thr=impl(betThr()),f=FCF[g.id]||{},has=k=>!!(f.polls&&f.polls[k]),r={};
+  if(has("win")){const i=m.p.indexOf(Math.max(...m.p));r.win={side:"HDA"[i],p:m.p[i],lab:i===1?"Draw":(i===0?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" win"}}
+  if(has("tot")&&m.pOver!=null){const o=m.pOver>=.5;r.tot={side:o?"O":"U",p:o?m.pOver:1-m.pOver,line:m.L,lab:(o?"Over ":"Under ")+m.L}}
+  if(has("btts")){const y=m.btts>=.5;r.btts={side:y?"Y":"N",p:y?m.btts:1-m.btts,lab:y?"Both score: Yes":"Both score: No"}}
+  Object.values(r).forEach(x=>{x.bet=x.p>=thr});return r};
+function fcLog(g,m,pk){
+  if(new Date(g.dt).getTime()<=Date.now()||!m)return;let ch=false;
+  Object.keys(pk).forEach(k=>{const x=pk[k],id="fc:"+g.id+":"+k,mn=FCMB[g.id]||0;
+    const nu={kind:k,gid:g.id,ts:Date.now(),start:g.dt,a:{name:g.a,abbr:fcAb(g.a,g.ak),conf:g.conf},h:{name:g.h,abbr:fcAb(g.h,g.hk),conf:g.conf},bs:x.side,line:x.line==null?null:x.line,bp:x.p,bb:x.bet,mn};
+    const o=PLOG[id];if(!o||o.bs!==nu.bs||o.mn!==nu.mn||Math.abs((o.bp||0)-nu.bp)>.005||o.start!==nu.start){PLOG[id]=nu;ch=true}});
+  if(ch)savePLOG()}
+function fcRender(quiet){
+  const body=$("today");if(!body)return;
+  [0,1].forEach(n=>$("dy-"+n).classList.toggle("on",n===DAYOFF));
+  $("tdtitle").textContent=(DAYOFF?"Tomorrow's":"Today's")+" FC matches";
+  const key=dayKey(new Date(Date.now()+DAYOFF*864e5)),info=$("tinfo");
+  const all=Object.values(FCG);
+  const sel=$("fcl");if(sel){const ls=[...new Set(all.map(g=>g.conf))].sort();const cur=sel.value||FCSEL;sel.innerHTML='<option value="ALL">All leagues</option>'+ls.map(l=>`<option value="${esc(l)}">${esc(FCL[l]?FCL[l][0]:l)}</option>`).join("");sel.value=ls.includes(cur)||cur==="ALL"?cur:"ALL";FCSEL=sel.value}
+  const games=all.filter(g=>dayKey(new Date(g.dt))===key&&(FCSEL==="ALL"||g.conf===FCSEL)).sort((x,y)=>new Date(x.dt)-new Date(y.dt));
+  const days=[...new Set(all.map(g=>dayKey(new Date(g.dt))))].sort();
+  info.textContent=all.length?`${games.length} matches ${DAYOFF?"tomorrow":"today"}. Match lists loaded for: ${days.join(", ")||"nothing"}. Winner chances come from Real's own odds${FCODDS?" blended with the sportsbooks where loaded":""}; total goals and both-teams-score are worked out from them with a goals model. A pick only shows when Real has that poll up.`:"No matches yet. Paste Real's match list below (steps in the box).";
+  if(!games.length){body.innerHTML="";if(!quiet)try{fcLoadFeeds()}catch(e){}return}
+  const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(FCMB[x.g]||0)}">${esc(x.lab)} · ${x.bet?"100":(FCMB[x.g]||0)}</span>`:"";
+  const rows=games.map(g=>{
+    const m=fcModel(g),pk=fcPicks(g,m),f=FCF[g.id]||{},mb=FCMB[g.id]||0;Object.values(pk).forEach(x=>x.g=g.id);
+    try{fcLog(g,m,pk)}catch(e){}
+    const fin=FCFIN[g.id],tm=new Date(g.dt).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}),op=TOPEN.has(String(g.id));
+    const lg=`<small class="empty">${esc(FCL[g.conf]?FCL[g.conf][0]:g.conf)}</small>`;
+    const title=`<b>${esc(g.a)}</b> at <b>${esc(g.h)}</b> ${lg}`+(fin?` <span class="empty">Final ${fin.a}–${fin.h}</span>`:"");
+    const pills=fin?"":(!m?'<span class="pill none">no odds yet</span>':!Object.keys(pk).length?`<span class="pill none">${f.ts?"no polls up":"loading polls…"}</span>`:pillF("Winner",pk.win)+pillF("Total",pk.tot)+pillF("Both score",pk.btts));
+    const pc=x=>x==null?"—":(x*100).toFixed(0)+"%";
+    const mlT=(f.ml&&f.ml.every(x=>x!=null)?f.ml:g.ml)||[null,null,null];
+    const cell=(l,v)=>`<div><span class="gl">${l}</span>${v}</div>`;
+    const pc2=(n,x)=>x?`${esc(x.lab)}, ${pc(x.p)}, ${x.bet?"<b>Bet 100</b>":"Bet "+mb}`:"<span class='empty'>no poll</span>";
+    const det=`<div class="gdet">`+
+      cell("Real odds (home / draw / away)",mlT.map(x=>x==null?"—":fmtO(x)).join(" / "))+
+      cell("Chances ("+(m?m.src:"—")+")",m?`${esc(fcAb(g.h,g.hk))} ${pc(m.p[0])} · draw ${pc(m.p[1])} · ${esc(fcAb(g.a,g.ak))} ${pc(m.p[2])}`:"—")+
+      cell("Winner pick",pc2("w",pk.win))+
+      cell("Real total goals",m&&m.L!=null?m.L:"—")+
+      cell("Expected goals"+(m&&m.bookTotal?" (from books)":""),m?m.mean.toFixed(2)+` (${m.lam[0].toFixed(2)} – ${m.lam[1].toFixed(2)})`:"—")+
+      cell("Total pick",pc2("t",pk.tot))+
+      cell("Both teams score",m?pc(m.btts)+" yes":"—")+
+      cell("Both-score pick",pc2("b",pk.btts))+
+      (f.out&&(f.out[0]||f.out[1])?cell("Players out",`${esc(fcAb(g.h,g.hk))} ${f.out[0]} · ${esc(fcAb(g.a,g.ak))} ${f.out[1]}`):"")+
+      cell("Smallest bet Real allows",`<select class="fcmb" data-gid="${esc(g.id)}"><option value="0"${mb===0?" selected":""}>0</option><option value="10"${mb===10?" selected":""}>10</option></select>`)+`</div>`;
+    return `<tr class="gm" data-gid="${esc(g.id)}"><td>${tm}</td><td><span class="car">${op?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${op?"":" hidden"}><td colspan="2">${det}</td></tr>`});
+  body.innerHTML=rows.join("");
+  if(!quiet)try{fcLoadFeeds()}catch(e){}}
+function fcGrade(e,f){
+  const t=f.h+f.a;
+  if(e.kind==="win"){const r=f.h>f.a?"H":f.h<f.a?"A":"D";return r===e.bs?"W":"L"}
+  if(e.kind==="tot"){const d=t-e.line;if(d===0)return "P";return ((d>0)===(e.bs==="O"))?"W":"L"}
+  if(e.kind==="btts"){const y=f.h>0&&f.a>0;return (y===(e.bs==="Y"))?"W":"L"}return null}
+function fcHist(){
+  const body=$("histbody"),info=$("hinfo");if(!body)return;
+  const hs=$("hsub");if(hs)hs.hidden=true;
+  const all=Object.values(PLOG||{}).filter(e=>["win","tot","btts"].includes(e.kind));
+  const rows=[];let pend=0;
+  all.forEach(e=>{const f=FCFIN[e.gid];if(!f){pend++;return}rows.push({e,f,res:fcGrade(e,f),date:dayKey(new Date(e.start))})});
+  rows.sort((x,y)=>new Date(x.e.start)-new Date(y.e.start));
+  info.textContent=`${all.length} FC picks logged, ${rows.length} finished, ${pend} waiting on a final score. Picks are frozen at the last update before kickoff. Karma counts a Bet 100 pick as plus or minus 100 and a smaller bet as plus or minus the smallest bet. Finals come from Real's match feed, so keep the page open around the end of matches or paste the day's list again.`;
+  if(!rows.length){body.innerHTML='<p class="empty">Nothing here yet. Picks are logged when matches are on screen before kickoff.</p>';return}
+  const k=r=>(r.e.bb?100:(r.e.mn||0))*(r.res==="W"?1:r.res==="L"?-1:0);
+  const rec=a=>{const w=a.filter(x=>x.res==="W").length,l=a.filter(x=>x.res==="L").length;return `${w}-${l}`+(w+l?` (${(w/(w+l)*100).toFixed(1)}%)`:"")};
+  const unit=u=>`<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`;
+  const line=(n,a)=>`<tr><td><b>${n}</b></td><td>${a.length}</td><td>${rec(a)}</td><td>${rec(a.filter(x=>x.e.bb))}</td><td>${unit(a.reduce((s,x)=>s+k(x),0))}</td></tr>`;
+  const N={win:"Winner",tot:"Total goals",btts:"Both teams score"};
+  let html=`<div class="wrap"><table><thead><tr><th></th><th>Polls</th><th>All picks</th><th>Bet 100 picks</th><th>Karma</th></tr></thead><tbody>${["win","tot","btts"].map(q=>line(N[q],rows.filter(x=>x.e.kind===q))).join("")}${line("All",rows)}</tbody></table></div>`;
+  const pk=e=>e.kind==="win"?(e.bs==="D"?"Draw":(e.bs==="H"?e.h.abbr:e.a.abbr)+" win"):e.kind==="tot"?(e.bs==="O"?"Over ":"Under ")+e.line:e.bs==="Y"?"Yes":"No";
+  const c=x=>x==="W"?'<span class="pos">W</span>':x==="L"?'<span class="neg">L</span>':x||"–";
+  html+=`<h3 style="margin:18px 0 4px">Last 40 picks</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Match</th><th>Final</th><th>Poll</th><th>Pick</th><th>Chance</th><th>Bet</th><th>Result</th></tr></thead><tbody>`+
+   rows.slice(-40).reverse().map(x=>`<tr><td>${x.date}</td><td>${esc(x.e.a.abbr)} @ ${esc(x.e.h.abbr)}</td><td>${x.f.a}–${x.f.h}</td><td>${N[x.e.kind]}</td><td>${esc(pk(x.e))}</td><td>${(x.e.bp*100).toFixed(1)}%</td><td>${x.e.bb?"Bet 100":"Bet "+(x.e.mn||0)}</td><td>${c(x.res)}</td></tr>`).join("")+`</tbody></table></div>`;
+  body.innerHTML=html}
+async function fcOdds(){
+  if(!OKEY){$("ostat").textContent="Paste your Odds API key first.";return}
+  const keyD=[0,1,2].map(n=>dayKey(new Date(Date.now()+n*864e5)));
+  const ls=[...new Set(Object.values(FCG).filter(g=>keyD.includes(dayKey(new Date(g.dt)))).map(g=>g.conf))].filter(l=>FCL[l]&&FCL[l][1]);
+  if(!ls.length){$("ostat").textContent="Add today's match list first, so I know which leagues to fetch.";return}
+  $("ostat").textContent="Loading odds…";const ev=[];let left=null,cost=0,miss=[];
+  for(const l of ls){
+    try{const r=await fetch("https://api.the-odds-api.com/v4/sports/"+FCL[l][1]+"/odds/?apiKey="+encodeURIComponent(OKEY)+"&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=h2h,totals&oddsFormat=american");
+      if(!r.ok){if(r.status===401){$("ostat").textContent="The service rejected that key.";return}if(r.status===429){$("ostat").textContent="Out of credits or refreshing too fast.";return}miss.push(FCL[l][0]);continue}
+      (await r.json()).forEach(e=>{e.league=l;ev.push(e)});left=r.headers.get("x-requests-remaining");cost+=parseFloat(r.headers.get("x-requests-last")||0)}
+    catch(e){miss.push(FCL[l][0])}}
+  FCODDS={fetched:Date.now(),events:ev,left,last:cost};try{localStorage.setItem(LK("hp-odds"),JSON.stringify(FCODDS))}catch(e){}
+  $("ostat").textContent=`Loaded ${ev.length} matches from ${ls.length-miss.length} leagues`+(left?`, ${left} credits left`:"")+(cost?` (this refresh cost ${cost})`:"")+(miss.length?`. No data for: ${miss.join(", ")}.`:".");
+  fcRender(true)}
+function fcInit(){
+  document.title="FC "+document.title;$("dstat").textContent="FC: Real's soccer section.";
+  ["tb-ev","tb-psp","tb-data","rlbtn","bktog","confs"].forEach(i=>{const e=$(i);if(e)e.hidden=true});
+  const cl=document.querySelector('label[for="confs"]');if(cl)cl.hidden=true;
+  const sb=document.querySelector(".sub");if(sb)sb.textContent="Soccer picks from Real's odds and the sportsbooks, with a goals model for totals and both-teams-score.";
+  const bx=document.createElement("div");bx.id="fcbox";
+  bx.innerHTML=`<details id="fcpaste"${Object.keys(FCG).length?"":" open"} style="margin:8px 0"><summary style="cursor:pointer">Add Real's match list (needed once per day)</summary>
+<p class="hint">Real only gives the match list to a signed-in browser, so you copy it yourself: open <b>web.realapp.com</b>, go to FC, press F12, open the <b>Network</b> tab, reload, click the request named <b>next</b>, open its <b>Response</b> tab, select all, copy, and paste here. It contains no passwords or tokens. One paste covers one day; paste again for another day.</p>
+<textarea id="fctxt" rows="3" style="width:100%" placeholder="Paste the response here"></textarea>
+<div class="btns"><button class="p" id="fcadd" type="button">Add matches</button><button id="fcreload" type="button">Reload polls</button><button id="fcclr" type="button">Clear all matches</button></div><p class="empty" id="fcst"></p></details>
+<div class="row"><label>League <select id="fcl"></select></label></div>`;
+  const wrap=document.querySelector("#todaycard .wrap");wrap.parentNode.insertBefore(bx,wrap);
+  $("fcadd").onclick=()=>{$("fcst").textContent=fcAdd($("fctxt").value);$("fctxt").value="";fcRender()};
+  $("fcreload").onclick=()=>{fcLoadFeeds(true)};
+  $("fcclr").onclick=()=>{if(confirm("Remove all saved FC matches and feeds? Your logged picks stay.")){FCG={};FCF={};fcSave();fcRender(true)}};
+  $("fcl").onchange=()=>{FCSEL=$("fcl").value;try{localStorage.setItem(LK("hp-fcsel"),FCSEL)}catch(e){}fcRender()};
+  $("today").addEventListener("change",e=>{const s=e.target.closest("select.fcmb");if(!s)return;FCMB[s.dataset.gid]=parseInt(s.value)||0;fcSave();fcRender(true)});
+  const so=document.querySelector("#oddsbox summary");if(so)so.textContent="Sportsbook odds for FC (optional, your own free key; costs about 2 credits per league per refresh)";
+  setInterval(()=>{if(!document.hidden&&!$("tab-today").hidden)fcLoadFeeds()},120000);
+  fcRender()}
+
+if(LG==="f")try{fcInit()}catch(e){console.error(e)}
 showTab((location.hash||"").slice(1));
 $("lg-"+LG).classList.add("on");
-["m","w"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
+["m","w","f"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
 if(LG==="w"){document.title="WCBB "+document.title;$("dstat").textContent+=" (women's)"}
 </script>
 </body>
