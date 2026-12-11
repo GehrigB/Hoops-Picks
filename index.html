@@ -193,7 +193,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v49 (player polls in each game + player history)</p>
+<p class="note" id="ver">Page version: v50 (player polls use average past placement)</p>
 </main>
 
 <script>
@@ -497,6 +497,12 @@ function logPoll(g,kind,v,ac,hc){try{
     const f=x=>JSON.stringify([x.ms,x.mp,x.mb,x.bs,x.bp,x.bb]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
 const TOPEN=new Set();
+/* average place of each player in Real's player polls (data/placements.json, filled by the update script once games tip off) */
+let PLACE={players:{}};const pkey=n=>String(n||"").toLowerCase().replace(/[^a-z]/g,"");
+fetch("data/placements"+SF+".json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{PLACE=j||{players:{}};try{renderToday()}catch(e){}}).catch(()=>{});
+function projList(g,po){try{const P=PLACE&&PLACE.players;if(!P)return [];const c=[];
+  gamePlayers(g).forEach(p=>{const r=P[pkey(p.name)],st=r&&r.s&&r.s[po.stat];if(st&&st[0])c.push({pid:p.pid,name:p.name,avg:st[1]/st[0],n:st[0]})});
+  c.sort((a,b)=>a.avg-b.avg||b.n-a.n);return c.slice(0,12).map((x,i)=>({pid:x.pid,rank:i+1,name:x.name,avg:x.avg,n:x.n}))}catch(e){return []}}
 /* ---------- player polls inside each game ---------- */
 const STSHORT={"Points":"Pts","Rebounds":"Reb","Assists":"Ast","3-pointers made":"3PM"};
 function pollsFor(g){const out=[],seen=new Set();
@@ -510,26 +516,26 @@ function ppRank(list,stat,k){const loss=ppLoss(),rows=[];
   return rows.sort((a,b)=>b.ev-a.ev)}
 function gamePlayers(g){const t=n=>p=>teamMatch(p.team,n)||teamMatch(n,p.team);
   return roster.filter(p=>t(g.home.name)(p)||t(g.away.name)(p)).slice(0,80)}
-function logPP(g,po,rs,ac,hc){try{
+function logPP(g,po,rs,ac,hc,proj){try{
   if(g.state!=="pre"||typeof PLOG==="undefined"||!byPlayer.size)return;
   const k=g.id+"|player|"+po.key,old=PLOG[k];
   if(!rs.length){if(old){delete PLOG[k];savePLOG()}return}
   const t=rs[0],r3=x=>Math.round(x*1000)/1000;
   const e={gid:g.id,kind:"player",stat:po.stat,k:po.k,start:g.start,a:{name:g.away.name,abbr:g.away.abbr,conf:ac},h:{name:g.home.name,abbr:g.home.abbr,conf:hc},
-    pid:t.c.pid,name:t.m.name,team:t.m.team||"",rank:t.c.rank,p:r3(t.m.p),pts:t.pts,ev:Math.round(t.ev*10)/10,bet:t.ev>0,loss:ppLoss(),n:rs.length,ts:Date.now()};
-  if(old){const f=x=>JSON.stringify([x.pid,x.rank,x.p,x.pts,x.ev,x.bet,x.loss,x.n]);if(f(old)===f(e))return}
+    pid:t.c.pid,name:t.m.name,team:t.m.team||"",proj:!!proj,rank:t.c.rank,p:r3(t.m.p),pts:t.pts,ev:Math.round(t.ev*10)/10,bet:t.ev>0,loss:ppLoss(),n:rs.length,ts:Date.now()};
+  if(old){const f=x=>JSON.stringify([x.pid,x.rank,x.p,x.pts,x.ev,x.bet,x.loss,x.n,!!x.proj]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
 function ppBlock(g,ac,hc){try{
   const polls=pollsFor(g);if(!polls.length)return {html:"",pills:""};
   const dl="dl"+String(g.id).replace(/\W/g,""),gp=gamePlayers(g);
   let pills="",html='<div style="grid-column:1/-1">'+(gp.length?`<datalist id="${dl}">${gp.map(p=>`<option value="${esc(p.name)}">`).join("")}</datalist>`:"");
   polls.forEach(po=>{
-    const list=(DP[g.id]&&DP[g.id].pp&&DP[g.id].pp[po.key])||[],rs=ppRank(list,po.stat,po.k);
-    logPP(g,po,rs,ac,hc);
+    const man=(DP[g.id]&&DP[g.id].pp&&DP[g.id].pp[po.key])||[],pj=man.length?[]:projList(g,po),isP=!!pj.length,list=man.length?man:pj,rs=ppRank(list,po.stat,po.k);
+    logPP(g,po,rs,ac,hc,isP);
     if(rs.length){const t=rs[0],go=t.ev>0;pills+=`<span class="pill ${go?"pos":"neg"}" title="${esc(po.stat)} ${po.k}+ poll: ${go?"Bet 100":"Bet 0"}">${STSHORT[po.stat]||po.stat} ${po.k}+: ${esc(t.m.name.split(" ").slice(-1)[0])} · ${go?"100":"0"}</span>`}
-    const bad=list.filter(c=>!rs.some(r=>r.c===c));
-    html+=`<div class="gpp" data-gid="${esc(g.id)}" data-key="${esc(po.key)}" style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ (add the players from Real's list with their place)</span>`+
-      (rs.length?`<div>${rs.map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?(r.ev>0?"pos":"neg"):""}">${esc(r.m.name)}</b> <small>#${r.c.rank} · ${(r.m.p*100).toFixed(0)}% hit · ${r.pts} pts · EV ${r.ev>=0?"+":""}${r.ev.toFixed(1)}${n===0?" · "+(r.ev>0?"Bet 100":"Bet 0"):""}</small> <button class="x" data-px="${esc(r.c.pid)}" type="button">✕</button></div>`).join("")}</div>`:"")+
+    const bad=isP?[]:list.filter(c=>!rs.some(r=>r.c===c));
+    html+=`<div class="gpp" data-gid="${esc(g.id)}" data-key="${esc(po.key)}" style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ ${isP?"(projected from each player's average place in past polls; add players below to use Real's real list instead)":"(add the players from Real's list with their place)"}</span>`+
+      (rs.length?`<div>${rs.map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?(r.ev>0?"pos":"neg"):""}">${esc(r.m.name)}</b> <small>#${r.c.rank}${isP?` (avg ${r.c.avg.toFixed(1)}, ${r.c.n} polls)`:""} · ${(r.m.p*100).toFixed(0)}% hit · ${r.pts} pts · EV ${r.ev>=0?"+":""}${r.ev.toFixed(1)}${n===0?" · "+(r.ev>0?"Bet 100":"Bet 0"):""}</small>${isP?"":` <button class="x" data-px="${esc(r.c.pid)}" type="button">✕</button>`}</div>`).join("")}</div>`:"")+
       (bad.length?`<div class="empty">${bad.map(c=>esc(c.name)).join(", ")}: no player data yet <button class="x" data-px="${esc(bad[0].pid)}" type="button">✕</button></div>`:"")+
       `<div style="margin-top:4px"><input class="ppn" list="${dl}" placeholder="Player" autocomplete="off" style="width:11em"> <input class="ppr" type="number" min="1" step="1" value="${list.length+1}" style="width:4.5em" title="Place in Real's poll (1 = most picked)"> <button data-pa type="button">Add</button> <small class="ppmsg empty"></small></div></div>`});
   return {html:html+"</div>",pills}}catch(e){return {html:"",pills:""}}}
@@ -767,7 +773,7 @@ function renderHistPlayers(body,info,inC){
     Object.keys(days).sort().reverse().slice(0,30).map(k=>{const t=sum(days[k]);return `<tr><td>${k}</td><td>${t.n}</td><td>${t.rec}</td><td>${t.brec}</td><td>${unit(t.k)}</td></tr>`}).join("")+`</tbody></table></div>`;
   const ab=t=>t.abbr||t.name;
   html+=`<h3 style="margin:18px 0 4px">Recent polls</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Poll</th><th>Pick</th><th>Hit chance</th><th>Result</th><th>Bet</th><th>Karma</th></tr></thead><tbody>`+
-    items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${esc(STSHORT[e.stat]||e.stat)} ${e.k}+</td><td>${esc(e.name)} <small>#${e.rank}</small></td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.r.v}</small></td><td>${e.bet?"Bet 100":"Bet 0"}</td><td>${e.bet?unit(kar(i)):"–"}</td></tr>`}).join("")+`</tbody></table></div>`;
+    items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${esc(STSHORT[e.stat]||e.stat)} ${e.k}+</td><td>${esc(e.name)} <small>#${e.rank}${e.proj?" projected":""}</small></td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.r.v}</small></td><td>${e.bet?"Bet 100":"Bet 0"}</td><td>${e.bet?unit(kar(i)):"–"}</td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html}
 function renderHist(){
   const body=$("histbody"),info=$("hinfo");if(!body)return;
