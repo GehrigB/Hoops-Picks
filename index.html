@@ -189,7 +189,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v42 (Real feed report)</p>
+<p class="note" id="ver">Page version: v43 (Real feed report with error text)</p>
 </main>
 
 <script>
@@ -571,7 +571,7 @@ function renderToday(){
   const shown=rows.filter(Boolean);
   shown.sort((x,y)=>x.t-y.t);
   try{realLoad(games);const nR=games.filter(g=>RL[g.id]&&(typeof RL[g.id].spread==="number"||typeof RL[g.id].total==="number")).length;if(!RLOFF){const rs=games.map(g=>({g,r:RL[g.id]})).filter(x=>x.r),bad=rs.filter(x=>x.r.none),ok=rs.filter(x=>!x.r.none),empty=ok.filter(x=>typeof x.r.spread!=="number"&&typeof x.r.total!=="number"&&!x.r.winner);
-    info.textContent+=` Real feeds: ${ok.length} read, ${bad.length} failed.`+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
+    info.textContent+=` Real feeds: ${ok.length} read, ${bad.length} failed.`+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
   if(!RLOFF)info.textContent+=` Lines marked in color come straight from Real's own polls (${nR} of ${games.length} games so far); type a number in a box to replace one.`}catch(e){}
   body.innerHTML=shown.length?shown.map(r=>r.html).join(""):'<tr><td colspan="8" class="empty">No games involving the selected conferences found for '+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day":"today")+'.</td></tr>';
   {const nd=$("noodds"),unm=ODDS?ODDS.events.filter(e=>!usedEv.has(e.id)&&dayKey(new Date(e.commence_time))===key).map(e=>`${e.away_team} @ ${e.home_team}`):[];
@@ -758,7 +758,7 @@ async function realLoad(games,force){
   if(!todo.length)return;RLBUSY=true;let n=0;
   for(const g of todo){
     try{const r=await fetch(realUrl(g.id),{credentials:"omit"});
-      if(!r.ok)RL[g.id]={ts:Date.now(),none:true,st:r.status};else RL[g.id]=parseRealFeed(await r.json(),g)||{ts:Date.now(),none:true,st:"no game data"}}
+      if(!r.ok){let m="";try{m=(await r.text()).replace(/\s+/g," ").slice(0,110)}catch(e){}RL[g.id]={ts:Date.now(),none:true,st:r.status+(m?" "+m:"")}}else RL[g.id]=parseRealFeed(await r.json(),g)||{ts:Date.now(),none:true,st:"no game data"}}
     catch(e){RL[g.id]={ts:Date.now(),none:true,st:"blocked or offline"}}
     if(++n%6===0)try{localStorage.setItem(LK("hp-real"),JSON.stringify(RL))}catch(e){}
     await new Promise(r=>setTimeout(r,150))}
