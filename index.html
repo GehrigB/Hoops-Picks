@@ -183,7 +183,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div class="card">
 <h2 style="margin-top:0">History: your Real polls</h2>
 <p class="sub" id="hinfo" style="font-size:13px"></p>
-<div class="tabs" id="hsub" style="margin:6px 0 10px"><button type="button" data-hs="model">Model</button><button type="button" data-hs="blend">EV blend</button><button type="button" data-hs="both">Model + EV blend</button><button type="button" data-hs="player">Player polls</button></div>
+<div class="tabs" id="hsub" style="margin:6px 0 10px"><button type="button" data-hs="model">Model</button><button type="button" data-hs="blend">EV blend</button><button type="button" data-hs="both">Model + EV blend</button><button type="button" data-hs="player" id="hs-player">Player polls</button></div>
 <div id="histbody"></div>
 </div>
 </div>
@@ -193,7 +193,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v53 (total, spread, player order; full names)</p>
+<p class="note" id="ver">Page version: v55 (player pick only when Real has the poll)</p>
 </main>
 
 <script>
@@ -512,10 +512,6 @@ function pollsFor(g){const out=[],seen=new Set();
   const add=(st,k)=>{const key=st+"|"+k;if(!seen.has(key)&&STATF[st]&&!isNaN(+k)){seen.add(key);out.push({stat:st,k:+k,key})}};
   const r=!RLOFF&&RL[g.id];if(r&&r.pp)r.pp.forEach(x=>add(x.stat,x.k));
   const e=DP[g.id];if(e&&e.pp)Object.keys(e.pp).forEach(key=>{const i=key.lastIndexOf("|");add(key.slice(0,i),key.slice(i+1))});
-  // no player poll found for this game: use the poll Real runs most often today so every game still gets a pick
-  if(!out.length&&byPlayer.size){const cnt={};Object.values(RL||{}).forEach(x=>(x&&x.pp||[]).forEach(q=>{const kk=q.stat+"|"+q.k;cnt[kk]=(cnt[kk]||0)+1}));
-    const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||"Rebounds|5",i=top.lastIndexOf("|");
-    if(STATF[top.slice(0,i)])out.push({stat:top.slice(0,i),k:+top.slice(i+1),key:top,assumed:true})}
   return out}
 let TPTS=null;
 function teamPts(name){if(!TPTS){const gm=new Map();byPlayer.forEach(rows=>rows.forEach(r=>{const key=r.game+"|"+r.team,o=gm.get(key)||{team:r.team,date:r.date,pts:0};o.pts+=r.pts;gm.set(key,o)}));
@@ -553,7 +549,8 @@ function logPP(g,po,rs,ac,hc,proj){try{
   if(old){const f=x=>JSON.stringify([x.pid,x.rank,x.p,x.pts,x.ev,x.bet,x.loss,x.n,!!x.proj]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
 function ppBlock(g,ac,hc,ol){try{
-  const polls=pollsFor(g);if(!polls.length)return {html:"",pills:"",cell:'<small class="empty">no player data yet</small>'};const env=gameEnv(g,ol);
+  if(LG==='w')return {html:"",pills:"",cell:"",none:true};
+  const polls=pollsFor(g);if(!polls.length)return {html:"",pills:"",cell:"",none:true};const env=gameEnv(g,ol);
   const dl="dl"+String(g.id).replace(/\W/g,""),gp=gamePlayers(g);
   let pills="",cell="",bestEv=-1e9,html='<div style="grid-column:1/-1">'+(gp.length?`<datalist id="${dl}">${gp.map(p=>`<option value="${esc(p.name)}">`).join("")}</datalist>`:"");
   polls.forEach(po=>{
@@ -658,7 +655,7 @@ function renderToday(){
     const PP=ppBlock(g,ac,hc,ol);
     const pill=(n,l,v)=>v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet 100":"Bet 0"}">${esc(l)} · ${v?"100":"0"}</span>`;
     const pills=(mkS===null&&mkT===null&&!PP.pills)?'<span class="pill none">no lines yet</span>':pill("Total",lbT,mkT)+pill("Spread",lbS,mkS)+PP.pills;
-    const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div><div><span class="gl">Player pick</span>${PP.cell}</div>${PP.html}</div>`;
+    const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div>${PP.none?"":`<div><span class="gl">Player pick</span>${PP.cell}</div>`}${PP.html}</div>`;
     return {t:t0,best,html:`<tr class="gm" data-gid="${esc(g.id)}"><td>${time}</td><td><span class="car">${isOpen?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${isOpen?"":" hidden"}><td colspan="2">${det}</td></tr>`};
   });
   const shown=rows.filter(Boolean);
@@ -805,6 +802,7 @@ function renderHistPlayers(body,info,inC){
     items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${esc(STSHORT[e.stat]||e.stat)} ${e.k}+</td><td>${esc(e.name)} <small>#${e.rank}${e.proj?" projected":""}</small></td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.r.v}</small></td><td>${e.bet?"Bet 100":"Bet 0"}</td><td>${e.bet?unit(kar(i)):"–"}</td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html}
 function renderHist(){
+  if(LG==="w"){const b=$("hs-player");if(b)b.hidden=true;if(HSEC==="player")HSEC="blend"}
   const body=$("histbody"),info=$("hinfo");if(!body)return;
   document.querySelectorAll("#hsub button").forEach(b=>b.classList.toggle("on",b.dataset.hs===HSEC));
   const CONFS=new Set(($("confs").value||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
