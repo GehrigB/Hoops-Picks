@@ -193,7 +193,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v51 (player picks use sportsbook blend and average placement)</p>
+<p class="note" id="ver">Page version: v52 (a player pick for every game)</p>
 </main>
 
 <script>
@@ -502,13 +502,20 @@ let PLACE={players:{}};const pkey=n=>String(n||"").toLowerCase().replace(/[^a-z]
 fetch("data/placements"+SF+".json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{PLACE=j||{players:{}};try{renderToday()}catch(e){}}).catch(()=>{});
 function projList(g,po){try{const P=PLACE&&PLACE.players;if(!P)return [];const c=[];
   gamePlayers(g).forEach(p=>{const r=P[pkey(p.name)],st=r&&r.s&&r.s[po.stat];if(st&&st[0])c.push({pid:p.pid,name:p.name,avg:st[1]/st[0],n:st[0]})});
-  c.sort((a,b)=>a.avg-b.avg||b.n-a.n);return c.slice(0,12).map((x,i)=>({pid:x.pid,rank:i+1,name:x.name,avg:x.avg,n:x.n}))}catch(e){return []}}
+  if(c.length>=3){c.sort((a,b)=>a.avg-b.avg||b.n-a.n);return c.slice(0,12).map((x,i)=>({pid:x.pid,rank:i+1,name:x.name,avg:x.avg,n:x.n}))}
+  // not enough placement history yet: rank the game's players by how much they produce in this stat
+  const f=STATF[po.stat],q=[];gamePlayers(g).forEach(p=>{const rows=byPlayer.get(p.pid);if(!rows||rows.length<3)return;const l=rows.slice(-8);q.push({pid:p.pid,name:p.name,v:avg(l.map(f)),n:rows.length})});
+  q.sort((a,b)=>b.v-a.v);return q.slice(0,10).map((x,i)=>({pid:x.pid,rank:i+1,name:x.name,avg:null,n:0,byAvg:true}))}catch(e){return []}}
 /* ---------- player polls inside each game ---------- */
 const STSHORT={"Points":"Pts","Rebounds":"Reb","Assists":"Ast","3-pointers made":"3PM"};
 function pollsFor(g){const out=[],seen=new Set();
   const add=(st,k)=>{const key=st+"|"+k;if(!seen.has(key)&&STATF[st]&&!isNaN(+k)){seen.add(key);out.push({stat:st,k:+k,key})}};
   const r=!RLOFF&&RL[g.id];if(r&&r.pp)r.pp.forEach(x=>add(x.stat,x.k));
   const e=DP[g.id];if(e&&e.pp)Object.keys(e.pp).forEach(key=>{const i=key.lastIndexOf("|");add(key.slice(0,i),key.slice(i+1))});
+  // no player poll found for this game: use the poll Real runs most often today so every game still gets a pick
+  if(!out.length&&byPlayer.size){const cnt={};Object.values(RL||{}).forEach(x=>(x&&x.pp||[]).forEach(q=>{const kk=q.stat+"|"+q.k;cnt[kk]=(cnt[kk]||0)+1}));
+    const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||"Rebounds|5",i=top.lastIndexOf("|");
+    if(STATF[top.slice(0,i)])out.push({stat:top.slice(0,i),k:+top.slice(i+1),key:top,assumed:true})}
   return out}
 let TPTS=null;
 function teamPts(name){if(!TPTS){const gm=new Map();byPlayer.forEach(rows=>rows.forEach(r=>{const key=r.game+"|"+r.team,o=gm.get(key)||{team:r.team,date:r.date,pts:0};o.pts+=r.pts;gm.set(key,o)}));
@@ -536,6 +543,7 @@ function ppRank(list,stat,k,g,env){const loss=ppLoss(),rows=[];
 function gamePlayers(g){const t=n=>p=>teamMatch(p.team,n)||teamMatch(n,p.team);
   return roster.filter(p=>t(g.home.name)(p)||t(g.away.name)(p)).slice(0,80)}
 function logPP(g,po,rs,ac,hc,proj){try{
+  if(po.assumed)return;
   if(g.state!=="pre"||typeof PLOG==="undefined"||!byPlayer.size)return;
   const k=g.id+"|player|"+po.key,old=PLOG[k];
   if(!rs.length){if(old){delete PLOG[k];savePLOG()}return}
@@ -545,19 +553,21 @@ function logPP(g,po,rs,ac,hc,proj){try{
   if(old){const f=x=>JSON.stringify([x.pid,x.rank,x.p,x.pts,x.ev,x.bet,x.loss,x.n,!!x.proj]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
 function ppBlock(g,ac,hc,ol){try{
-  const polls=pollsFor(g);if(!polls.length)return {html:"",pills:""};const env=gameEnv(g,ol);
+  const polls=pollsFor(g);if(!polls.length)return {html:"",pills:"",cell:'<small class="empty">no player data yet</small>'};const env=gameEnv(g,ol);
   const dl="dl"+String(g.id).replace(/\W/g,""),gp=gamePlayers(g);
-  let pills="",html='<div style="grid-column:1/-1">'+(gp.length?`<datalist id="${dl}">${gp.map(p=>`<option value="${esc(p.name)}">`).join("")}</datalist>`:"");
+  let pills="",cell="",bestEv=-1e9,html='<div style="grid-column:1/-1">'+(gp.length?`<datalist id="${dl}">${gp.map(p=>`<option value="${esc(p.name)}">`).join("")}</datalist>`:"");
   polls.forEach(po=>{
     const man=(DP[g.id]&&DP[g.id].pp&&DP[g.id].pp[po.key])||[],pj=man.length?[]:projList(g,po),isP=!!pj.length,list=man.length?man:pj,rs=ppRank(list,po.stat,po.k,g,env);
     logPP(g,po,rs,ac,hc,isP);
-    if(rs.length){const t=rs[0],go=t.ev>0;pills+=`<span class="pill ${go?"pos":"neg"}" title="${esc(po.stat)} ${po.k}+ poll: ${go?"Bet 100":"Bet 0"}">${STSHORT[po.stat]||po.stat} ${po.k}+: ${esc(t.m.name.split(" ").slice(-1)[0])} · ${go?"100":"0"}</span>`}
+    if(rs.length){const t=rs[0],go=t.ev>0;
+      if(t.ev>bestEv){bestEv=t.ev;cell=`<b class="${go?"pos":"neg"}">${esc(t.m.name)}</b><br><small>${esc(po.stat)} ${po.k}+${po.assumed?" (usual poll)":""} · #${t.c.rank} · ${(t.m.p*100).toFixed(0)}% hit · ${t.pts} pts<br>EV ${t.ev>=0?"+":""}${t.ev.toFixed(1)} · ${go?"Bet 100":"Bet 0"}</small>`}
+      pills+=`<span class="pill ${go?"pos":"neg"}" title="${esc(po.stat)} ${po.k}+ poll: ${go?"Bet 100":"Bet 0"}">${STSHORT[po.stat]||po.stat} ${po.k}+: ${esc(t.m.name.split(" ").slice(-1)[0])} · ${go?"100":"0"}</span>`}
     const bad=isP?[]:list.filter(c=>!rs.some(r=>r.c===c));
-    html+=`<div class="gpp" data-gid="${esc(g.id)}" data-key="${esc(po.key)}" style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ ${isP?"(projected from each player's average place in past polls; add players below to use Real's real list instead)":"(add the players from Real's list with their place)"}</span>`+
-      (env?`<div class="empty"><small>Sportsbook blend (${env.src}): total ${env.T.toFixed(1)}${env.S===null?"":", "+esc(g.home.abbr)+" "+sgn(env.S)}. Implied points ${esc(g.away.abbr)} ${env.ap.toFixed(1)}, ${esc(g.home.abbr)} ${env.hp.toFixed(1)}. Hit chances are scaled for this game${env.ha&&env.aa?"":" (pace only: not enough team data)"}.</small></div>`:`<div class="empty"><small>No sportsbook lines for this game yet, so hit chances use recent games only.</small></div>`)+(rs.length?`<div>${rs.map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?(r.ev>0?"pos":"neg"):""}">${esc(r.m.name)}</b> <small>#${r.c.rank}${isP?` (avg ${r.c.avg.toFixed(1)}, ${r.c.n} polls)`:""} · ${(r.m.p*100).toFixed(0)}% hit${r.m.fac&&Math.abs(r.m.fac-1)>0.004?` (×${r.m.fac.toFixed(2)})`:""} · ${r.pts} pts · EV ${r.ev>=0?"+":""}${r.ev.toFixed(1)}${n===0?" · "+(r.ev>0?"Bet 100":"Bet 0"):""}</small>${isP?"":` <button class="x" data-px="${esc(r.c.pid)}" type="button">✕</button>`}</div>`).join("")}</div>`:"")+
+    html+=`<div class="gpp" data-gid="${esc(g.id)}" data-key="${esc(po.key)}" style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ ${po.assumed?"(Real's poll for this game isn't up yet, so this is the usual poll; picks here aren't logged to History)":isP?(pj[0]&&pj[0].byAvg?"(projected by who produces most in this stat, until placement history builds up; add players below to use Real's list)":"(projected from each player's average place in past polls; add players below to use Real's real list)"):"(add the players from Real's list with their place)"}</span>`+
+      (env?`<div class="empty"><small>Sportsbook blend (${env.src}): total ${env.T.toFixed(1)}${env.S===null?"":", "+esc(g.home.abbr)+" "+sgn(env.S)}. Implied points ${esc(g.away.abbr)} ${env.ap.toFixed(1)}, ${esc(g.home.abbr)} ${env.hp.toFixed(1)}. Hit chances are scaled for this game${env.ha&&env.aa?"":" (pace only: not enough team data)"}.</small></div>`:`<div class="empty"><small>No sportsbook lines for this game yet, so hit chances use recent games only.</small></div>`)+(rs.length?`<div>${rs.map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?(r.ev>0?"pos":"neg"):""}">${esc(r.m.name)}</b> <small>#${r.c.rank}${isP&&r.c.avg!=null?` (avg ${r.c.avg.toFixed(1)}, ${r.c.n} polls)`:""} · ${(r.m.p*100).toFixed(0)}% hit${r.m.fac&&Math.abs(r.m.fac-1)>0.004?` (×${r.m.fac.toFixed(2)})`:""} · ${r.pts} pts · EV ${r.ev>=0?"+":""}${r.ev.toFixed(1)}${n===0?" · "+(r.ev>0?"Bet 100":"Bet 0"):""}</small>${isP?"":` <button class="x" data-px="${esc(r.c.pid)}" type="button">✕</button>`}</div>`).join("")}</div>`:"")+
       (bad.length?`<div class="empty">${bad.map(c=>esc(c.name)).join(", ")}: no player data yet <button class="x" data-px="${esc(bad[0].pid)}" type="button">✕</button></div>`:"")+
       `<div style="margin-top:4px"><input class="ppn" list="${dl}" placeholder="Player" autocomplete="off" style="width:11em"> <input class="ppr" type="number" min="1" step="1" value="${list.length+1}" style="width:4.5em" title="Place in Real's poll (1 = most picked)"> <button data-pa type="button">Add</button> <small class="ppmsg empty"></small></div></div>`});
-  return {html:html+"</div>",pills}}catch(e){return {html:"",pills:""}}}
+  return {html:html+"</div>",pills,cell:cell||'<small class="empty">no player data yet</small>'}}catch(e){return {html:"",pills:"",cell:'<small class="empty">no player data yet</small>'}}}
 function ppFindPlayer(g,name){const q=name.trim().toLowerCase();if(!q)return null;
   const gp=gamePlayers(g),pick=a=>a.length===1?a[0]:null;
   let m=gp.filter(p=>p.lname===q);if(m.length===1)return m[0];
@@ -648,7 +658,7 @@ function renderToday(){
     const PP=ppBlock(g,ac,hc,ol);
     const pill=(n,l,v)=>v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet 100":"Bet 0"}">${esc(l)} · ${v?"100":"0"}</span>`;
     const pills=(mkS===null&&mkT===null&&!PP.pills)?'<span class="pill none">no lines yet</span>':pill("Spread",lbS,mkS)+pill("Total",lbT,mkT)+PP.pills;
-    const det=`<div class="gdet"><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div>${PP.html}</div>`;
+    const det=`<div class="gdet"><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Player pick</span>${PP.cell}</div>${PP.html}</div>`;
     return {t:t0,best,html:`<tr class="gm" data-gid="${esc(g.id)}"><td>${time}</td><td><span class="car">${isOpen?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${isOpen?"":" hidden"}><td colspan="2">${det}</td></tr>`};
   });
   const shown=rows.filter(Boolean);
