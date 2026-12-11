@@ -43,6 +43,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 .x{padding:2px 8px}
 .lnin{width:5.5em;padding:3px 5px}
 .pill{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor;white-space:nowrap}.pill.none{color:var(--mute);font-weight:400;border-style:dashed}
+.sl td{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer;font-size:15px}.sl .car{display:inline-block;width:1em;color:var(--mute)}
 .gm{cursor:pointer}.gm:hover{background:rgba(127,127,127,.08)}.gm .car{display:inline-block;width:1em;color:var(--mute)}
 .gdet{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;padding:6px 2px}.gdet .gl{display:block;font-size:12px;color:var(--mute);margin-bottom:2px}
 .lnin.auto{color:var(--acc);font-style:italic}
@@ -193,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v56 (winner polls use the blend when Real has no moneyline)</p>
+<p class="note" id="ver">Page version: v57 (early/late slates when more than 10 games)</p>
 </main>
 
 <script>
@@ -496,7 +497,7 @@ function logPoll(g,kind,v,ac,hc){try{
     if(!e.ms&&old.ms){e.ms=old.ms;e.mp=old.mp;e.mb=old.mb}
     const f=x=>JSON.stringify([x.ms,x.mp,x.mb,x.bs,x.bp,x.bb]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
-const TOPEN=new Set();
+const TOPEN=new Set(),SLOPEN={};
 /* average place of each player in Real's player polls (data/placements.json, filled by the update script once games tip off) */
 let PLACE={players:{}};const pkey=n=>String(n||"").toLowerCase().replace(/[^a-z]/g,"");
 fetch("data/placements"+SF+".json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{PLACE=j||{players:{}};try{renderToday()}catch(e){}}).catch(()=>{});
@@ -536,8 +537,11 @@ function ppLoss(){const v=parseFloat($("pmiss").value);return isNaN(v)?100:v}
 function ppRank(list,stat,k,g,env){const loss=ppLoss(),rows=[];
   (list||[]).forEach(c=>{const pl=byPlayer.get(c.pid),tm=pl&&pl.length?pl[pl.length-1].team:null,sd=g&&tm?sideOf(g,tm):null,fac=env&&sd?env.fac(sd,stat):1;const m=playerModel(c.pid,stat,k,fac);if(m.err)return;const pts=ptsFor(c.rank);rows.push({c,m,pts,ev:m.p*pts-(1-m.p)*loss})});
   return rows.sort((a,b)=>b.ev-a.ev)}
-function gamePlayers(g){const t=n=>p=>teamMatch(p.team,n)||teamMatch(n,p.team);
-  return roster.filter(p=>t(g.home.name)(p)||t(g.away.name)(p)).slice(0,80)}
+let RTEAMS=null,RTN=-1;const GPC=new Map();
+function gamePlayers(g){if(RTN!==roster.length){RTEAMS=new Map();roster.forEach(p=>{const a=RTEAMS.get(p.team)||[];a.push(p);RTEAMS.set(p.team,a)});RTN=roster.length;GPC.clear()}
+  const ck=g.id+"|"+g.home.name+"|"+g.away.name;if(GPC.has(ck))return GPC.get(ck);
+  const out=[];RTEAMS.forEach((ps,t)=>{if(!t)return;if(teamMatch(t,g.home.name)||teamMatch(g.home.name,t)||teamMatch(t,g.away.name)||teamMatch(g.away.name,t))out.push(...ps)});
+  out.sort((a,b)=>b.n-a.n);const r=out.slice(0,80);GPC.set(ck,r);return r}
 function logPP(g,po,rs,ac,hc,proj){try{
   if(po.assumed)return;
   if(g.state!=="pre"||typeof PLOG==="undefined"||!byPlayer.size)return;
@@ -607,7 +611,7 @@ function renderToday(){
     const title=`<span title="${esc(g.away.name)} @ ${esc(g.home.name)}">${esc(ab(g.away))} @ ${esc(ab(g.home))}</span>${g.neutral?" (neutral)":""}`;
     // teams missing from the Torvik table can't be filtered by conference, so they are kept when odds exist for the game
     if(useConf&&(a||h)&&!(inConf(a)||inConf(h))){hidden.push(`${g.away.name}${a&&a.conf?" ("+a.conf+")":""} @ ${g.home.name}${h&&h.conf?" ("+h.conf+")":""}`);return null}
-    if(g.state==="post")return {t:t0,best:-8,html:`<tr><td>Final</td><td>${title} <span class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</span></td></tr>`};
+    if(g.state==="post")return {t:t0,best:-8,fin:true,html:`<tr><td>Final</td><td>${title} <span class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</span></td></tr>`};
     const m=(a&&h)?modelTeams(a,h,g.neutral):null;let best=-1,sp="—",tp="—",spl="—",tpl="—",mkS=null,mkT=null,lbS="",lbT="";
     const oe=ODDS?findOdds(g):null,ol=oe?bookLines(oe):null;
     if(oe)usedEv.add(oe.id);
@@ -668,7 +672,13 @@ function renderToday(){
   try{realLoad(games);const nR=games.filter(g=>RL[g.id]&&(typeof RL[g.id].spread==="number"||typeof RL[g.id].total==="number")).length;if(!RLOFF){const rs=games.map(g=>({g,r:RL[g.id]})).filter(x=>x.r),bad=rs.filter(x=>x.r.none),ok=rs.filter(x=>!x.r.none),empty=ok.filter(x=>typeof x.r.spread!=="number"&&typeof x.r.total!=="number"&&!x.r.winner);
     info.textContent+=` Real feeds: ${ok.length} read, ${bad.length} failed.`+(LG==="w"?(RLSPORT?` Women's sport name in Real: ${RLSPORT}.`:RLTRIED.length?` Women's names tried: ${RLTRIED.join(", ")}.`:""):"")+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
   if(!RLOFF)info.textContent+=` Lines marked in color come straight from Real's own polls (${nR} of ${games.length} games so far); type a number in a box to replace one.`}catch(e){}
-  body.innerHTML=shown.length?shown.map(r=>r.html).join(""):'<tr><td colspan="2" class="empty">No games involving the selected conferences found for '+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day":"today")+'.</td></tr>';
+  let slateHtml=null;
+  if(shown.length>10){   // a big slate: split into an early and a late box, only the open one is drawn
+    const half=Math.ceil(shown.length/2),parts=[["early","Early slate",shown.slice(0,half)],["late","Late slate",shown.slice(half)]];
+    const live=shown.findIndex(r=>!r.fin),openDef=live<0||live<half?"early":"late",tm=t=>new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+    slateHtml=parts.map(([k,lab,rs])=>{const sk=key+":"+k;if(!(sk in SLOPEN))SLOPEN[sk]=k===openDef;const op=SLOPEN[sk];
+      return `<tr class="sl" data-sl="${sk}"><td colspan="2"><span class="car">${op?"▾":"▸"}</span> <b>${lab}</b> · ${rs.length} games · ${tm(rs[0].t)} to ${tm(rs[rs.length-1].t)}</td></tr>`+(op?rs.map(r=>r.html).join(""):"")}).join("")}
+  body.innerHTML=slateHtml||shown.length?(slateHtml||shown.map(r=>r.html).join("")):'<tr><td colspan="2" class="empty">No games involving the selected conferences found for '+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day":"today")+'.</td></tr>';
   {const nd=$("noodds"),unm=ODDS?ODDS.events.filter(e=>!usedEv.has(e.id)&&dayKey(new Date(e.commence_time))===key).map(e=>`${e.away_team} @ ${e.home_team}`):[];
    nd.hidden=!noOdds.length;if(noOdds.length){$("nosum").textContent=`${noOdds.length} game${noOdds.length>1?"s":""} without odds (why)`;
    $("nolist").innerHTML=noOdds.map(esc).join("<br>")+(unm.length?"<br><br>Games in the odds data that did not match a game here:<br>"+unm.map(esc).join("<br>"):"")+"<br><br>If a game is listed under both, the team names differ between ESPN and the odds feed. Tell me the two spellings and I will add them. If it is only in the first list, the books have not posted it (or The Odds API does not carry it) yet, so press Refresh odds later."}}
@@ -966,6 +976,7 @@ function renderDPsum(){
 $("dpsum").addEventListener("click",e=>{const b=e.target.closest("button[data-open]");if(!b)return;const k=b.dataset.open,en=DP[k];if(!en)return;
   if(en.gid){$("pgame").value=en.gid;$("pgame").dispatchEvent(new Event("change"))}
   else{$("pgame").value="";$("pa").value=en.a;$("ph").value=en.h;$("pa").dispatchEvent(new Event("input"))}});
+$("today").addEventListener("click",e=>{const sl=e.target.closest("tr.sl");if(!sl)return;const k=sl.dataset.sl;SLOPEN[k]=!SLOPEN[k];renderToday()});
 $("today").addEventListener("click",e=>{const tr=e.target.closest("tr.gm");if(!tr)return;const id=tr.dataset.gid,nx=tr.nextElementSibling,op=!TOPEN.has(id);
   op?TOPEN.add(id):TOPEN.delete(id);if(nx)nx.hidden=!op;const c=tr.querySelector(".car");if(c)c.textContent=op?"▾":"▸"});
 $("today").addEventListener("click",e=>{
