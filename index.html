@@ -193,7 +193,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v55 (player pick only when Real has the poll)</p>
+<p class="note" id="ver">Page version: v56 (winner polls use the blend when Real has no moneyline)</p>
 </main>
 
 <script>
@@ -636,7 +636,11 @@ function renderToday(){
       if(rw&&rw.winner){
         if(typeof rw.pHome==="number"){const homeF=rw.pHome>=0.5,p=homeF?rw.pHome:1-rw.pHome,go=p>=impl(betThr());best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
           sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · Real ML ${fmtO(homeF?rw.mlHome:rw.mlAway)} · ${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet 0"}</small>`}
-        else sp='<small class="empty">Winner poll (no moneyline yet)</small>';
+        else{let pH=null,src="";const S2=wavg(ol,"spread");   // Real has no moneyline yet: use the sportsbook blend, then the model
+          if(S2!==null){pH=cdf(-S2/sd);src="books"}else if(m){pH=cdf(m.margin/sd);src="model"}
+          if(pH===null)sp='<small class="empty">Winner poll (no lines yet)</small>';
+          else{const homeF=pH>=0.5,p=homeF?pH:1-pH,go=p>=impl(betThr());best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
+            sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · ${src} · ${fairAm(p)>0?"+":""}${fairAm(p)} · ${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet 0"}</small>`}}
         spl+='<br><small class="empty">Winner poll for now</small>'}
       else sp='<small class="empty">type the poll line</small>'}
     tpl=inp("topoll","total")+mini("total","");
