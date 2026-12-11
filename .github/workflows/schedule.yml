@@ -2,7 +2,7 @@ name: Update today's games
 
 on:
   schedule:
-    - cron: "0 14,17,20,23 * * *"   # four times a day (about 6am, 9am, noon, 3pm Pacific), both leagues
+    - cron: "*/30 14-23,0-5 * * *"   # every 30 minutes through the game day (about 6am to 10pm Pacific), both leagues
   workflow_dispatch:                 # run by hand from the Actions tab
     inputs:
       league:
