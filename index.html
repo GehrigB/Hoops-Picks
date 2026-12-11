@@ -42,6 +42,8 @@ th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-
 th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 .x{padding:2px 8px}
 .lnin{width:5.5em;padding:3px 5px}
+.gm{cursor:pointer}.gm:hover{background:rgba(127,127,127,.08)}.gm .car{display:inline-block;width:1em;color:var(--mute)}
+.gdet{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;padding:6px 2px}.gdet .gl{display:block;font-size:12px;color:var(--mute);margin-bottom:2px}
 .lnin.auto{color:var(--acc);font-style:italic}
 .note{color:var(--mute);font-size:12.5px;margin-top:18px}
 .sug{position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:8px;margin-top:2px;max-height:250px;overflow:auto}
@@ -63,7 +65,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <body>
 <main>
 <h1>Hardwood <span>Picks</span></h1>
-<div class="tabs" id="lgbar" style="margin-bottom:10px"><button id="lg-m" type="button">Men's</button><button id="lg-w" type="button">Women's</button></div>
+<div class="tabs" id="lgbar" style="margin-bottom:10px"><button id="lg-m" type="button">CBB</button><button id="lg-w" type="button">WCBB</button></div>
 <p class="sub">College basketball picks from the Bart Torvik model, compared with the sportsbook lines.</p>
 <p class="sub" id="dstat" style="margin-top:-10px;font-size:13px">Loading player data…</p>
 
@@ -90,7 +92,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div class="row"><div><label for="oauto">Refresh the odds by itself while this page is open</label><select id="oauto"><option value="0">Off</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option></select></div></div>
 <div class="btns"><button class="p" id="osave">Save key and load odds</button><button id="orefresh">Refresh odds</button><button id="oclear">Remove key</button></div>
 <p class="empty" id="ostat"></p></details>
-<div class="wrap"><table><thead><tr><th>Time</th><th>Game</th><th>Real spread (home line)</th><th>Model margin</th><th>Spread pick</th><th>Real total</th><th>Model total</th><th>Total pick</th></tr></thead><tbody id="today"></tbody></table></div>
+<div class="wrap"><table><thead><tr><th style="width:5.5em">Time</th><th>Matchup</th></tr></thead><tbody id="today"></tbody></table></div>
 <details id="noodds" style="margin-top:10px" hidden><summary class="empty" id="nosum"></summary><div id="nolist" class="empty" style="margin-top:6px"></div></details>
 <details id="thid" style="margin-top:10px" hidden><summary class="empty" id="thsum"></summary><div id="thlist" class="empty" style="margin-top:6px"></div></details>
 </section>
@@ -190,7 +192,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v45 (keeps schedule, odds and Real lines fresh)</p>
+<p class="note" id="ver">Page version: v46 (compact games list)</p>
 </main>
 
 <script>
@@ -492,6 +494,7 @@ function logPoll(g,kind,v,ac,hc){try{
     if(!e.ms&&old.ms){e.ms=old.ms;e.mp=old.mp;e.mb=old.mb}
     const f=x=>JSON.stringify([x.ms,x.mp,x.mb,x.bs,x.bp,x.bb]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
+const TOPEN=new Set();
 function dpGet(id){try{return DP[id]||null}catch(e){return null}}
 function setPollLine(g,f,v){let e=DP[g.id];if(!e)e=DP[g.id]={ts:Date.now(),m:{},pp:{}};e.ts=Date.now();e.m=e.m||{};e.pp=e.pp||{};e.a=g.away.name;e.h=g.home.name;e.gid=g.id;
   if(v===""){delete e.m[f];try{const k=g.id+"|"+(f==="sppoll"?"spread":"total");if(PLOG[k]&&g.state==="pre"){delete PLOG[k];savePLOG()}}catch(x){}}else e.m[f]=v;saveDP();renderDPsum();if($("pgame").value===g.id)loadFields()}
@@ -525,7 +528,7 @@ function renderToday(){
     const title=`<span title="${esc(g.away.name)} @ ${esc(g.home.name)}">${esc(ab(g.away))} @ ${esc(ab(g.home))}</span>${g.neutral?" (neutral)":""}`;
     // teams missing from the Torvik table can't be filtered by conference, so they are kept when odds exist for the game
     if(useConf&&(a||h)&&!(inConf(a)||inConf(h))){hidden.push(`${g.away.name}${a&&a.conf?" ("+a.conf+")":""} @ ${g.home.name}${h&&h.conf?" ("+h.conf+")":""}`);return null}
-    if(g.state==="post")return {t:t0,best:-8,html:`<tr><td>Final</td><td>${title}</td><td colspan="6" class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</td></tr>`};
+    if(g.state==="post")return {t:t0,best:-8,html:`<tr><td>Final</td><td>${title} <span class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</span></td></tr>`};
     const m=(a&&h)?modelTeams(a,h,g.neutral):null;let best=-1,sp="—",tp="—",spl="—",tpl="—";
     const oe=ODDS?findOdds(g):null,ol=oe?bookLines(oe):null;
     if(oe)usedEv.add(oe.id);
@@ -567,7 +570,9 @@ function renderToday(){
     if(spread!==null){lg.sp=lg.sp||{};if(m){const pm=cdf((m.margin+spread)/sd);lg.sp.ms=pm>=0.5?"H":"A";lg.sp.mp=Math.max(pm,1-pm);lg.sp.mb=lg.sp.mp>=impl(betThr())}lg.sp.line=spread;logPoll(g,"spread",lg.sp,ac,hc)}
     if(total!==null){lg.to=lg.to||{};if(m){const pm=cdf((m.total-total)/sd);lg.to.ms=pm>=0.5?"O":"U";lg.to.mp=Math.max(pm,1-pm);lg.to.mb=lg.to.mp>=impl(betThr())}lg.to.line=total;logPoll(g,"total",lg.to,ac,hc)}
     const mm=!m?"—":m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
-    return {t:t0,best,html:`<tr><td>${time}</td><td>${title}</td><td>${spl}</td><td>${mm}</td><td>${sp}</td><td>${tpl}</td><td>${m?m.total.toFixed(1):"—"}</td><td>${tp}</td></tr>`};
+    const isOpen=TOPEN.has(String(g.id));
+    const det=`<div class="gdet"><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div></div>`;
+    return {t:t0,best,html:`<tr class="gm" data-gid="${esc(g.id)}"><td>${time}</td><td><span class="car">${isOpen?"▾":"▸"}</span> ${title}</td></tr><tr class="gd"${isOpen?"":" hidden"}><td colspan="2">${det}</td></tr>`};
   });
   const shown=rows.filter(Boolean);
   shown.sort((x,y)=>x.t-y.t);
@@ -575,7 +580,7 @@ function renderToday(){
   try{realLoad(games);const nR=games.filter(g=>RL[g.id]&&(typeof RL[g.id].spread==="number"||typeof RL[g.id].total==="number")).length;if(!RLOFF){const rs=games.map(g=>({g,r:RL[g.id]})).filter(x=>x.r),bad=rs.filter(x=>x.r.none),ok=rs.filter(x=>!x.r.none),empty=ok.filter(x=>typeof x.r.spread!=="number"&&typeof x.r.total!=="number"&&!x.r.winner);
     info.textContent+=` Real feeds: ${ok.length} read, ${bad.length} failed.`+(LG==="w"?(RLSPORT?` Women's sport name in Real: ${RLSPORT}.`:RLTRIED.length?` Women's names tried: ${RLTRIED.join(", ")}.`:""):"")+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
   if(!RLOFF)info.textContent+=` Lines marked in color come straight from Real's own polls (${nR} of ${games.length} games so far); type a number in a box to replace one.`}catch(e){}
-  body.innerHTML=shown.length?shown.map(r=>r.html).join(""):'<tr><td colspan="8" class="empty">No games involving the selected conferences found for '+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day":"today")+'.</td></tr>';
+  body.innerHTML=shown.length?shown.map(r=>r.html).join(""):'<tr><td colspan="2" class="empty">No games involving the selected conferences found for '+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day":"today")+'.</td></tr>';
   {const nd=$("noodds"),unm=ODDS?ODDS.events.filter(e=>!usedEv.has(e.id)&&dayKey(new Date(e.commence_time))===key).map(e=>`${e.away_team} @ ${e.home_team}`):[];
    nd.hidden=!noOdds.length;if(noOdds.length){$("nosum").textContent=`${noOdds.length} game${noOdds.length>1?"s":""} without odds (why)`;
    $("nolist").innerHTML=noOdds.map(esc).join("<br>")+(unm.length?"<br><br>Games in the odds data that did not match a game here:<br>"+unm.map(esc).join("<br>"):"")+"<br><br>If a game is listed under both, the team names differ between ESPN and the odds feed. Tell me the two spellings and I will add them. If it is only in the first list, the books have not posted it (or The Odds API does not carry it) yet, so press Refresh odds later."}}
@@ -837,6 +842,8 @@ function renderDPsum(){
 $("dpsum").addEventListener("click",e=>{const b=e.target.closest("button[data-open]");if(!b)return;const k=b.dataset.open,en=DP[k];if(!en)return;
   if(en.gid){$("pgame").value=en.gid;$("pgame").dispatchEvent(new Event("change"))}
   else{$("pgame").value="";$("pa").value=en.a;$("ph").value=en.h;$("pa").dispatchEvent(new Event("input"))}});
+$("today").addEventListener("click",e=>{const tr=e.target.closest("tr.gm");if(!tr)return;const id=tr.dataset.gid,nx=tr.nextElementSibling,op=!TOPEN.has(id);
+  op?TOPEN.add(id):TOPEN.delete(id);if(nx)nx.hidden=!op;const c=tr.querySelector(".car");if(c)c.textContent=op?"▾":"▸"});
 $("today").addEventListener("change",e=>{const i=e.target.closest("input.lnin");if(!i)return;const g=SCHED&&SCHED.games.find(x=>x.id===i.dataset.gid);if(!g)return;
   const v=i.value.trim().replace(/^\+/,"");setPollLine(g,i.dataset.f,isNaN(parseFloat(v))?"":v);renderToday()});
 $("dpclear").onclick=()=>{DP={};ghForce=true;saveDP();loadFields();loadPC();renderPC();renderDPsum()};
@@ -1061,7 +1068,7 @@ $("bktog").onclick=()=>{SHOWBK=!SHOWBK;try{localStorage.setItem("hp-showbk",SHOW
 showTab((location.hash||"").slice(1));
 $("lg-"+LG).classList.add("on");
 ["m","w"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
-if(LG==="w"){document.title="Women's "+document.title;$("dstat").textContent+=" (women's)"}
+if(LG==="w"){document.title="WCBB "+document.title;$("dstat").textContent+=" (women's)"}
 </script>
 </body>
 </html>
