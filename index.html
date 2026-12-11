@@ -87,6 +87,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <details id="oddsbox" style="margin:12px 0"><summary style="cursor:pointer">Sportsbook odds: Pinnacle, FanDuel, Bovada, BetMGM, DraftKings (optional, uses your own free key)</summary>
 <p class="empty" style="margin-top:8px">Get a free key at <a href="https://the-odds-api.com" target="_blank" rel="noopener">the-odds-api.com</a>, paste it below, and the table will compare the model against real sportsbook lines. Your key is saved only in this browser and is sent only to the-odds-api.com. Each refresh costs about 2 credits from your own monthly allowance, and odds never refresh unless you press the button.</p>
 <div class="row"><div><label for="okey">Your Odds API key</label><input id="okey" type="password" autocomplete="off" placeholder="Paste your key"></div><div><label for="bk">Compare the model against</label><select id="bk"><option value="espn">ESPN feed</option><option value="fanduel">FanDuel</option><option value="draftkings">DraftKings</option><option value="pinnacle">Pinnacle</option><option value="betmgm">BetMGM</option><option value="bovada">Bovada</option></select></div></div>
+<div class="row"><div><label for="oauto">Refresh the odds by itself while this page is open</label><select id="oauto"><option value="0">Off</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option></select></div></div>
 <div class="btns"><button class="p" id="osave">Save key and load odds</button><button id="orefresh">Refresh odds</button><button id="oclear">Remove key</button></div>
 <p class="empty" id="ostat"></p></details>
 <div class="wrap"><table><thead><tr><th>Time</th><th>Game</th><th>Real spread (home line)</th><th>Model margin</th><th>Spread pick</th><th>Real total</th><th>Model total</th><th>Total pick</th></tr></thead><tbody id="today"></tbody></table></div>
@@ -189,7 +190,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v44 (finds Real's women's sport name)</p>
+<p class="note" id="ver">Page version: v45 (keeps schedule, odds and Real lines fresh)</p>
 </main>
 
 <script>
@@ -570,6 +571,7 @@ function renderToday(){
   });
   const shown=rows.filter(Boolean);
   shown.sort((x,y)=>x.t-y.t);
+  try{const ago=t=>{if(!t)return "not loaded";const m=Math.round((Date.now()-t)/6e4);return m<1?"just now":m<90?m+" min ago":Math.round(m/60)+" h ago"};const rts=Math.max(0,...Object.values(RL||{}).map(r=>r&&r.ts||0));info.textContent+=` Freshness: schedule ${ago(new Date(SCHED.updated).getTime())}, sportsbook odds ${ago(ODDS&&ODDS.fetched)}${OKEY&&OAUTO?" (auto "+OAUTO+" min)":""}, Real lines ${ago(rts)}.`}catch(e){}
   try{realLoad(games);const nR=games.filter(g=>RL[g.id]&&(typeof RL[g.id].spread==="number"||typeof RL[g.id].total==="number")).length;if(!RLOFF){const rs=games.map(g=>({g,r:RL[g.id]})).filter(x=>x.r),bad=rs.filter(x=>x.r.none),ok=rs.filter(x=>!x.r.none),empty=ok.filter(x=>typeof x.r.spread!=="number"&&typeof x.r.total!=="number"&&!x.r.winner);
     info.textContent+=` Real feeds: ${ok.length} read, ${bad.length} failed.`+(LG==="w"?(RLSPORT?` Women's sport name in Real: ${RLSPORT}.`:RLTRIED.length?` Women's names tried: ${RLTRIED.join(", ")}.`:""):"")+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
   if(!RLOFF)info.textContent+=` Lines marked in color come straight from Real's own polls (${nR} of ${games.length} games so far); type a number in a box to replace one.`}catch(e){}
@@ -614,7 +616,9 @@ function oddsStatus(extra){
   const t=new Date(ODDS.fetched).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
   el.textContent=(extra?extra+" ":"")+`Odds last loaded ${t}: ${ODDS.events.length} games`+(ODDS.left?`, ${ODDS.left} credits left this month`:"")+(ODDS.last?` (last refresh cost ${ODDS.last})`:"")+".";
 }
-async function loadOdds(){
+let oBusy=false;
+async function loadOdds(){if(oBusy)return;oBusy=true;try{await loadOddsRaw()}finally{oBusy=false}}
+async function loadOddsRaw(){
   if(!OKEY){oddsStatus("Paste your Odds API key first.");return}
   $("ostat").textContent="Loading odds…";
   try{
@@ -635,7 +639,27 @@ $("oclear").onclick=()=>{OKEY="";ODDS=null;try{localStorage.removeItem("hp-okey"
 $("bk").addEventListener("change",()=>{try{localStorage.setItem(LK("hp-bk"),$("bk").value)}catch(e){}renderToday()});
 if(OKEY)$("okey").placeholder="Key saved in this browser (paste a new one to replace it)";
 oddsStatus("");
-fetch("data/schedule"+SF+".json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{SCHED=j;renderToday();fillPollGames()}).catch(()=>renderToday());
+function loadSched(){
+  return fetch("data/schedule"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+    const ch=!SCHED||SCHED.updated!==j.updated;SCHED=j;try{setTimeout(autoOdds,0)}catch(e){}
+    if(ch){renderToday();fillPollGames();
+      fetch("data/history"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(h=>{if(h){HIST=h;try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}}).catch(()=>{})}
+  }).catch(()=>{if(!SCHED)renderToday()})}
+loadSched();
+setInterval(()=>{if(!document.hidden)loadSched()},300000);
+// keep the sportsbook odds fresh, within a credit budget
+let OAUTO=60;try{const v=localStorage.getItem("hp-oauto");if(v!==null&&!isNaN(parseInt(v)))OAUTO=parseInt(v)}catch(e){}
+function autoOdds(){try{
+  if(!OKEY||!OAUTO||document.hidden||oBusy)return;
+  if(ODDS&&Date.now()-ODDS.fetched<OAUTO*60e3)return;
+  if(ODDS&&ODDS.left!=null&&parseFloat(ODDS.left)<40)return;     // keep a reserve of credits
+  const now=Date.now(),near=SCHED&&SCHED.games.some(g=>g.state!=="post"&&Math.abs(new Date(g.start).getTime()-now)<10*3600e3);
+  if(!near)return;
+  loadOdds()}catch(e){}}
+$("oauto").value=String(OAUTO);
+$("oauto").addEventListener("change",()=>{OAUTO=parseInt($("oauto").value)||0;try{localStorage.setItem("hp-oauto",String(OAUTO))}catch(e){}autoOdds()});
+setInterval(autoOdds,60000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadSched();autoOdds();try{renderToday()}catch(e){}}});
 try{const c=localStorage.getItem(LK("hp-confs"));if(c)$("confs").value=c}catch(e){}
 $("confs").addEventListener("input",()=>{try{localStorage.setItem(LK("hp-confs"),$("confs").value)}catch(e){}renderToday()});
 $("psd").addEventListener("input",renderToday);
@@ -764,7 +788,7 @@ function parseRealFeed(j,g){
   return out}
 async function realLoad(games,force){
   if(RLOFF||RLBUSY)return;
-  const todo=games.filter(g=>g.state==="pre"&&(force||!RL[g.id]||Date.now()-RL[g.id].ts>(RL[g.id].winner?5:RL[g.id].none?10:20)*60e3));
+  const todo=games.filter(g=>g.state==="pre"&&(force||!RL[g.id]||Date.now()-RL[g.id].ts>(RL[g.id].winner?3:10)*60e3));
   if(!todo.length)return;RLBUSY=true;let n=0;
   for(const g of todo){
     try{const r=(LG==="w"&&!RLSPORT)?await realFind(g.id):await fetch(realUrl(g.id),{credentials:"omit"});if(!r)throw 0;
@@ -1041,4 +1065,3 @@ if(LG==="w"){document.title="Women's "+document.title;$("dstat").textContent+=" 
 </script>
 </body>
 </html>
-
