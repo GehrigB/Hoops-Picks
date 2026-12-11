@@ -183,7 +183,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div class="card">
 <h2 style="margin-top:0">History: your Real polls</h2>
 <p class="sub" id="hinfo" style="font-size:13px"></p>
-<div class="tabs" id="hsub" style="margin:6px 0 10px"><button type="button" data-hs="model">Model</button><button type="button" data-hs="blend">EV blend</button><button type="button" data-hs="both">Model + EV blend</button></div>
+<div class="tabs" id="hsub" style="margin:6px 0 10px"><button type="button" data-hs="model">Model</button><button type="button" data-hs="blend">EV blend</button><button type="button" data-hs="both">Model + EV blend</button><button type="button" data-hs="player">Player polls</button></div>
 <div id="histbody"></div>
 </div>
 </div>
@@ -193,7 +193,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v48 (markers show the pick)</p>
+<p class="note" id="ver">Page version: v49 (player polls in each game + player history)</p>
 </main>
 
 <script>
@@ -339,14 +339,15 @@ function pickTeam(){const p=lookupTeam($("pteam").value),o=lookupTeam($("oteam")
 $("pteam").oninput=pickTeam;$("oteam").oninput=pickTeam;
 /* ---------- ESPN player data (data/player_games.json) ---------- */
 const STATF={"Points":r=>r.pts,"Rebounds":r=>r.reb,"Assists":r=>r.ast,"3-pointers made":r=>r.tpm,"Pts+Reb+Ast":r=>r.pts+r.reb+r.ast};
-let byPlayer=new Map(),roster=[],curPid=null;
+let byPlayer=new Map(),roster=[],curPid=null;const BOXG=new Set();
 const avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
 fetch("data/player_games"+SF+".json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(rows=>{
-  rows.forEach(r=>{if(!byPlayer.has(r.pid))byPlayer.set(r.pid,[]);byPlayer.get(r.pid).push(r)});
+  rows.forEach(r=>{BOXG.add(String(r.game));if(!byPlayer.has(r.pid))byPlayer.set(r.pid,[]);byPlayer.get(r.pid).push(r)});
   roster=[...byPlayer].map(([pid,g])=>{const l=g[g.length-1];return {pid,name:l.player,lname:l.player.toLowerCase(),team:l.team,n:g.length}}).sort((a,b)=>b.n-a.n);
   const last=rows.length?rows[rows.length-1].date:"?";
   $("dstat").textContent=`Player data loaded: ${byPlayer.size.toLocaleString()} players, games through ${last}.`;
-  try{renderPC();renderDPsum()}catch(e){}
+  try{renderPC();renderDPsum()}catch(e){}try{renderToday()}catch(e){}
+try{if(!$("tab-hist").hidden)renderHist()}catch(e){}
 }).catch(()=>{$("dstat").textContent="Player data not found. You can still type game values by hand. Open this page from your GitHub Pages address to use the data."});
 function showSug(){
   const q=$("name").value.trim().toLowerCase(),box=$("sug");
@@ -496,6 +497,51 @@ function logPoll(g,kind,v,ac,hc){try{
     const f=x=>JSON.stringify([x.ms,x.mp,x.mb,x.bs,x.bp,x.bb]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
 const TOPEN=new Set();
+/* ---------- player polls inside each game ---------- */
+const STSHORT={"Points":"Pts","Rebounds":"Reb","Assists":"Ast","3-pointers made":"3PM"};
+function pollsFor(g){const out=[],seen=new Set();
+  const add=(st,k)=>{const key=st+"|"+k;if(!seen.has(key)&&STATF[st]&&!isNaN(+k)){seen.add(key);out.push({stat:st,k:+k,key})}};
+  const r=!RLOFF&&RL[g.id];if(r&&r.pp)r.pp.forEach(x=>add(x.stat,x.k));
+  const e=DP[g.id];if(e&&e.pp)Object.keys(e.pp).forEach(key=>{const i=key.lastIndexOf("|");add(key.slice(0,i),key.slice(i+1))});
+  return out}
+function ppLoss(){const v=parseFloat($("pmiss").value);return isNaN(v)?100:v}
+function ppRank(list,stat,k){const loss=ppLoss(),rows=[];
+  (list||[]).forEach(c=>{const m=playerModel(c.pid,stat,k);if(m.err)return;const pts=ptsFor(c.rank);rows.push({c,m,pts,ev:m.p*pts-(1-m.p)*loss})});
+  return rows.sort((a,b)=>b.ev-a.ev)}
+function gamePlayers(g){const t=n=>p=>teamMatch(p.team,n)||teamMatch(n,p.team);
+  return roster.filter(p=>t(g.home.name)(p)||t(g.away.name)(p)).slice(0,80)}
+function logPP(g,po,rs,ac,hc){try{
+  if(g.state!=="pre"||typeof PLOG==="undefined"||!byPlayer.size)return;
+  const k=g.id+"|player|"+po.key,old=PLOG[k];
+  if(!rs.length){if(old){delete PLOG[k];savePLOG()}return}
+  const t=rs[0],r3=x=>Math.round(x*1000)/1000;
+  const e={gid:g.id,kind:"player",stat:po.stat,k:po.k,start:g.start,a:{name:g.away.name,abbr:g.away.abbr,conf:ac},h:{name:g.home.name,abbr:g.home.abbr,conf:hc},
+    pid:t.c.pid,name:t.m.name,team:t.m.team||"",rank:t.c.rank,p:r3(t.m.p),pts:t.pts,ev:Math.round(t.ev*10)/10,bet:t.ev>0,loss:ppLoss(),n:rs.length,ts:Date.now()};
+  if(old){const f=x=>JSON.stringify([x.pid,x.rank,x.p,x.pts,x.ev,x.bet,x.loss,x.n]);if(f(old)===f(e))return}
+  PLOG[k]=e;savePLOG()}catch(x){}}
+function ppBlock(g,ac,hc){try{
+  const polls=pollsFor(g);if(!polls.length)return {html:"",pills:""};
+  const dl="dl"+String(g.id).replace(/\W/g,""),gp=gamePlayers(g);
+  let pills="",html='<div style="grid-column:1/-1">'+(gp.length?`<datalist id="${dl}">${gp.map(p=>`<option value="${esc(p.name)}">`).join("")}</datalist>`:"");
+  polls.forEach(po=>{
+    const list=(DP[g.id]&&DP[g.id].pp&&DP[g.id].pp[po.key])||[],rs=ppRank(list,po.stat,po.k);
+    logPP(g,po,rs,ac,hc);
+    if(rs.length){const t=rs[0],go=t.ev>0;pills+=`<span class="pill ${go?"pos":"neg"}" title="${esc(po.stat)} ${po.k}+ poll: ${go?"Bet 100":"Bet 0"}">${STSHORT[po.stat]||po.stat} ${po.k}+: ${esc(t.m.name.split(" ").slice(-1)[0])} · ${go?"100":"0"}</span>`}
+    const bad=list.filter(c=>!rs.some(r=>r.c===c));
+    html+=`<div class="gpp" data-gid="${esc(g.id)}" data-key="${esc(po.key)}" style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ (add the players from Real's list with their place)</span>`+
+      (rs.length?`<div>${rs.map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?(r.ev>0?"pos":"neg"):""}">${esc(r.m.name)}</b> <small>#${r.c.rank} · ${(r.m.p*100).toFixed(0)}% hit · ${r.pts} pts · EV ${r.ev>=0?"+":""}${r.ev.toFixed(1)}${n===0?" · "+(r.ev>0?"Bet 100":"Bet 0"):""}</small> <button class="x" data-px="${esc(r.c.pid)}" type="button">✕</button></div>`).join("")}</div>`:"")+
+      (bad.length?`<div class="empty">${bad.map(c=>esc(c.name)).join(", ")}: no player data yet <button class="x" data-px="${esc(bad[0].pid)}" type="button">✕</button></div>`:"")+
+      `<div style="margin-top:4px"><input class="ppn" list="${dl}" placeholder="Player" autocomplete="off" style="width:11em"> <input class="ppr" type="number" min="1" step="1" value="${list.length+1}" style="width:4.5em" title="Place in Real's poll (1 = most picked)"> <button data-pa type="button">Add</button> <small class="ppmsg empty"></small></div></div>`});
+  return {html:html+"</div>",pills}}catch(e){return {html:"",pills:""}}}
+function ppFindPlayer(g,name){const q=name.trim().toLowerCase();if(!q)return null;
+  const gp=gamePlayers(g),pick=a=>a.length===1?a[0]:null;
+  let m=gp.filter(p=>p.lname===q);if(m.length===1)return m[0];
+  m=roster.filter(p=>p.lname===q);if(m.length)return m.find(p=>gp.includes(p))||pick(m);
+  m=gp.filter(p=>p.lname.includes(q));if(m.length===1)return m[0];
+  return pick(roster.filter(p=>p.lname.includes(q)))}
+function ppSave(g,key,list){let e=DP[g.id];if(!e)e=DP[g.id]={ts:Date.now(),m:{},pp:{}};e.ts=Date.now();e.m=e.m||{};e.pp=e.pp||{};e.a=g.away.name;e.h=g.home.name;e.gid=g.id;
+  if(list.length)e.pp[key]=list;else delete e.pp[key];saveDP();renderDPsum();if($("pgame").value===g.id){try{loadPC();renderPC()}catch(x){}}}
+
 function dpGet(id){try{return DP[id]||null}catch(e){return null}}
 function setPollLine(g,f,v){let e=DP[g.id];if(!e)e=DP[g.id]={ts:Date.now(),m:{},pp:{}};e.ts=Date.now();e.m=e.m||{};e.pp=e.pp||{};e.a=g.away.name;e.h=g.home.name;e.gid=g.id;
   if(v===""){delete e.m[f];try{const k=g.id+"|"+(f==="sppoll"?"spread":"total");if(PLOG[k]&&g.state==="pre"){delete PLOG[k];savePLOG()}}catch(x){}}else e.m[f]=v;saveDP();renderDPsum();if($("pgame").value===g.id)loadFields()}
@@ -574,9 +620,10 @@ function renderToday(){
     if(total!==null){lg.to=lg.to||{};if(m){const pm=cdf((m.total-total)/sd);lg.to.ms=pm>=0.5?"O":"U";lg.to.mp=Math.max(pm,1-pm);lg.to.mb=lg.to.mp>=impl(betThr())}lg.to.line=total;logPoll(g,"total",lg.to,ac,hc)}
     const mm=!m?"—":m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     const isOpen=TOPEN.has(String(g.id));
+    const PP=ppBlock(g,ac,hc);
     const pill=(n,l,v)=>v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet 100":"Bet 0"}">${esc(l)} · ${v?"100":"0"}</span>`;
-    const pills=(mkS===null&&mkT===null)?'<span class="pill none">no lines yet</span>':pill("Spread",lbS,mkS)+pill("Total",lbT,mkT);
-    const det=`<div class="gdet"><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div></div>`;
+    const pills=(mkS===null&&mkT===null&&!PP.pills)?'<span class="pill none">no lines yet</span>':pill("Spread",lbS,mkS)+pill("Total",lbT,mkT)+PP.pills;
+    const det=`<div class="gdet"><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div>${PP.html}</div>`;
     return {t:t0,best,html:`<tr class="gm" data-gid="${esc(g.id)}"><td>${time}</td><td><span class="car">${isOpen?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${isOpen?"":" hidden"}><td colspan="2">${det}</td></tr>`};
   });
   const shown=rows.filter(Boolean);
@@ -694,12 +741,41 @@ function gradeSide(kind,side,line,f){
   if(!side)return null;
   if(kind==="spread"){const m=f.home-f.away+line;if(m===0)return "P";return ((m>0)===(side==="H"))?"W":"L"}
   const d=f.home+f.away-line;if(d===0)return "P";return ((d>0)===(side==="O"))?"W":"L"}
+function ppResult(e){const g=byPlayer.get(e.pid);if(!g||!f_ok(e))return null;
+  const row=g.find(r=>String(r.game)===String(e.gid));
+  if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}
+  return BOXG.has(String(e.gid))?{v:0,res:"L",dnp:true}:null}
+const f_ok=e=>!!finalOf(e.gid);
+function renderHistPlayers(body,info,inC){
+  const CONFS=new Set(($("confs").value||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
+  const okConf=e=>CONFS.size===0||(!e.a.conf&&!e.h.conf)||inC(e.a.conf)||inC(e.h.conf);
+  const all=Object.values(PLOG||{}).filter(e=>e.kind==="player"&&okConf(e));
+  const items=[];let pend=0;
+  all.forEach(e=>{const r=ppResult(e);if(!r){pend++;return}items.push({e,r,date:dayKey(new Date(e.start))})});
+  items.sort((x,y)=>new Date(x.e.start)-new Date(y.e.start));
+  info.textContent=`Player polls you entered in Today's games (${all.length} logged, ${items.length} graded, ${pend} waiting on the game or its box score). The pick is the player with the best expected karma in your list, frozen at tip-off. Bet 100 means expected karma above zero. Karma uses Real's points for the place you gave the player (10 at 1st, up to 100 from 10th) for a hit, and the miss amount (${ppLoss()}) for a miss.`;
+  if(!items.length){body.innerHTML='<p class="empty">Nothing graded yet. Open a game in Today\'s games, find its player poll, add the players from Real\'s list with their place, and the pick shows up here once the game is over and the player data updates.</p>';return}
+  const kar=i=>i.e.bet?(i.r.res==="W"?i.e.pts:-i.e.loss):0;
+  const sum=arr=>{const w=arr.filter(x=>x.r.res==="W").length,l=arr.length-w,b=arr.filter(x=>x.e.bet),bw=b.filter(x=>x.r.res==="W").length;
+    return {n:arr.length,rec:w+"-"+l,pct:arr.length?(w/arr.length*100).toFixed(1)+"%":"–",brec:bw+"-"+(b.length-bw),bpct:b.length?(bw/b.length*100).toFixed(1)+"%":"–",k:arr.reduce((a,x)=>a+kar(x),0)}};
+  const unit=u=>`<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`;
+  const line=(n,arr)=>{const t=sum(arr);return `<tr><td><b>${esc(n)}</b></td><td>${t.n}</td><td>${t.rec}</td><td>${t.pct}</td><td>${t.brec}</td><td>${t.bpct}</td><td>${unit(t.k)}</td></tr>`};
+  const stats=[...new Set(items.map(i=>i.e.stat))];
+  let html=`<h3 style="margin:8px 0 4px">Player polls</h3><div class="wrap"><table><thead><tr><th></th><th>Polls</th><th>All picks</th><th>Hit %</th><th>Bet 100 picks</th><th>Hit %</th><th>Karma from Bet 100</th></tr></thead><tbody>${stats.map(st=>line(st,items.filter(i=>i.e.stat===st))).join("")}${line("All",items)}</tbody></table></div>`;
+  const days={};items.forEach(i=>{const d=days[i.date]=days[i.date]||[];d.push(i)});
+  html+=`<h3 style="margin:18px 0 4px">By day</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Polls</th><th>All picks</th><th>Bet 100</th><th>Karma</th></tr></thead><tbody>`+
+    Object.keys(days).sort().reverse().slice(0,30).map(k=>{const t=sum(days[k]);return `<tr><td>${k}</td><td>${t.n}</td><td>${t.rec}</td><td>${t.brec}</td><td>${unit(t.k)}</td></tr>`}).join("")+`</tbody></table></div>`;
+  const ab=t=>t.abbr||t.name;
+  html+=`<h3 style="margin:18px 0 4px">Recent polls</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Poll</th><th>Pick</th><th>Hit chance</th><th>Result</th><th>Bet</th><th>Karma</th></tr></thead><tbody>`+
+    items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${esc(STSHORT[e.stat]||e.stat)} ${e.k}+</td><td>${esc(e.name)} <small>#${e.rank}</small></td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.r.v}</small></td><td>${e.bet?"Bet 100":"Bet 0"}</td><td>${e.bet?unit(kar(i)):"–"}</td></tr>`}).join("")+`</tbody></table></div>`;
+  body.innerHTML=html}
 function renderHist(){
   const body=$("histbody"),info=$("hinfo");if(!body)return;
   document.querySelectorAll("#hsub button").forEach(b=>b.classList.toggle("on",b.dataset.hs===HSEC));
   const CONFS=new Set(($("confs").value||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
   const inC=c=>!!(c&&CONFS.has(String(c).toLowerCase()));
-  const all=Object.values(PLOG||{});
+  if(HSEC==="player"){renderHistPlayers(body,info,inC);return}
+  const all=Object.values(PLOG||{}).filter(e=>e.kind!=="player");
   const okConf=e=>CONFS.size===0||(!e.a.conf&&!e.h.conf)||inC(e.a.conf)||inC(e.h.conf);
   const items=[];let pend=0;
   all.filter(okConf).forEach(e=>{const f=finalOf(e.gid);if(!f){pend++;return}
@@ -795,6 +871,12 @@ function parseRealFeed(j,g){
   if(out.spread===undefined&&!hasSp&&hasWin){out.winner=true;
     const hm=gm.homeMoneyline,am=gm.awayMoneyline,rh=is(gm.homeTeam,g.home),ra=is(gm.homeTeam,g.away);
     if(typeof hm==="number"&&typeof am==="number"&&(rh||ra)){const ih=impl(hm),ia=impl(am),ph=ih/(ih+ia);out.pHome=rh?ph:1-ph;out.mlHome=rh?hm:am;out.mlAway=rh?am:hm}}
+  const pps=[];posts.forEach(p=>{if(!p.additionalInfo||p.additionalInfo.type!=="player")return;
+    const tx=((p.content&&p.content.nodes)||[]).map(n=>(n.children||[]).map(c=>c.text||"").join("")).join(" ");
+    const mm=tx.match(/(\d+)\s*\+?\s*(points?|pts|rebounds?|reb|assists?|ast|3-?pointers?|three-?pointers?|threes|3s)\b/i);if(!mm)return;
+    const w=mm[2].toLowerCase(),stat=/^(point|pts)/.test(w)?"Points":/^reb/.test(w)?"Rebounds":/^ass|^ast/.test(w)?"Assists":"3-pointers made";
+    if(!pps.some(x=>x.stat===stat&&x.k===+mm[1]))pps.push({stat,k:+mm[1],pid:p.additionalInfo.pollId||null})});
+  if(pps.length)out.pp=pps;
   return out}
 async function realLoad(games,force){
   if(RLOFF||RLBUSY)return;
@@ -849,6 +931,15 @@ $("dpsum").addEventListener("click",e=>{const b=e.target.closest("button[data-op
   else{$("pgame").value="";$("pa").value=en.a;$("ph").value=en.h;$("pa").dispatchEvent(new Event("input"))}});
 $("today").addEventListener("click",e=>{const tr=e.target.closest("tr.gm");if(!tr)return;const id=tr.dataset.gid,nx=tr.nextElementSibling,op=!TOPEN.has(id);
   op?TOPEN.add(id):TOPEN.delete(id);if(nx)nx.hidden=!op;const c=tr.querySelector(".car");if(c)c.textContent=op?"▾":"▸"});
+$("today").addEventListener("click",e=>{
+  const ab=e.target.closest("button[data-pa]"),xb=e.target.closest("button[data-px]");if(!ab&&!xb)return;
+  const box=e.target.closest(".gpp");if(!box)return;const g=SCHED&&SCHED.games.find(x=>String(x.id)===box.dataset.gid);if(!g)return;
+  const key=box.dataset.key,cur=((DP[g.id]&&DP[g.id].pp&&DP[g.id].pp[key])||[]).map(x=>({...x}));
+  if(xb){ppSave(g,key,cur.filter(c=>String(c.pid)!==xb.dataset.px));renderToday();return}
+  const msg=box.querySelector(".ppmsg"),pl=ppFindPlayer(g,box.querySelector(".ppn").value);
+  if(!pl){msg.textContent=roster.length?"Pick a name from the list (or type it fully).":"Player data not loaded yet.";return}
+  const rk=Math.max(1,parseInt(box.querySelector(".ppr").value)||cur.length+1);
+  ppSave(g,key,cur.filter(c=>c.pid!==pl.pid).concat([{pid:pl.pid,rank:rk,name:pl.name}]));renderToday()});
 $("today").addEventListener("change",e=>{const i=e.target.closest("input.lnin");if(!i)return;const g=SCHED&&SCHED.games.find(x=>x.id===i.dataset.gid);if(!g)return;
   const v=i.value.trim().replace(/^\+/,"");setPollLine(g,i.dataset.f,isNaN(parseFloat(v))?"":v);renderToday()});
 $("dpclear").onclick=()=>{DP={};ghForce=true;saveDP();loadFields();loadPC();renderPC();renderDPsum()};
