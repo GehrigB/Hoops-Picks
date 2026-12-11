@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v57 (early/late slates when more than 10 games)</p>
+<p class="note" id="ver">Page version: v58 (women's winner polls posted as an empty Spread poll)</p>
 </main>
 
 <script>
@@ -915,7 +915,8 @@ function parseRealFeed(j,g){
   const ou=parseFloat(gm.overUnder);if(hasTo&&!isNaN(ou))out.total=ou;
   // a pick-the-winner poll with no spread poll yet (common for women's games early in the day)
   const hasWin=posts.some(p=>/winner|moneyline/i.test(p.header||"")||((p.additionalInfo||{}).type==="gamewinner"&&!/spread/i.test(p.header||"")));
-  if(out.spread===undefined&&!hasSp&&hasWin){out.winner=true;
+  const noLine=hasSp&&(isNaN(ps)||ps===null)&&posts.some(p=>(p.additionalInfo||{}).type==="gamewinner");   // Real posts the "Spread" poll before it has a line: it is only a pick-the-winner poll until then
+  if(out.spread===undefined&&((!hasSp&&hasWin)||noLine)){out.winner=true;
     const hm=gm.homeMoneyline,am=gm.awayMoneyline,rh=is(gm.homeTeam,g.home),ra=is(gm.homeTeam,g.away);
     if(typeof hm==="number"&&typeof am==="number"&&(rh||ra)){const ih=impl(hm),ia=impl(am),ph=ih/(ih+ia);out.pHome=rh?ph:1-ph;out.mlHome=rh?hm:am;out.mlAway=rh?am:hm}}
   const pps=[];posts.forEach(p=>{if(!p.additionalInfo||p.additionalInfo.type!=="player")return;
