@@ -42,6 +42,7 @@ th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-
 th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 .x{padding:2px 8px}
 .lnin{width:5.5em;padding:3px 5px}
+.lnin.auto{color:var(--acc);font-style:italic}
 .note{color:var(--mute);font-size:12.5px;margin-top:18px}
 .sug{position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:8px;margin-top:2px;max-height:250px;overflow:auto}
 .sug button{display:block;width:100%;text-align:left;border:0;border-radius:0;padding:8px 10px;background:transparent}
@@ -79,7 +80,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <details id="syncbox" style="margin-bottom:8px"><summary>Sync poll lines across devices <small id="syncst" class="empty"></small></summary>
 <p class="hint">Your typed Real lines are saved in your GitHub repo (data files), so every browser and phone sees the same ones. Reading works for anyone who can open the repo. To save from a device, paste a GitHub token once on that device: GitHub, Settings, Developer settings, Fine-grained tokens, only this repository, permission "Contents: Read and write". The token stays in this browser only.</p>
 <div class="row"><label>Repo <input id="ghrepo" size="22" placeholder="GehrigB/Hoops-Picks"></label> <label>Token <input id="ghtok" type="password" size="22" placeholder="github_pat_..."></label> <button id="ghsave" type="button">Save and sync</button> <button id="ghnow" type="button">Sync now</button> <button id="ghoff" type="button" class="x">Remove token</button></div></details>
-<div class="tabs" id="daybar" style="margin-bottom:8px"><button id="dy-0" class="on" type="button">Today</button><button id="dy-1" type="button">Tomorrow</button><button id="bktog" type="button" style="margin-left:auto">Book lines: off</button></div>
+<div class="tabs" id="daybar" style="margin-bottom:8px"><button id="dy-0" class="on" type="button">Today</button><button id="dy-1" type="button">Tomorrow</button><button id="rlbtn" type="button" style="margin-left:auto">Real lines: on</button><button id="bktog" type="button">Book lines: off</button></div>
 <p class="empty" id="tinfo" style="margin-top:0">Loading today's games…</p>
 <label for="confs" style="margin-top:0">Show games involving these conferences (Torvik codes, comma-separated)</label>
 <input id="confs" value="ACC, B10, B12, SEC, BE, P12" style="max-width:420px">
@@ -188,7 +189,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v39 (history from your Real polls)</p>
+<p class="note" id="ver">Page version: v40 (Real lines read automatically)</p>
 </main>
 
 <script>
@@ -533,8 +534,10 @@ function renderToday(){
       if(used==="espn"&&espnV!==null&&espnV!==undefined)parts.push(`<b>ESPN ${kind==="spread"?sgn(espnV):espnV}</b>`);
       BOOKS.forEach(([k,tag])=>{const L=ol[k]&&ol[k][kind];if(!L)return;const txt=`${tag} ${kind==="spread"?sgn(L.pt):L.pt}`;parts.push(k===used?`<b>${txt}</b>`:txt)});
       return parts.length?`<br><small>${parts.join(" · ")}</small>`:""};
-    const dpe=dpGet(g.id),pv=f=>{const v=dpe&&dpe.m&&dpe.m[f];const n=parseFloat(v);return isNaN(n)?null:n};
-    const inp=(f,ph)=>`<input class="lnin" data-gid="${esc(g.id)}" data-f="${f}" value="${esc((dpe&&dpe.m&&dpe.m[f])||"")}" placeholder="${ph}" inputmode="decimal" size="6">`;
+    const dpe=dpGet(g.id),kd=f=>f==="sppoll"?"spread":"total";
+    const pv=f=>{const v=dpe&&dpe.m&&dpe.m[f];const n=parseFloat(v);if(!isNaN(n))return n;return autoLine(g.id,kd(f))};
+    const inp=(f,ph)=>{const mv=dpe&&dpe.m&&dpe.m[f],a=autoLine(g.id,kd(f)),au=!mv&&a!==null;
+      return `<input class="lnin${au?" auto":""}" data-gid="${esc(g.id)}" data-f="${f}" value="${esc(mv||(au?String(a):""))}" placeholder="${ph}" inputmode="decimal" size="6"${au?' title="Read from Real. Type a number to override it."':""}>`};
     const spread=pv("sppoll"),total=pv("topoll");
     const lg={sp:null,to:null};
     const ac=a&&a.conf||null,hc=h&&h.conf||null;
@@ -561,6 +564,7 @@ function renderToday(){
   });
   const shown=rows.filter(Boolean);
   shown.sort((x,y)=>x.t-y.t);
+  try{realLoad(games);const nR=games.filter(g=>RL[g.id]&&(typeof RL[g.id].spread==="number"||typeof RL[g.id].total==="number")).length;if(!RLOFF)info.textContent+=` Lines marked in color come straight from Real's own polls (${nR} of ${games.length} games so far); type a number in a box to replace one.`}catch(e){}
   body.innerHTML=shown.length?shown.map(r=>r.html).join(""):'<tr><td colspan="8" class="empty">No games involving the selected conferences found for '+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day":"today")+'.</td></tr>';
   {const nd=$("noodds"),unm=ODDS?ODDS.events.filter(e=>!usedEv.has(e.id)&&dayKey(new Date(e.commence_time))===key).map(e=>`${e.away_team} @ ${e.home_team}`):[];
    nd.hidden=!noOdds.length;if(noOdds.length){$("nosum").textContent=`${noOdds.length} game${noOdds.length>1?"s":""} without odds (why)`;
@@ -721,6 +725,32 @@ $("pclist").addEventListener("click",e=>{const b=e.target.closest("button[data-r
 ["pstat","pk"].forEach(i=>$(i).addEventListener("input",()=>{loadPC();renderPC()}));
 $("pmiss").addEventListener("input",()=>{renderPC();renderDPsum()});
 renderPC();
+/* ---------- Real's own poll lines, read from Real's public game feed ---------- */
+let RL={};try{RL=JSON.parse(localStorage.getItem(LK("hp-real"))||"{}")||{}}catch(e){RL={}}
+let RLBUSY=false,RLOFF=false;try{RLOFF=localStorage.getItem("hp-realoff")==="1"}catch(e){}
+const realUrl=id=>"https://web.realapp.com/games/"+id+"/sport/"+(LG==="w"?"ncaaw":"ncaam")+"/feed?version=2&view=recent&viewFrame=default";
+function autoLine(gid,kind){try{const r=RL[gid];if(!r||RLOFF)return null;const v=r[kind];return typeof v==="number"?v:null}catch(e){return null}}
+function parseRealFeed(j,g){
+  const gm=j&&j.game;if(!gm)return null;const out={ts:Date.now()},posts=j.posts||[];
+  const hasSp=posts.some(p=>/spread/i.test(p.header||"")),hasTo=posts.some(p=>/total|over/i.test(p.header||""));
+  const teamOf=id=>id===gm.homeTeamId?gm.homeTeam:id===gm.awayTeamId?gm.awayTeam:null;
+  const is=(t,e)=>!!(t&&(teamMatch(e.name,t.name)||teamMatch(e.name,t.displayName)||(t.key&&e.abbr&&String(t.key).toLowerCase()===String(e.abbr).toLowerCase())));
+  const fav=teamOf(gm.spreadTeamId),ps=parseFloat(gm.pointSpread);
+  if(hasSp&&fav&&!isNaN(ps)){const m=Math.abs(ps);if(is(fav,g.home))out.spread=m?-m:0;else if(is(fav,g.away))out.spread=m}   // home team's line
+  const ou=parseFloat(gm.overUnder);if(hasTo&&!isNaN(ou))out.total=ou;
+  return out}
+async function realLoad(games,force){
+  if(RLOFF||RLBUSY)return;
+  const todo=games.filter(g=>g.state==="pre"&&(force||!RL[g.id]||Date.now()-RL[g.id].ts>(RL[g.id].none?10:20)*60e3));
+  if(!todo.length)return;RLBUSY=true;let n=0;
+  for(const g of todo){
+    try{const r=await fetch(realUrl(g.id),{credentials:"omit"});
+      if(!r.ok)RL[g.id]={ts:Date.now(),none:true};else RL[g.id]=parseRealFeed(await r.json(),g)||{ts:Date.now(),none:true}}
+    catch(e){RL[g.id]={ts:Date.now(),none:true}}
+    if(++n%6===0)try{localStorage.setItem(LK("hp-real"),JSON.stringify(RL))}catch(e){}
+    await new Promise(r=>setTimeout(r,150))}
+  try{localStorage.setItem(LK("hp-real"),JSON.stringify(RL))}catch(e){}
+  RLBUSY=false;renderToday();try{loadFields()}catch(e){}}
 /* ---------- polls entered for the day: saved per game for 24 hours ---------- */
 const MFIELDS=["sppoll","spo1","spo2","topoll","topo1","topo2"];
 let DP={};try{DP=JSON.parse(localStorage.getItem(LK("hp-dpolls"))||"{}")||{}}catch(e){DP={}}
@@ -731,7 +761,8 @@ function dpEntry(){const k=gkey();if(!k)return null;
   if(!DP[k])DP[k]={ts:Date.now(),m:{},pp:{}};
   const e=DP[k];e.ts=Date.now();e.a=$("pa").value.trim();e.h=$("ph").value.trim();e.gid=$("pgame").value||"";return e}
 function saveFields(){const e=dpEntry();if(!e)return;e.m={};MFIELDS.forEach(f=>{const v=$(f).value;if(v!=="")e.m[f]=v});saveDP();renderDPsum()}
-function loadFields(){const e=DP[gkey()];MFIELDS.forEach(f=>$(f).value=(e&&e.m&&e.m[f])||"")}
+function loadFields(){const e=DP[gkey()];MFIELDS.forEach(f=>$(f).value=(e&&e.m&&e.m[f])||"");
+  const gid=$("pgame").value;if(gid)["sppoll","topoll"].forEach(f=>{if(!$(f).value){const a=autoLine(gid,f==="sppoll"?"spread":"total");if(a!==null)$(f).value=a}})}
 const pcKey=()=>$("pstat").value+"|"+$("pk").value;
 function loadPC(){const e=DP[gkey()];PC=e&&e.pp&&e.pp[pcKey()]?e.pp[pcKey()].map(x=>({...x})):[];$("prank").value=PC.length+1}
 function savePC(){const e=dpEntry();if(!e)return;if(PC.length)e.pp[pcKey()]=PC.map(x=>({...x}));else delete e.pp[pcKey()];saveDP();renderDPsum()}
@@ -974,6 +1005,8 @@ try{const b=localStorage.getItem(LK("hp-pbk"));if(b&&[...$("pbk").options].some(
 $("pbk").addEventListener("change",()=>{try{localStorage.setItem(LK("hp-pbk"),$("pbk").value)}catch(e){}});
 renderEV();
 $("confs").addEventListener("input",()=>{if(!$("tab-hist").hidden)renderHist()});
+const syncRL=()=>{$("rlbtn").textContent="Real lines: "+(RLOFF?"off":"on");$("rlbtn").classList.toggle("on",!RLOFF)};syncRL();
+$("rlbtn").onclick=()=>{RLOFF=!RLOFF;try{localStorage.setItem("hp-realoff",RLOFF?"1":"0")}catch(e){}syncRL();if(!RLOFF){RL={};}renderToday()};
 const syncBK=()=>{$("bktog").textContent="Book lines: "+(SHOWBK?"on":"off");$("bktog").classList.toggle("on",SHOWBK)};syncBK();
 $("bktog").onclick=()=>{SHOWBK=!SHOWBK;try{localStorage.setItem("hp-showbk",SHOWBK?"1":"0")}catch(e){}syncBK();renderToday()};
 [0,1].forEach(n=>$("dy-"+n).onclick=()=>{DAYOFF=n;renderToday()});
