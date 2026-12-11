@@ -728,7 +728,7 @@ renderPC();
 /* ---------- Real's own poll lines, read from Real's public game feed ---------- */
 let RL={};try{RL=JSON.parse(localStorage.getItem(LK("hp-real"))||"{}")||{}}catch(e){RL={}}
 let RLBUSY=false,RLOFF=false;try{RLOFF=localStorage.getItem("hp-realoff")==="1"}catch(e){}
-const realUrl=id=>"https://web.realapp.com/games/"+id+"/sport/"+(LG==="w"?"ncaaw":"ncaam")+"/feed?version=2&view=recent&viewFrame=default";
+const realUrl=id=>"https://web.realapp.com/games/"+id+"/sport/"+(LG==="w"?"wcbb":"ncaam")+"/feed?version=2&view=recent&viewFrame=default";
 function autoLine(gid,kind){try{const r=RL[gid];if(!r||RLOFF)return null;const v=r[kind];return typeof v==="number"?v:null}catch(e){return null}}
 function parseRealFeed(j,g){
   const gm=j&&j.game;if(!gm)return null;const out={ts:Date.now()},posts=j.posts||[];
