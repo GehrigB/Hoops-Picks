@@ -161,6 +161,94 @@ def load_games(today):
     return games
 
 
+# ---------- Real player polls: where each player placed ----------
+REAL = "https://web.realapp.com"
+REAL_SPORT = "ncaaw" if WOMEN else "ncaam"
+STAT_RE = re.compile(r"(\d+)\s*\+?\s*(points?|pts|rebounds?|reb|assists?|ast|3-?pointers?|three-?pointers?|threes|3s)\b", re.I)
+
+
+def stat_of(word):
+    w = word.lower()
+    if w.startswith(("point", "pts")):
+        return "Points"
+    if w.startswith("reb"):
+        return "Rebounds"
+    if w.startswith(("ass", "ast")):
+        return "Assists"
+    return "3-pointers made"
+
+
+def pkey(name):
+    return re.sub(r"[^a-z]", "", (name or "").lower())
+
+
+def harvest_placements(games):
+    """Once a game has tipped off, Real shows how many votes each player got in its player polls.
+    Save each player's place so the site can use the average place before the next poll locks."""
+    fp = DATA / f"placements{SFX}.json"
+    db = json.loads(fp.read_text()) if fp.exists() else {}
+    polls, players = db.setdefault("polls", {}), db.setdefault("players", {})
+    new_polls = tried = 0
+    for g in games:
+        recent = False
+        try:   # a game that ended in the last hours may still have its polls up
+            st = datetime.datetime.fromisoformat(g["start"].replace("Z", "+00:00"))
+            recent = (datetime.datetime.now(datetime.timezone.utc) - st).total_seconds() < 7 * 3600
+        except Exception:
+            pass
+        if g.get("state") != "in" and not (g.get("state") == "post" and recent):
+            continue
+        tried += 1
+        feed = get(f"{REAL}/games/{g['id']}/sport/{REAL_SPORT}/feed?version=2&view=recent&viewFrame=default")
+        time.sleep(0.4)
+        if not feed:
+            continue
+        for post in feed.get("posts") or []:
+            info = post.get("additionalInfo") or {}
+            pid = info.get("pollId")
+            if info.get("type") != "player" or not pid or str(pid) in polls:
+                continue
+            text = " ".join(c.get("text", "") for n in (post.get("content") or {}).get("nodes", [])
+                            for c in (n.get("children") or []))
+            m = STAT_RE.search(text)
+            if not m:
+                continue
+            res = get(f"{REAL}/polls/{pid}/results")
+            time.sleep(0.4)
+            rows = (res or {}).get("results") or []
+            if not rows:
+                continue
+            stat, k = stat_of(m.group(2)), int(m.group(1))
+            for r in rows:
+                pl = r.get("player")
+                try:
+                    rank = int(r.get("rank"))
+                except (TypeError, ValueError):
+                    continue
+                if not pl:
+                    continue   # the "No one" row
+                name = r.get("label") or ((pl.get("firstName") or "") + " " + (pl.get("lastName") or "")).strip()
+                key = pkey(name)
+                if not key:
+                    continue
+                rec = players.setdefault(key, {"name": name, "n": 0, "sum": 0, "s": {}, "last": []})
+                rec["tid"] = pl.get("teamId")
+                rec["n"] += 1
+                rec["sum"] += rank
+                st = rec["s"].setdefault(stat, [0, 0])
+                st[0] += 1
+                st[1] += rank
+                rec["last"] = (rec["last"] + [rank])[-10:]
+            polls[str(pid)] = {"gid": g["id"], "stat": stat, "k": k, "n": len(rows)}
+            new_polls += 1
+    if len(polls) > 4000:
+        for old in list(polls)[:len(polls) - 4000]:
+            del polls[old]
+    db["updated"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    fp.write_text(json.dumps(db, separators=(",", ":")))
+    print(f"PLACEMENTS games checked: {tried}, new polls saved: {new_polls}, polls kept: {len(polls)}, players: {len(players)}")
+
+
 def league_avg(ratings):
     """Men's keeps the fixed 107.1; women's uses the average adjusted offense of the loaded teams."""
     if WOMEN and len(ratings) >= 50:
@@ -238,6 +326,10 @@ def main():
     hp.write_text(json.dumps(hist, separators=(",", ":")))
     print(f"HISTORY teams rated: {len(ratings)}, snapshots saved this run: {snaps}, "
           f"new final scores: {finals}, games tracked: {tracked}, finished: {done}")
+    try:
+        harvest_placements(games)
+    except Exception as e:   # never let this stop the schedule and history from saving
+        print(f"PLACEMENTS skipped: {e}")
     if not games:
         msg = "No games found. See the log above."
         if WOMEN:
