@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v60 (FC soccer mode)</p>
+<p class="note" id="ver">Page version: v61 (FC matches load automatically)</p>
 </main>
 
 <script>
@@ -1323,7 +1323,7 @@ function fcRender(quiet){
   const sel=$("fcl");if(sel){const ls=[...new Set(all.map(g=>g.conf))].sort();const cur=sel.value||FCSEL;sel.innerHTML='<option value="ALL">All leagues</option>'+ls.map(l=>`<option value="${esc(l)}">${esc(FCL[l]?FCL[l][0]:l)}</option>`).join("");sel.value=ls.includes(cur)||cur==="ALL"?cur:"ALL";FCSEL=sel.value}
   const games=all.filter(g=>dayKey(new Date(g.dt))===key&&(FCSEL==="ALL"||g.conf===FCSEL)).sort((x,y)=>new Date(x.dt)-new Date(y.dt));
   const days=[...new Set(all.map(g=>dayKey(new Date(g.dt))))].sort();
-  info.textContent=all.length?`${games.length} matches ${DAYOFF?"tomorrow":"today"}. Match lists loaded for: ${days.join(", ")||"nothing"}. Winner chances come from Real's own odds${FCODDS?" blended with the sportsbooks where loaded":""}; total goals and both-teams-score are worked out from them with a goals model. A pick only shows when Real has that poll up.`:"No matches yet. Paste Real's match list below (steps in the box).";
+  info.textContent=all.length?`${games.length} matches ${DAYOFF?"tomorrow":"today"}. Match lists loaded for: ${days.join(", ")||"nothing"}. Winner chances come from Real's own odds${FCODDS?" blended with the sportsbooks where loaded":""}; total goals and both-teams-score are worked out from them with a goals model. A pick only shows when Real has that poll up.`:"No matches yet. The scheduled job (Actions, Update FC matches) finds them automatically; the first runs take a while to scan Real's match ids. Until then you can paste a list below.";
   if(!games.length){body.innerHTML="";if(!quiet)try{fcLoadFeeds()}catch(e){}return}
   const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(FCMB[x.g]||0)}">${esc(x.lab)} · ${x.bet?"100":(FCMB[x.g]||0)}</span>`:"";
   const rows=games.map(g=>{
@@ -1396,7 +1396,7 @@ function fcInit(){
   const cl=document.querySelector('label[for="confs"]');if(cl)cl.hidden=true;
   const sb=document.querySelector(".sub");if(sb)sb.textContent="Soccer picks from Real's odds and the sportsbooks, with a goals model for totals and both-teams-score.";
   const bx=document.createElement("div");bx.id="fcbox";
-  bx.innerHTML=`<details id="fcpaste"${Object.keys(FCG).length?"":" open"} style="margin:8px 0"><summary style="cursor:pointer">Add Real's match list (needed once per day)</summary>
+  bx.innerHTML=`<details id="fcpaste"${Object.keys(FCG).length?"":" open"} style="margin:8px 0"><summary style="cursor:pointer">Add Real's match list by hand (only a backup; matches normally load by themselves)</summary>
 <p class="hint">Real only gives the match list to a signed-in browser, so you copy it yourself: open <b>web.realapp.com</b>, go to FC, press F12, open the <b>Network</b> tab, reload, click the request named <b>next</b>, open its <b>Response</b> tab, select all, copy, and paste here. It contains no passwords or tokens. One paste covers one day; paste again for another day.</p>
 <textarea id="fctxt" rows="3" style="width:100%" placeholder="Paste the response here"></textarea>
 <div class="btns"><button class="p" id="fcadd" type="button">Add matches</button><button id="fcreload" type="button">Reload polls</button><button id="fcclr" type="button">Clear all matches</button></div><p class="empty" id="fcst"></p></details>
@@ -1409,7 +1409,15 @@ function fcInit(){
   $("today").addEventListener("change",e=>{const s=e.target.closest("select.fcmb");if(!s)return;FCMB[s.dataset.gid]=parseInt(s.value)||0;fcSave();fcRender(true)});
   const so=document.querySelector("#oddsbox summary");if(so)so.textContent="Sportsbook odds for FC (optional, your own free key; costs about 2 credits per league per refresh)";
   setInterval(()=>{if(!document.hidden&&!$("tab-today").hidden)fcLoadFeeds()},120000);
+  fcServer();setInterval(()=>{if(!document.hidden)fcServer()},600000);
   fcRender()}
+let FCSRV=null;
+async function fcServer(){   // matches found automatically by the scheduled job
+  try{const r=await fetch("data/fc_games.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;const j=await r.json();let n=0;
+    Object.values(j.games||{}).forEach(g=>{if(!g||!g.id||!g.h||!g.a)return;const o={id:String(g.id),conf:g.conf,h:g.h,a:g.a,hk:g.hk,ak:g.ak,dt:g.dt,st:g.st,ou:g.ou,ml:(g.ml||[]).map(x=>typeof x==="number"?x:null),ts:Date.now()};
+      if(typeof g.hs==="number"&&typeof g.as==="number"&&fcIsFinal(g.st))FCFIN[o.id]={h:g.hs,a:g.as};
+      const old=FCG[o.id]||{};FCG[o.id]=Object.assign(old,o,{ou:o.ou!=null?o.ou:old.ou,ml:o.ml.every(x=>x!=null)?o.ml:old.ml});n++});
+    FCSRV={updated:j.updated,n,known:Object.keys(j.seen||{}).length,blocked:j.blocked};fcSave();fcRender(true)}catch(e){}}
 
 if(LG==="f")try{fcInit()}catch(e){console.error(e)}
 showTab((location.hash||"").slice(1));
