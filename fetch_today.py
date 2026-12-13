@@ -219,6 +219,7 @@ def harvest_placements(games):
             if not rows:
                 continue
             stat, k = stat_of(m.group(2)), int(m.group(1))
+            placed = {}
             for r in rows:
                 pl = r.get("player")
                 try:
@@ -239,10 +240,13 @@ def harvest_placements(games):
                 st[0] += 1
                 st[1] += rank
                 rec["last"] = (rec["last"] + [rank])[-10:]
-            polls[str(pid)] = {"gid": g["id"], "stat": stat, "k": k, "n": len(rows)}
+                rec.setdefault("r", {})[stat] = (rec["r"].get(stat, []) + [rank])[-20:]   # recent places in this stat's polls
+                placed[key] = rank
+            polls[str(pid)] = {"gid": g["id"], "stat": stat, "k": k, "n": len(rows),
+                               "r": {kk: v for kk, v in placed.items() if v <= 25}}
             new_polls += 1
-    if len(polls) > 4000:
-        for old in list(polls)[:len(polls) - 4000]:
+    if len(polls) > 2500:
+        for old in list(polls)[:len(polls) - 2500]:
             del polls[old]
     db["updated"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     fp.write_text(json.dumps(db, separators=(",", ":")))
