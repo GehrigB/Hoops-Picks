@@ -62,6 +62,78 @@ def when(s):
     return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
+def pkey(n):
+    import re
+    return re.sub(r"[^a-z]", "", str(n or "").lower())
+
+
+def harvest(state, now):
+    """After kickoff Real may show how many votes each player got in the anytime goal / assist polls.
+    Save each player's place, so the site can project where he usually lands."""
+    fp = DATA / "placements_f.json"
+    try:
+        db = json.loads(fp.read_text()) if fp.exists() else {}
+    except Exception:
+        db = {}
+    polls, players = db.setdefault("polls", {}), db.setdefault("players", {})
+    new = tried = denied = 0
+    for gid, g in state["games"].items():
+        try:
+            d = when(g["dt"])
+        except Exception:
+            continue
+        age = (now - d).total_seconds()
+        if age < 0 or age > 8 * 3600:
+            continue
+        tried += 1
+        st, j = feed(gid)
+        time.sleep(PAUSE)
+        if st != 200 or not j:
+            continue
+        for post in j.get("posts") or []:
+            info = post.get("additionalInfo") or {}
+            pid = info.get("pollId")
+            if info.get("type") != "player" or not pid or str(pid) in polls:
+                continue
+            kind = "Assist" if "assist" in str(info.get("playType", "")).lower() else "Goal"
+            try:
+                req = urllib.request.Request(f"https://web.realapp.com/polls/{pid}/results", headers=UA)
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    res = json.load(r)
+            except urllib.error.HTTPError as e:
+                denied += 1
+                continue
+            except Exception:
+                continue
+            time.sleep(PAUSE)
+            placed = {}
+            for row in (res or {}).get("results") or []:
+                pl = row.get("player")
+                try:
+                    rank = int(row.get("rank"))
+                except (TypeError, ValueError):
+                    continue
+                if not pl:
+                    continue
+                name = row.get("label") or ((pl.get("firstName") or "") + " " + (pl.get("lastName") or "")).strip()
+                key = pkey(name)
+                if not key:
+                    continue
+                rec = players.setdefault(key, {"name": name, "r": {}})
+                rec["tid"] = pl.get("teamId")
+                rec["r"][kind] = (rec["r"].get(kind, []) + [rank])[-20:]
+                placed[key] = rank
+            if placed:
+                polls[str(pid)] = {"gid": gid, "stat": kind, "r": {k: v for k, v in placed.items() if v <= 25}}
+                new += 1
+    if len(polls) > 2500:
+        for old in list(polls)[:len(polls) - 2500]:
+            del polls[old]
+    db["updated"] = now.isoformat()
+    fp.write_text(json.dumps(db, separators=(",", ":")))
+    print(f"PLACEMENTS matches checked {tried}, new polls {new}, results refused {denied}, players {len(players)}")
+
+
 def main():
     DATA.mkdir(exist_ok=True)
     state = {"cursor": {}, "seen": {}, "games": {}, "blocks": BLOCKS}
@@ -121,6 +193,10 @@ def main():
             state["seen"][gid] = g["dt"]
             state["games"][gid] = g
         time.sleep(PAUSE)
+    try:
+        harvest(state, now)
+    except Exception as e:
+        print("harvest failed:", e)
     state["updated"] = now.isoformat()
     state["blocked"] = blocked
     OUT.write_text(json.dumps(state, separators=(",", ":")))
