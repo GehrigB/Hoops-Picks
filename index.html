@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v71 (FC screen cleanup)</p>
+<p class="note" id="ver">Page version: v72 (FC player prices load by themselves)</p>
 </main>
 
 <script>
@@ -1262,14 +1262,15 @@ function fcParseFeed(j){
     else if(t==="totaloverunder"||ai.isOverUnder)polls.tot=ai.pollId||1;
     else if(t==="bothteamsscore")polls.btts=ai.pollId||1;
     else if(t==="player"&&ai.isAnytimePlay){const pt=(String(ai.playType||"")+" "+String(p.header||"")).toLowerCase();if(/assist/.test(pt))polls.assist=ai.pollId||1;else if(/goal/.test(pt))polls.goal=ai.pollId||1}});
-  const out={v:3,hd:posts.map(p=>p.header||(p.additionalInfo&&p.additionalInfo.type)||"?").join(", "),ts:Date.now(),polls,ml:[gm.homeMoneyline,gm.drawMoneyline,gm.awayMoneyline].map(x=>typeof x==="number"?x:null),ou:gm.overUnder==null?null:parseFloat(gm.overUnder),st:gm.status,n:posts.length};
+  const out={v:4,hd:posts.map(p=>p.header||(p.additionalInfo&&p.additionalInfo.type)||"?").join(", "),ts:Date.now(),polls,ml:[gm.homeMoneyline,gm.drawMoneyline,gm.awayMoneyline].map(x=>typeof x==="number"?x:null),ou:gm.overUnder==null?null:parseFloat(gm.overUnder),st:gm.status,n:posts.length};
+  out.roster=(j.players||[]).filter(p=>p.position&&p.position!=="G").map(p=>({n:((p.firstName||"")+" "+(p.lastName||"")).trim(),pos:p.position,inj:/out/i.test(p.injuryStatus||"")?"O":/quest|doubt/i.test(p.injuryStatus||"")?"Q":"",t:p.teamId===gm.homeTeamId?"H":"A"}));
   const pl=j.players||[];out.out=[0,0];pl.forEach(p=>{if(/out/i.test(p.injuryStatus||"")){const hh=p.teamId===gm.homeTeamId||p.teamKey===gm.homeTeamKey;out.out[hh?0:1]++}});
   if(typeof gm.homeTeamScore==="number"&&typeof gm.awayTeamScore==="number"){out.hs=gm.homeTeamScore;out.as=gm.awayTeamScore}
   return out}
 async function fcLoadFeeds(force){
   if(FCBUSY)return;const now=Date.now();
   const todo=Object.values(FCG).filter(g=>{const s=new Date(g.dt).getTime();if(s-now>40*36e5||now-s>30*36e5)return false;if(FCFIN[g.id])return false;
-    const f=FCF[g.id];return force||!f||(!f.none&&f.v!==3)||now-f.ts>(s<now?5:10)*6e4}).sort((a,b)=>new Date(a.dt)-new Date(b.dt));
+    const f=FCF[g.id];return force||!f||(!f.none&&f.v!==4)||now-f.ts>(s<now?5:10)*6e4}).sort((a,b)=>new Date(a.dt)-new Date(b.dt));
   if(!todo.length)return;FCBUSY=true;let n=0;
   for(const g of todo){
     try{const r=await fetch(`https://web.realapp.com/games/${encodeURIComponent(g.id)}/sport/soccer/feed?version=2&view=recent&viewFrame=default`,{credentials:"omit"});
@@ -1279,7 +1280,7 @@ async function fcLoadFeeds(force){
     catch(e){FCF[g.id]={ts:Date.now(),none:true,st:"blocked or offline"}}
     if(++n%5===0){fcSave();fcRender(true)}
     await new Promise(r=>setTimeout(r,150))}
-  fcSave();FCBUSY=false;fcRender(true)}
+  fcSave();FCBUSY=false;fcRender(true);fcAuto()}
 /* Poisson helpers */
 const fcP=(k,l)=>{let p=Math.exp(-l);for(let i=1;i<=k;i++)p*=l/i;return p};
 function fcMat(lh,la){const m=[];for(let h=0;h<=10;h++){m.push([]);for(let a=0;a<=10;a++)m[h].push(fcP(h,lh)*fcP(a,la))}return m}
@@ -1334,14 +1335,19 @@ const fcSave2=()=>{try{localStorage.setItem(LK("hp-fclu"),JSON.stringify(FCLU));
 const fcSame=(a,b)=>{const x=fcKey(a),y=fcKey(b);if(!x||!y)return false;if(x===y)return true;const l=x.slice(-6),m=y.slice(-6);return (l.length>=5&&y.endsWith(l))||(m.length>=5&&x.endsWith(m))};
 // the player list for a poll: players the sportsbooks price, narrowed to FotMob's lineup when it is loaded
 function fcPlayers(g,m,kind){
-  const pp=FCPP[g.id]&&FCPP[g.id][kind];if(!pp)return [];
-  const lu=FCLU[g.id]||g.lu,P=(PLACE&&PLACE.players)||{},stat=kind==="goal"?"Goal":"Assist",hasLu=!!(lu&&lu.p&&lu.p.length);
-  let rows=Object.values(pp).map(r=>({n:r.n,p:r.p,books:r.b}));
-  if(hasLu){rows=rows.filter(r=>lu.p.some(x=>fcSame(x.n||x.name,r.n)));
-    rows.forEach(r=>{const x=lu.p.find(y=>fcSame(y.n||y.name,r.n));r.side=x.t})}
-  else if(lu&&lu.out)rows=rows.filter(r=>!lu.out.some(o=>fcSame(o.n,r.n)));
+  const ppAll=FCPP[g.id];if(!ppAll)return [];
+  const f=FCF[g.id]||{},ros=f.roster||[],P=(PLACE&&PLACE.players)||{},stat=kind==="goal"?"Goal":"Assist";
+  const info=n=>ros.find(x=>fcSame(x.n,n));
+  let rows,est=false;
+  if(ppAll[kind])rows=Object.values(ppAll[kind]).map(r=>({n:r.n,p:r.p,books:r.b}));
+  else if(kind==="assist"&&ppAll.goal){   // no assist prices: scale each player's goal chance by what his position usually does
+    est=true;const K={F:.5,M:1,D:.8};
+    rows=Object.values(ppAll.goal).map(r=>{const x=info(r.n),k=K[x&&x.pos]||.8,lam=-Math.log(1-Math.min(.9,r.p));return {n:r.n,p:Math.min(.5,1-Math.exp(-lam*k)),books:r.b}})}
+  else return [];
+  rows=rows.filter(r=>{const x=info(r.n);return !(x&&x.inj==="O")});     // Real marks him out
+  rows.forEach(r=>{const x=info(r.n);r.side=x?x.t:null;r.q=x&&x.inj==="Q";r.est=est});
   rows.sort((a,b)=>b.p-a.p);
-  rows.forEach((r,i)=>{const e=expPts(P[fcKey(r.n)],stat,ptsFor(i+2));r.pts=e.pts;r.hist=e.n;r.avg=e.avg;r.ev=r.p*r.pts;r.lu=hasLu});
+  rows.forEach((r,i)=>{const e=expPts(P[fcKey(r.n)],stat,ptsFor(i+2));r.pts=e.pts;r.hist=e.n;r.avg=e.avg;r.ev=r.p*r.pts});
   return rows.sort((a,b)=>b.ev-a.ev)}
 function fcActual(e){try{const pl=PLACE&&PLACE.polls&&e.pollId&&PLACE.polls[String(e.pollId)];if(pl&&pl.r){const r=pl.r[fcKey(e.name)];return {pts:r?ptsFor(r):100,place:r||null}}}catch(x){}return {pts:e.pts,place:null,est:true}}
 function fcScored(e,f){const g=FCG[e.gid],sc=g&&g.sc;if(!sc)return null;const k=fcKey(e.name),last=k.slice(-6);
@@ -1389,8 +1395,8 @@ function fcRender(quiet){
       cell("Both teams score",m?pc(m.btts)+" yes":"—")+
       cell("Both-score pick",pc2("b",pk.btts))+
       (f.out&&(f.out[0]||f.out[1])?cell("Players out",`${esc(fcAb(g.h,g.hk))} ${f.out[0]} · ${esc(fcAb(g.a,g.ak))} ${f.out[1]}`):"")+
-      ["pgoal","passist"].map(k=>{const x=pk[k];return x?`<div style="grid-column:1/-1"><span class="gl">${k==="pgoal"?"Anytime goal":"Anytime assist"} poll (pick one player, a miss costs nothing)${(FCLU[g.id]||g.lu)&&(FCLU[g.id]||g.lu).p&&(FCLU[g.id]||g.lu).p.length?" · "+esc((FCLU[g.id]||g.lu).type||"")+" lineup":" · no lineup loaded, so players who may not start are included"}</span>`+x.rows.map((r,i)=>`<div>${i===0?"★ ":""}<b>${esc(r.n)}</b> <small>${r.side?esc(r.side==="H"?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" · ":""}${(r.p*100).toFixed(0)}% to ${k==="pgoal"?"score":"assist"} (sportsbook blend) · ${r.avg!=null?"usually places "+r.avg.toFixed(1)+" ("+r.hist+" polls)":"no poll history, estimated"} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")+`</div>`:""}).join("")+
-      ((!pk.pgoal&&!pk.passist)?cell("Player picks: why none",`<small class="empty">Real polls: goal ${f.polls&&f.polls.goal?"yes":"not found"}, assist ${f.polls&&f.polls.assist?"yes":"not found"}${!f.ts?" (feed not loaded yet)":f.none?" (Real feed error: "+esc(f.st)+")":" (feed has: "+esc(f.hd||"nothing")+")"} · Sportsbook player prices: ${FCPP[g.id]?(FCPP[g.id].goal?"goal yes":"goal none")+", "+(FCPP[g.id].assist?"assist yes":"assist none"):"not loaded (press Load player prices)"} · Lineup: ${(FCLU[g.id]||g.lu)?"loaded":"not loaded (optional)"}</small>`):"")+
+      ["pgoal","passist"].map(k=>{const x=pk[k];return x?`<div style="grid-column:1/-1"><span class="gl">${k==="pgoal"?"Anytime goal":"Anytime assist"} poll (pick one player, a miss costs nothing)</span>`+x.rows.map((r,i)=>`<div>${i===0?"★ ":""}<b>${esc(r.n)}</b> <small>${r.side?esc(r.side==="H"?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" · ":""}${(r.p*100).toFixed(0)}% to ${k==="pgoal"?"score":"assist"} (${r.est?"estimated from goal prices":"sportsbook blend"})${r.q?" · doubtful":""} · ${r.avg!=null?"usually places "+r.avg.toFixed(1)+" ("+r.hist+" polls)":"no poll history, estimated"} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")+`</div>`:""}).join("")+
+      ((!pk.pgoal&&!pk.passist)?cell("Player picks: why none",`<small class="empty">Real polls: goal ${f.polls&&f.polls.goal?"yes":"not found"}, assist ${f.polls&&f.polls.assist?"yes":"not found"}${!f.ts?" (feed not loaded yet)":f.none?" (Real feed error: "+esc(f.st)+")":" (feed has: "+esc(f.hd||"nothing")+")"} · Sportsbook player prices: ${FCPP[g.id]?(FCPP[g.id].goal?"goal yes":"goal none")+", "+(FCPP[g.id].assist?"assist yes":"assist none"):(OKEY?"loading automatically":"needs your Odds API key")}</small>`):"")+
       (g.lu&&g.lu.out&&g.lu.out.length?cell("Out or doubtful",g.lu.out.slice(0,8).map(o=>esc(o.n)).join(", ")):"")+
 +`</div>`;
     const started=!fin&&new Date(g.dt).getTime()<=Date.now();   // once a match starts the picks leave the screen (they stay saved in History)
@@ -1398,7 +1404,7 @@ function fcRender(quiet){
     return `<tr class="gm" data-gid="${esc(g.id)}"><td>${tm}</td><td><span class="car">${op?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${op?"":" hidden"}><td colspan="2">${det}</td></tr>`});
   if(FCST)info.textContent+=` ${FCST} match${FCST>1?"es":""} already started or finished and ${FCST>1?"are":"is"} hidden.`;
   body.innerHTML=rows.join("");
-  if(!quiet)try{fcLoadFeeds()}catch(e){}}
+  if(!quiet){try{fcLoadFeeds()}catch(e){}try{fcAuto()}catch(e){}}}
 function fcGrade(e,f){
   const t=f.h+f.a;
   if(e.kind==="win"){const r=f.h>f.a?"H":f.h<f.a?"A":"D";return r===e.bs?"W":"L"}
@@ -1463,10 +1469,11 @@ function fcAddLineups(txt){let j;try{j=JSON.parse(txt)}catch(e){return "That is 
   let n=0;Object.keys(j||{}).forEach(k=>{if(FCG[k]&&j[k]&&j[k].p&&j[k].p.length){FCLU[k]=Object.assign(j[k],{ts:Date.now()});n++}});fcSave2();return n?`Lineups added for ${n} matches.`:"No lineups found in that text."}
 function fcBookEvent(g){if(!FCODDS||!FCODDS.events)return null;return FCODDS.events.find(x=>x.league===g.conf&&teamMatch(g.h,x.home_team)&&teamMatch(g.a,x.away_team))}
 async function fcPlayerPrices(){
-  if(!OKEY){$("ostat").textContent="Paste your Odds API key first.";return}
+  if(!OKEY)return
   const now=Date.now(),keyD=[0,1].map(n=>dayKey(new Date(now+n*864e5)));
-  const todo=Object.values(FCG).filter(g=>new Date(g.dt).getTime()>now&&keyD.includes(dayKey(new Date(g.dt)))&&fcBookEvent(g)&&FCF[g.id]&&FCF[g.id].polls&&(FCF[g.id].polls.goal||FCF[g.id].polls.assist));
-  if(!todo.length){$("ostat").textContent="Nothing to load: press Refresh odds first, and it needs matches that have goal or assist polls up in Real.";return}
+  const todo=Object.values(FCG).filter(g=>new Date(g.dt).getTime()>now&&keyD.includes(dayKey(new Date(g.dt)))&&fcBookEvent(g)&&FCF[g.id]&&FCF[g.id].polls&&(FCF[g.id].polls.goal||FCF[g.id].polls.assist)&&(!FCPP[g.id]||now-FCPP[g.id].ts>3*36e5));
+  if(!todo.length)return;
+  if(FCODDS&&FCODDS.left!=null&&parseFloat(FCODDS.left)<40)return;   // keep a reserve of credits
   $("ostat").textContent=`Loading player prices for ${todo.length} matches…`;let left=null,cost=0,got=0,fail=0;
   for(const g of todo){const e=fcBookEvent(g),sport=FCL[g.conf][1];
     try{const r=await fetch(`https://api.the-odds-api.com/v4/sports/${sport}/events/${e.id}/odds?apiKey=${encodeURIComponent(OKEY)}&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=player_goal_scorer_anytime,player_assists&oddsFormat=american`);
@@ -1482,17 +1489,24 @@ async function fcPlayerPrices(){
     catch(x){fail++}
     await new Promise(r=>setTimeout(r,200))}
   fcSave2();$("ostat").textContent=`Player prices loaded for ${got} matches`+(fail?` (${fail} had none)`:"")+(left?`, ${left} credits left`:"")+(cost?` (this cost ${cost})`:"")+".";fcRender(true)}
+let FCAUTO=false;
+async function fcAuto(){   // keeps the sportsbook prices fresh by itself, inside a credit budget
+  if(FCAUTO||!OKEY||!OAUTO||document.hidden)return;FCAUTO=true;
+  try{const now=Date.now();
+    if(!Object.values(FCG).some(g=>{const t=new Date(g.dt).getTime();return t>now&&t<now+24*36e5}))return;
+    if(FCODDS&&FCODDS.left!=null&&parseFloat(FCODDS.left)<40)return;
+    if(!FCODDS||now-FCODDS.fetched>OAUTO*60e3)await fcOdds();
+    await fcPlayerPrices()}catch(e){}finally{FCAUTO=false}}
 function fcInit(){
   document.title="FC "+document.title;$("dstat").textContent="FC: Real's soccer section.";
   ["tb-ev","tb-psp","tb-data","rlbtn","bktog","confs"].forEach(i=>{const e=$(i);if(e)e.hidden=true});
   const cl=document.querySelector('label[for="confs"]');if(cl)cl.hidden=true;
   const sb=document.querySelector(".sub");if(sb)sb.textContent="Soccer picks from Real's odds and the sportsbooks, with a goals model for totals and both-teams-score.";
   const bx=document.createElement("div");bx.id="fcbox";
-  bx.innerHTML=`<div class="row"><label>League <select id="fcl"></select></label> <button id="fcpp" type="button">Load player prices</button></div>`;
+  bx.innerHTML=`<div class="row"><label>League <select id="fcl"></select></label></div>`;
   const wrap=document.querySelector("#todaycard .wrap");wrap.parentNode.insertBefore(bx,wrap);
-  $("fcpp").onclick=fcPlayerPrices;
   $("fcl").onchange=()=>{FCSEL=$("fcl").value;try{localStorage.setItem(LK("hp-fcsel"),FCSEL)}catch(e){}fcRender()};
-  const op=document.querySelector("#oddsbox > p");if(op)op.textContent="Get a free key at the-odds-api.com, paste it below and press Save key and load odds. Refresh odds loads each match's win, draw and total prices; Load player prices adds the goal and assist prices. Your key stays in this browser and goes only to the-odds-api.com.";
+  const op=document.querySelector("#oddsbox > p");if(op)op.textContent="Get a free key at the-odds-api.com, paste it below and press Save key and load odds. Win, draw, total and player goal and assist prices load by themselves while the page is open (set how often below). Your key stays in this browser and goes only to the-odds-api.com.";
   const so=document.querySelector("#oddsbox summary");if(so)so.textContent="Sportsbook odds for FC (optional, your own free key; costs about 2 credits per league per refresh)";
   setInterval(()=>{if(!document.hidden&&!$("tab-today").hidden)fcLoadFeeds()},120000);
   fcServer();setInterval(()=>{if(!document.hidden)fcServer()},600000);
