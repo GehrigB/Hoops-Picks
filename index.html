@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v68 (FC player polls found by their header)</p>
+<p class="note" id="ver">Page version: v70 (FC player picks from sportsbook prices, FotMob lineups by paste)</p>
 </main>
 
 <script>
@@ -1263,14 +1263,14 @@ function fcParseFeed(j){
     else if(t==="totaloverunder"||ai.isOverUnder)polls.tot=ai.pollId||1;
     else if(t==="bothteamsscore")polls.btts=ai.pollId||1;
     else if(t==="player"&&ai.isAnytimePlay){const pt=(String(ai.playType||"")+" "+String(p.header||"")).toLowerCase();if(/assist/.test(pt))polls.assist=ai.pollId||1;else if(/goal/.test(pt))polls.goal=ai.pollId||1}});
-  const out={ts:Date.now(),polls,ml:[gm.homeMoneyline,gm.drawMoneyline,gm.awayMoneyline].map(x=>typeof x==="number"?x:null),ou:gm.overUnder==null?null:parseFloat(gm.overUnder),st:gm.status,n:posts.length};
+  const out={v:3,hd:posts.map(p=>p.header||(p.additionalInfo&&p.additionalInfo.type)||"?").join(", "),ts:Date.now(),polls,ml:[gm.homeMoneyline,gm.drawMoneyline,gm.awayMoneyline].map(x=>typeof x==="number"?x:null),ou:gm.overUnder==null?null:parseFloat(gm.overUnder),st:gm.status,n:posts.length};
   const pl=j.players||[];out.out=[0,0];pl.forEach(p=>{if(/out/i.test(p.injuryStatus||"")){const hh=p.teamId===gm.homeTeamId||p.teamKey===gm.homeTeamKey;out.out[hh?0:1]++}});
   if(typeof gm.homeTeamScore==="number"&&typeof gm.awayTeamScore==="number"){out.hs=gm.homeTeamScore;out.as=gm.awayTeamScore}
   return out}
 async function fcLoadFeeds(force){
   if(FCBUSY)return;const now=Date.now();
   const todo=Object.values(FCG).filter(g=>{const s=new Date(g.dt).getTime();if(s-now>40*36e5||now-s>30*36e5)return false;if(FCFIN[g.id])return false;
-    const f=FCF[g.id];return force||!f||now-f.ts>(s<now?5:10)*6e4}).sort((a,b)=>new Date(a.dt)-new Date(b.dt));
+    const f=FCF[g.id];return force||!f||(!f.none&&f.v!==3)||now-f.ts>(s<now?5:10)*6e4}).sort((a,b)=>new Date(a.dt)-new Date(b.dt));
   if(!todo.length)return;FCBUSY=true;let n=0;
   for(const g of todo){
     try{const r=await fetch(`https://web.realapp.com/games/${encodeURIComponent(g.id)}/sport/soccer/feed?version=2&view=recent&viewFrame=default`,{credentials:"omit"});
@@ -1328,14 +1328,21 @@ const fcPicks=(g,m)=>{if(!m)return {};const thr=impl(betThr()),f=FCF[g.id]||{},h
 
 /* anytime goal / assist player polls: lineup and season rates from FotMob, where each player usually places in Real's polls */
 const fcKey=n=>String(n||"").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");
-const FCPOS={0:[0,0],1:[.04,.04],2:[.08,.11],3:[.25,.12]};   // goals and assists per match by usual position: prior for thin samples
+let FCLU={},FCPP={};
+try{FCLU=JSON.parse(localStorage.getItem(LK("hp-fclu"))||"{}")||{}}catch(e){}
+try{FCPP=JSON.parse(localStorage.getItem(LK("hp-fcpp"))||"{}")||{}}catch(e){}
+const fcSave2=()=>{try{localStorage.setItem(LK("hp-fclu"),JSON.stringify(FCLU));localStorage.setItem(LK("hp-fcpp"),JSON.stringify(FCPP))}catch(e){}};
+const fcSame=(a,b)=>{const x=fcKey(a),y=fcKey(b);if(!x||!y)return false;if(x===y)return true;const l=x.slice(-6),m=y.slice(-6);return (l.length>=5&&y.endsWith(l))||(m.length>=5&&x.endsWith(m))};
+// the player list for a poll: players the sportsbooks price, narrowed to FotMob's lineup when it is loaded
 function fcPlayers(g,m,kind){
-  const lu=g.lu;if(!lu||!lu.p||!lu.p.length||!m)return [];
-  const P=(PLACE&&PLACE.players)||{},stat=kind==="goal"?"Goal":"Assist",rows=[];
-  lu.p.forEach(pl=>{const si=pl.t==="H"?0:1,gp=Math.max(1,(lu.gp&&lu.gp[si])||12),pr=(FCPOS[pl.pos]||FCPOS[2])[kind==="goal"?0:1],cnt=(kind==="goal"?pl.g:pl.a)||0;
-    const rate=(cnt+2*pr)/(gp+2),fac=Math.max(.6,Math.min(1.7,m.lam[si]/1.35)),p=1-Math.exp(-rate*fac);rows.push({n:pl.name||pl.n,side:pl.t,p,cnt,gp})});
+  const pp=FCPP[g.id]&&FCPP[g.id][kind];if(!pp)return [];
+  const lu=FCLU[g.id]||g.lu,P=(PLACE&&PLACE.players)||{},stat=kind==="goal"?"Goal":"Assist",hasLu=!!(lu&&lu.p&&lu.p.length);
+  let rows=Object.values(pp).map(r=>({n:r.n,p:r.p,books:r.b}));
+  if(hasLu){rows=rows.filter(r=>lu.p.some(x=>fcSame(x.n||x.name,r.n)));
+    rows.forEach(r=>{const x=lu.p.find(y=>fcSame(y.n||y.name,r.n));r.side=x.t})}
+  else if(lu&&lu.out)rows=rows.filter(r=>!lu.out.some(o=>fcSame(o.n,r.n)));
   rows.sort((a,b)=>b.p-a.p);
-  rows.forEach((r,i)=>{const e=expPts(P[fcKey(r.n)],stat,ptsFor(i+2));r.pts=e.pts;r.hist=e.n;r.avg=e.avg;r.ev=r.p*r.pts});
+  rows.forEach((r,i)=>{const e=expPts(P[fcKey(r.n)],stat,ptsFor(i+2));r.pts=e.pts;r.hist=e.n;r.avg=e.avg;r.ev=r.p*r.pts;r.lu=hasLu});
   return rows.sort((a,b)=>b.ev-a.ev)}
 function fcActual(e){try{const pl=PLACE&&PLACE.polls&&e.pollId&&PLACE.polls[String(e.pollId)];if(pl&&pl.r){const r=pl.r[fcKey(e.name)];return {pts:r?ptsFor(r):100,place:r||null}}}catch(x){}return {pts:e.pts,place:null,est:true}}
 function fcScored(e,f){const g=FCG[e.gid],sc=g&&g.sc;if(!sc)return null;const k=fcKey(e.name),last=k.slice(-6);
@@ -1383,8 +1390,8 @@ function fcRender(quiet){
       cell("Both teams score",m?pc(m.btts)+" yes":"—")+
       cell("Both-score pick",pc2("b",pk.btts))+
       (f.out&&(f.out[0]||f.out[1])?cell("Players out",`${esc(fcAb(g.h,g.hk))} ${f.out[0]} · ${esc(fcAb(g.a,g.ak))} ${f.out[1]}`):"")+
-      ["pgoal","passist"].map(k=>{const x=pk[k];return x?`<div style="grid-column:1/-1"><span class="gl">${k==="pgoal"?"Anytime goal":"Anytime assist"} poll (pick one player, a miss costs nothing)${g.lu&&g.lu.type?" · "+esc(g.lu.type)+" lineup":""}</span>`+x.rows.map((r,i)=>`<div>${i===0?"★ ":""}<b>${esc(r.n)}</b> <small>${esc(r.side==="H"?fcAb(g.h,g.hk):fcAb(g.a,g.ak))} · ${(r.p*100).toFixed(0)}% to ${k==="pgoal"?"score":"assist"} (${r.cnt} in ${r.gp}) · ${r.avg!=null?"usually places "+r.avg.toFixed(1)+" ("+r.hist+" polls)":"no poll history, estimated"} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")+`</div>`:""}).join("")+
-      ((!pk.pgoal&&!pk.passist)?cell("Player picks: why none",`<small class="empty">Real polls: goal ${f.polls&&f.polls.goal?"yes":"not found"}, assist ${f.polls&&f.polls.assist?"yes":"not found"}${f.ts?"":" (feed not loaded yet)"} · FotMob: ${g.fm?"matched":"no match found"}, lineup ${g.lu&&g.lu.p&&g.lu.p.length?"loaded":g.lus?"refused ("+g.lus+")":"not loaded yet"}</small>`):"")+
+      ["pgoal","passist"].map(k=>{const x=pk[k];return x?`<div style="grid-column:1/-1"><span class="gl">${k==="pgoal"?"Anytime goal":"Anytime assist"} poll (pick one player, a miss costs nothing)${(FCLU[g.id]||g.lu)&&(FCLU[g.id]||g.lu).p&&(FCLU[g.id]||g.lu).p.length?" · "+esc((FCLU[g.id]||g.lu).type||"")+" lineup":" · no lineup loaded, so players who may not start are included"}</span>`+x.rows.map((r,i)=>`<div>${i===0?"★ ":""}<b>${esc(r.n)}</b> <small>${r.side?esc(r.side==="H"?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" · ":""}${(r.p*100).toFixed(0)}% to ${k==="pgoal"?"score":"assist"} (sportsbook blend) · ${r.avg!=null?"usually places "+r.avg.toFixed(1)+" ("+r.hist+" polls)":"no poll history, estimated"} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")+`</div>`:""}).join("")+
+      ((!pk.pgoal&&!pk.passist)?cell("Player picks: why none",`<small class="empty">Real polls: goal ${f.polls&&f.polls.goal?"yes":"not found"}, assist ${f.polls&&f.polls.assist?"yes":"not found"}${!f.ts?" (feed not loaded yet)":f.none?" (Real feed error: "+esc(f.st)+")":" (feed has: "+esc(f.hd||"nothing")+")"} · Sportsbook player prices: ${FCPP[g.id]?(FCPP[g.id].goal?"goal yes":"goal none")+", "+(FCPP[g.id].assist?"assist yes":"assist none"):"not loaded (press Load player prices)"} · Lineup: ${(FCLU[g.id]||g.lu)?"loaded":"not loaded (optional)"}</small>`):"")+
       (g.lu&&g.lu.out&&g.lu.out.length?cell("Out or doubtful",g.lu.out.slice(0,8).map(o=>esc(o.n)).join(", ")):"")+
       cell("Smallest bet Real allows",`<select class="fcmb" data-gid="${esc(g.id)}"><option value="0"${mb===0?" selected":""}>0</option><option value="10"${mb===10?" selected":""}>10</option></select>`)+`</div>`;
     const started=!fin&&new Date(g.dt).getTime()<=Date.now();   // once a match starts the picks leave the screen (they stay saved in History)
@@ -1436,6 +1443,46 @@ async function fcOdds(){
   FCODDS={fetched:Date.now(),events:ev,left,last:cost};try{localStorage.setItem(LK("hp-odds"),JSON.stringify(FCODDS))}catch(e){}
   $("ostat").textContent=`Loaded ${ev.length} matches from ${ls.length-miss.length} leagues`+(left?`, ${left} credits left`:"")+(cost?` (this refresh cost ${cost})`:"")+(miss.length?`. No data for: ${miss.join(", ")}.`:".");
   fcRender(true)}
+
+const fcHelperScript=()=>{
+  const now=Date.now(),G=Object.values(FCG).filter(g=>{const t=new Date(g.dt).getTime();return t>now-2*36e5&&t<now+40*36e5}).map(g=>({gid:g.id,h:g.h,a:g.a,t:g.dt}));
+  return `(async()=>{const G=${JSON.stringify(G)};
+const norm=s=>String(s||"").normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/\\b(fc|cf|afc|ac|as|sc|ssc|us|rc|rcd|ud|sv|vfl|vfb|fsv|ca|club|de|the)\\b/g," ").replace(/[^a-z0-9 ]/g," ").split(/\\s+/).filter(Boolean);
+const GEN=new Set(["united","city","town","albion","hotspur","real","club","athletic","sporting","rovers","wanderers","county"]);
+const same=(a,b)=>{const x=norm(a),y=norm(b);if(x.join(" ")===y.join(" "))return true;const kx=x.filter(t=>!GEN.has(t)),ky=y.filter(t=>!GEN.has(t));for(const t of (kx.length?kx:x))for(const u of (ky.length?ky:y)){if(t===u&&t.length>=3)return true;if(t.length>=3&&u.length>=5&&u.startsWith(t))return true;if(u.length>=3&&t.length>=5&&t.startsWith(u))return true}return false};
+const all=[];const walk=o=>{if(Array.isArray(o))o.forEach(walk);else if(o&&typeof o==="object"){if(o.home&&o.away&&o.home.name&&o.away.name&&o.id!=null&&(o.utcTime||(o.status&&o.status.utcTime)))all.push({id:o.id,h:o.home.name,a:o.away.name,t:o.utcTime||o.status.utcTime});Object.values(o).forEach(walk)}};
+const days=[...new Set(G.map(g=>new Date(g.t).toISOString().slice(0,10).replace(/-/g,"")))];
+for(const d of days){const r=await fetch("/api/data/matches?date="+d+"&timezone=UTC&ccode3=USA",{credentials:"include"});console.log("FotMob match list",d,r.status);if(r.ok)walk(await r.json())}
+const out={};
+for(const g of G){const m=all.find(x=>Math.abs(new Date(x.t)-new Date(g.t))<=1200000&&same(g.h,x.h)&&same(g.a,x.a));if(!m){console.log("no FotMob match for",g.h,g.a);continue}
+ const r=await fetch("/api/data/matchDetails?matchId="+m.id,{credentials:"include"});if(!r.ok){console.log("lineup",g.h,r.status);continue}
+ const j=await r.json(),lu=(j.content||{}).lineup||{},o={type:lu.lineupType,p:[],out:[]};
+ [["homeTeam","H"],["awayTeam","A"]].forEach(([k,t])=>{const T=lu[k]||{};(T.starters||[]).forEach(p=>o.p.push({n:p.name,t,pos:p.usualPlayingPositionId}));(T.unavailable||[]).forEach(p=>o.out.push({n:p.name,t}))});
+ out[g.gid]=o;await new Promise(r=>setTimeout(r,250))}
+copy(JSON.stringify(out));console.log("Copied lineups for",Object.keys(out).length,"matches. Paste them into the site.")})()`};
+function fcAddLineups(txt){let j;try{j=JSON.parse(txt)}catch(e){return "That is not valid JSON. Run the helper script again and paste what it copied."}
+  let n=0;Object.keys(j||{}).forEach(k=>{if(FCG[k]&&j[k]&&j[k].p&&j[k].p.length){FCLU[k]=Object.assign(j[k],{ts:Date.now()});n++}});fcSave2();return n?`Lineups added for ${n} matches.`:"No lineups found in that text."}
+function fcBookEvent(g){if(!FCODDS||!FCODDS.events)return null;return FCODDS.events.find(x=>x.league===g.conf&&teamMatch(g.h,x.home_team)&&teamMatch(g.a,x.away_team))}
+async function fcPlayerPrices(){
+  if(!OKEY){$("ostat").textContent="Paste your Odds API key first.";return}
+  const now=Date.now(),keyD=[0,1].map(n=>dayKey(new Date(now+n*864e5)));
+  const todo=Object.values(FCG).filter(g=>new Date(g.dt).getTime()>now&&keyD.includes(dayKey(new Date(g.dt)))&&fcBookEvent(g)&&FCF[g.id]&&FCF[g.id].polls&&(FCF[g.id].polls.goal||FCF[g.id].polls.assist));
+  if(!todo.length){$("ostat").textContent="Nothing to load: press Refresh odds first, and it needs matches that have goal or assist polls up in Real.";return}
+  $("ostat").textContent=`Loading player prices for ${todo.length} matches…`;let left=null,cost=0,got=0,fail=0;
+  for(const g of todo){const e=fcBookEvent(g),sport=FCL[g.conf][1];
+    try{const r=await fetch(`https://api.the-odds-api.com/v4/sports/${sport}/events/${e.id}/odds?apiKey=${encodeURIComponent(OKEY)}&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=player_goal_scorer_anytime,player_assists&oddsFormat=american`);
+      if(r.status===401||r.status===429){$("ostat").textContent=r.status===401?"The service rejected that key.":"Out of credits or refreshing too fast.";break}
+      if(!r.ok){fail++;continue}
+      left=r.headers.get("x-requests-remaining");cost+=parseFloat(r.headers.get("x-requests-last")||0);
+      const j=await r.json(),W=getW(),acc={goal:{},assist:{}};
+      (j.bookmakers||[]).forEach(b=>{const w=W[b.key]||0;if(!w)return;(b.markets||[]).forEach(mk=>{const kind=mk.key==="player_goal_scorer_anytime"?"goal":mk.key==="player_assists"?"assist":null;if(!kind)return;
+        (mk.outcomes||[]).forEach(o=>{const nm=o.description&&!/^(yes|no|over|under)$/i.test(o.description)?o.description:o.name;if(/^(no|under)$/i.test(o.name))return;if(/^over$/i.test(o.name)&&o.point>0.5)return;
+          const k=fcKey(nm),a=acc[kind][k]=acc[kind][k]||{n:nm,s:0,w:0,b:[]};a.s+=w*impl(o.price);a.w+=w;a.b.push(BKN[b.key]||b.key)})})});
+      const fin=x=>{const o={};Object.entries(x).forEach(([k,a])=>{if(a.w)o[k]={n:a.n,p:Math.min(.95,a.s/a.w*.92),b:a.b.length}});return Object.keys(o).length?o:null};   // .92 takes the books' margin off the price
+      FCPP[g.id]={ts:Date.now(),goal:fin(acc.goal),assist:fin(acc.assist)};got++}
+    catch(x){fail++}
+    await new Promise(r=>setTimeout(r,200))}
+  fcSave2();$("ostat").textContent=`Player prices loaded for ${got} matches`+(fail?` (${fail} had none)`:"")+(left?`, ${left} credits left`:"")+(cost?` (this cost ${cost})`:"")+".";fcRender(true)}
 function fcInit(){
   document.title="FC "+document.title;$("dstat").textContent="FC: Real's soccer section.";
   ["tb-ev","tb-psp","tb-data","rlbtn","bktog","confs"].forEach(i=>{const e=$(i);if(e)e.hidden=true});
@@ -1446,11 +1493,18 @@ function fcInit(){
 <p class="hint">Real only gives the match list to a signed-in browser, so you copy it yourself: open <b>web.realapp.com</b>, go to FC, press F12, open the <b>Network</b> tab, reload, click the request named <b>next</b>, open its <b>Response</b> tab, select all, copy, and paste here. It contains no passwords or tokens. One paste covers one day; paste again for another day.</p>
 <textarea id="fctxt" rows="3" style="width:100%" placeholder="Paste the response here"></textarea>
 <div class="btns"><button class="p" id="fcadd" type="button">Add matches</button><button id="fcreload" type="button">Reload polls</button><button id="fcclr" type="button">Clear all matches</button></div><p class="empty" id="fcst"></p></details>
-<div class="row"><label>League <select id="fcl"></select></label></div>`;
+<details style="margin:8px 0"><summary style="cursor:pointer">Lineups from FotMob (optional, makes the player picks use who is actually starting)</summary>
+<p class="hint">FotMob only lets its own page fetch lineups, so this takes one paste. 1) Press <b>Copy helper script</b>. 2) Open fotmob.com, press F12, open the <b>Console</b> tab, paste the script and press Enter. 3) It copies the lineups. Paste them below. Do it again about an hour before kickoff, when lineups are announced.</p>
+<div class="btns"><button id="fchelp" type="button">Copy helper script</button></div><textarea id="fclutxt" rows="2" style="width:100%" placeholder="Paste the lineups here"></textarea>
+<div class="btns"><button class="p" id="fcluadd" type="button">Add lineups</button></div><p class="empty" id="fclust"></p></details>
+<div class="row"><label>League <select id="fcl"></select></label> <button id="fcpp" type="button">Load player prices</button></div>`;
   const wrap=document.querySelector("#todaycard .wrap");wrap.parentNode.insertBefore(bx,wrap);
   $("fcadd").onclick=()=>{$("fcst").textContent=fcAdd($("fctxt").value);$("fctxt").value="";fcRender()};
   $("fcreload").onclick=()=>{fcLoadFeeds(true)};
   $("fcclr").onclick=()=>{if(confirm("Remove all saved FC matches and feeds? Your logged picks stay.")){FCG={};FCF={};fcSave();fcRender(true)}};
+  $("fchelp").onclick=async()=>{const t=fcHelperScript();try{await navigator.clipboard.writeText(t);$("fclust").textContent="Script copied. Paste it into the console on fotmob.com."}catch(e){$("fclutxt").value=t;$("fclust").textContent="Could not copy automatically. The script is in the box above: copy it from there."}};
+  $("fcluadd").onclick=()=>{$("fclust").textContent=fcAddLineups($("fclutxt").value);$("fclutxt").value="";fcRender(true)};
+  $("fcpp").onclick=fcPlayerPrices;
   $("fcl").onchange=()=>{FCSEL=$("fcl").value;try{localStorage.setItem(LK("hp-fcsel"),FCSEL)}catch(e){}fcRender()};
   $("today").addEventListener("change",e=>{const s=e.target.closest("select.fcmb");if(!s)return;FCMB[s.dataset.gid]=parseInt(s.value)||0;fcSave();fcRender(true)});
   const so=document.querySelector("#oddsbox summary");if(so)so.textContent="Sportsbook odds for FC (optional, your own free key; costs about 2 credits per league per refresh)";
