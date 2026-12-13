@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v67 (FC player picks show why they are missing)</p>
+<p class="note" id="ver">Page version: v68 (FC player polls found by their header)</p>
 </main>
 
 <script>
@@ -1262,7 +1262,7 @@ function fcParseFeed(j){
     if(t==="gamewinner")polls.win=ai.pollId||1;
     else if(t==="totaloverunder"||ai.isOverUnder)polls.tot=ai.pollId||1;
     else if(t==="bothteamsscore")polls.btts=ai.pollId||1;
-    else if(t==="player"&&ai.isAnytimePlay){const pt=String(ai.playType||"").toLowerCase();if(pt==="goal")polls.goal=ai.pollId||1;else if(pt==="assist")polls.assist=ai.pollId||1}});
+    else if(t==="player"&&ai.isAnytimePlay){const pt=(String(ai.playType||"")+" "+String(p.header||"")).toLowerCase();if(/assist/.test(pt))polls.assist=ai.pollId||1;else if(/goal/.test(pt))polls.goal=ai.pollId||1}});
   const out={ts:Date.now(),polls,ml:[gm.homeMoneyline,gm.drawMoneyline,gm.awayMoneyline].map(x=>typeof x==="number"?x:null),ou:gm.overUnder==null?null:parseFloat(gm.overUnder),st:gm.status,n:posts.length};
   const pl=j.players||[];out.out=[0,0];pl.forEach(p=>{if(/out/i.test(p.injuryStatus||"")){const hh=p.teamId===gm.homeTeamId||p.teamKey===gm.homeTeamKey;out.out[hh?0:1]++}});
   if(typeof gm.homeTeamScore==="number"&&typeof gm.awayTeamScore==="number"){out.hs=gm.homeTeamScore;out.as=gm.awayTeamScore}
