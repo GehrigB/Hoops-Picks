@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v62 (player stat picks follow Real's karma rules)</p>
+<p class="note" id="ver">Page version: v63 (FC player picks from FotMob)</p>
 </main>
 
 <script>
@@ -1256,7 +1256,8 @@ function fcParseFeed(j){
   posts.forEach(p=>{const ai=p.additionalInfo||{},t=String(ai.type||"").toLowerCase();
     if(t==="gamewinner")polls.win=ai.pollId||1;
     else if(t==="totaloverunder"||ai.isOverUnder)polls.tot=ai.pollId||1;
-    else if(t==="bothteamsscore")polls.btts=ai.pollId||1});
+    else if(t==="bothteamsscore")polls.btts=ai.pollId||1;
+    else if(t==="player"&&ai.isAnytimePlay){const pt=String(ai.playType||"").toLowerCase();if(pt==="goal")polls.goal=ai.pollId||1;else if(pt==="assist")polls.assist=ai.pollId||1}});
   const out={ts:Date.now(),polls,ml:[gm.homeMoneyline,gm.drawMoneyline,gm.awayMoneyline].map(x=>typeof x==="number"?x:null),ou:gm.overUnder==null?null:parseFloat(gm.overUnder),st:gm.status,n:posts.length};
   const pl=j.players||[];out.out=[0,0];pl.forEach(p=>{if(/out/i.test(p.injuryStatus||"")){const hh=p.teamId===gm.homeTeamId||p.teamKey===gm.homeTeamKey;out.out[hh?0:1]++}});
   if(typeof gm.homeTeamScore==="number"&&typeof gm.awayTeamScore==="number"){out.hs=gm.homeTeamScore;out.as=gm.awayTeamScore}
@@ -1316,10 +1317,29 @@ const fcPicks=(g,m)=>{if(!m)return {};const thr=impl(betThr()),f=FCF[g.id]||{},h
   if(has("win")){const i=m.p.indexOf(Math.max(...m.p));r.win={side:"HDA"[i],p:m.p[i],lab:i===1?"Draw":(i===0?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" win"}}
   if(has("tot")&&m.pOver!=null){const o=m.pOver>=.5;r.tot={side:o?"O":"U",p:o?m.pOver:1-m.pOver,line:m.L,lab:(o?"Over ":"Under ")+m.L}}
   if(has("btts")){const y=m.btts>=.5;r.btts={side:y?"Y":"N",p:y?m.btts:1-m.btts,lab:y?"Both score: Yes":"Both score: No"}}
-  Object.values(r).forEach(x=>{x.bet=x.p>=thr});return r};
+  Object.values(r).forEach(x=>{x.bet=x.p>=thr});
+  ["goal","assist"].forEach(k=>{if(!has(k))return;const rs=fcPlayers(g,m,k);if(rs.length){const t=rs[0];r["p"+k]={player:true,name:t.n,p:t.p,ev:t.ev,pts:t.pts,rows:rs.slice(0,4),pollId:f.polls[k]===1?null:f.polls[k],lab:(k==="goal"?"Goal: ":"Assist: ")+t.n}}});
+  return r};
+
+/* anytime goal / assist player polls: lineup and season rates from FotMob, where each player usually places in Real's polls */
+const fcKey=n=>String(n||"").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");
+const FCPOS={0:[0,0],1:[.04,.04],2:[.08,.11],3:[.25,.12]};   // goals and assists per match by usual position: prior for thin samples
+function fcPlayers(g,m,kind){
+  const lu=g.lu;if(!lu||!lu.p||!lu.p.length||!m)return [];
+  const P=(PLACE&&PLACE.players)||{},stat=kind==="goal"?"Goal":"Assist",rows=[];
+  lu.p.forEach(pl=>{const si=pl.t==="H"?0:1,gp=Math.max(1,(lu.gp&&lu.gp[si])||12),pr=(FCPOS[pl.pos]||FCPOS[2])[kind==="goal"?0:1],cnt=(kind==="goal"?pl.g:pl.a)||0;
+    const rate=(cnt+2*pr)/(gp+2),fac=Math.max(.6,Math.min(1.7,m.lam[si]/1.35)),p=1-Math.exp(-rate*fac);rows.push({n:pl.name||pl.n,side:pl.t,p,cnt,gp})});
+  rows.sort((a,b)=>b.p-a.p);
+  rows.forEach((r,i)=>{const e=expPts(P[fcKey(r.n)],stat,ptsFor(i+2));r.pts=e.pts;r.hist=e.n;r.avg=e.avg;r.ev=r.p*r.pts});
+  return rows.sort((a,b)=>b.ev-a.ev)}
+function fcActual(e){try{const pl=PLACE&&PLACE.polls&&e.pollId&&PLACE.polls[String(e.pollId)];if(pl&&pl.r){const r=pl.r[fcKey(e.name)];return {pts:r?ptsFor(r):100,place:r||null}}}catch(x){}return {pts:e.pts,place:null,est:true}}
+function fcScored(e,f){const g=FCG[e.gid],sc=g&&g.sc;if(!sc)return null;const k=fcKey(e.name),last=k.slice(-6);
+  const hit=sc.some(x=>{const q=fcKey(e.kind==="pgoal"?x.n:x.a);return q&&(q===k||(last.length>=5&&q.endsWith(last))||(q.length>=5&&k.endsWith(q.slice(-6))))});return hit?"W":"L"}
 function fcLog(g,m,pk){
   if(new Date(g.dt).getTime()<=Date.now()||!m)return;let ch=false;
   Object.keys(pk).forEach(k=>{const x=pk[k],id="fc:"+g.id+":"+k,mn=FCMB[g.id]||0;
+    if(x.player){const nu={kind:k,gid:g.id,ts:Date.now(),start:g.dt,a:{name:g.a,abbr:fcAb(g.a,g.ak),conf:g.conf},h:{name:g.h,abbr:fcAb(g.h,g.hk),conf:g.conf},name:x.name,p:Math.round(x.p*1000)/1000,pts:Math.round(x.pts*10)/10,ev:Math.round(x.ev*10)/10,pollId:x.pollId};
+      const o=PLOG[id];if(!o||o.name!==nu.name||Math.abs((o.ev||0)-nu.ev)>.3||o.start!==nu.start||o.pollId!==nu.pollId){PLOG[id]=nu;ch=true}return}
     const nu={kind:k,gid:g.id,ts:Date.now(),start:g.dt,a:{name:g.a,abbr:fcAb(g.a,g.ak),conf:g.conf},h:{name:g.h,abbr:fcAb(g.h,g.hk),conf:g.conf},bs:x.side,line:x.line==null?null:x.line,bp:x.p,bb:x.bet,mn};
     const o=PLOG[id];if(!o||o.bs!==nu.bs||o.mn!==nu.mn||Math.abs((o.bp||0)-nu.bp)>.005||o.start!==nu.start){PLOG[id]=nu;ch=true}});
   if(ch)savePLOG()}
@@ -1334,6 +1354,7 @@ function fcRender(quiet){
   const days=[...new Set(all.map(g=>dayKey(new Date(g.dt))))].sort();
   info.textContent=all.length?`${games.length} matches ${DAYOFF?"tomorrow":"today"}. Match lists loaded for: ${days.join(", ")||"nothing"}. Winner chances come from Real's own odds${FCODDS?" blended with the sportsbooks where loaded":""}; total goals and both-teams-score are worked out from them with a goals model. A pick only shows when Real has that poll up.`:"No matches yet. The scheduled job (Actions, Update FC matches) finds them automatically; the first runs take a while to scan Real's match ids. Until then you can paste a list below.";
   if(!games.length){body.innerHTML="";if(!quiet)try{fcLoadFeeds()}catch(e){}return}
+  const pillP=x=>x?`<span class="pill pos" title="Pick one player; a miss costs nothing. Expected karma ${x.ev.toFixed(1)}">${esc(x.lab)}</span>`:"";
   const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(FCMB[x.g]||0)}">${esc(x.lab)} · ${x.bet?"100":(FCMB[x.g]||0)}</span>`:"";
   const rows=games.map(g=>{
     const m=fcModel(g),pk=fcPicks(g,m),f=FCF[g.id]||{},mb=FCMB[g.id]||0;Object.values(pk).forEach(x=>x.g=g.id);
@@ -1341,7 +1362,7 @@ function fcRender(quiet){
     const fin=FCFIN[g.id],tm=new Date(g.dt).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}),op=TOPEN.has(String(g.id));
     const lg=`<small class="empty">${esc(FCL[g.conf]?FCL[g.conf][0]:g.conf)}</small>`;
     const title=`<b>${esc(g.a)}</b> at <b>${esc(g.h)}</b> ${lg}`+(fin?` <span class="empty">Final ${fin.a}–${fin.h}</span>`:"");
-    const pills=fin?"":(!m?'<span class="pill none">no odds yet</span>':!Object.keys(pk).length?`<span class="pill none">${f.ts?"no polls up":"loading polls…"}</span>`:pillF("Winner",pk.win)+pillF("Total",pk.tot)+pillF("Both score",pk.btts));
+    const pills=fin?"":(!m?'<span class="pill none">no odds yet</span>':!Object.keys(pk).length?`<span class="pill none">${f.ts?"no polls up":"loading polls…"}</span>`:pillF("Winner",pk.win)+pillF("Total",pk.tot)+pillF("Both score",pk.btts)+pillP(pk.pgoal)+pillP(pk.passist));
     const pc=x=>x==null?"—":(x*100).toFixed(0)+"%";
     const mlT=(f.ml&&f.ml.every(x=>x!=null)?f.ml:g.ml)||[null,null,null];
     const cell=(l,v)=>`<div><span class="gl">${l}</span>${v}</div>`;
@@ -1356,6 +1377,9 @@ function fcRender(quiet){
       cell("Both teams score",m?pc(m.btts)+" yes":"—")+
       cell("Both-score pick",pc2("b",pk.btts))+
       (f.out&&(f.out[0]||f.out[1])?cell("Players out",`${esc(fcAb(g.h,g.hk))} ${f.out[0]} · ${esc(fcAb(g.a,g.ak))} ${f.out[1]}`):"")+
+      ["pgoal","passist"].map(k=>{const x=pk[k];return x?`<div style="grid-column:1/-1"><span class="gl">${k==="pgoal"?"Anytime goal":"Anytime assist"} poll (pick one player, a miss costs nothing)${g.lu&&g.lu.type?" · "+esc(g.lu.type)+" lineup":""}</span>`+x.rows.map((r,i)=>`<div>${i===0?"★ ":""}<b>${esc(r.n)}</b> <small>${esc(r.side==="H"?fcAb(g.h,g.hk):fcAb(g.a,g.ak))} · ${(r.p*100).toFixed(0)}% to ${k==="pgoal"?"score":"assist"} (${r.cnt} in ${r.gp}) · ${r.avg!=null?"usually places "+r.avg.toFixed(1)+" ("+r.hist+" polls)":"no poll history, estimated"} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")+`</div>`:""}).join("")+
+      ((f.polls&&(f.polls.goal||f.polls.assist)&&!g.lu)?cell("Player polls",'<span class="empty">waiting on FotMob lineup data</span>'):"")+
+      (g.lu&&g.lu.out&&g.lu.out.length?cell("Out or doubtful",g.lu.out.slice(0,8).map(o=>esc(o.n)).join(", ")):"")+
       cell("Smallest bet Real allows",`<select class="fcmb" data-gid="${esc(g.id)}"><option value="0"${mb===0?" selected":""}>0</option><option value="10"${mb===10?" selected":""}>10</option></select>`)+`</div>`;
     return `<tr class="gm" data-gid="${esc(g.id)}"><td>${tm}</td><td><span class="car">${op?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${op?"":" hidden"}><td colspan="2">${det}</td></tr>`});
   body.innerHTML=rows.join("");
@@ -1382,6 +1406,10 @@ function fcHist(){
   let html=`<div class="wrap"><table><thead><tr><th></th><th>Polls</th><th>All picks</th><th>Bet 100 picks</th><th>Karma</th></tr></thead><tbody>${["win","tot","btts"].map(q=>line(N[q],rows.filter(x=>x.e.kind===q))).join("")}${line("All",rows)}</tbody></table></div>`;
   const pk=e=>e.kind==="win"?(e.bs==="D"?"Draw":(e.bs==="H"?e.h.abbr:e.a.abbr)+" win"):e.kind==="tot"?(e.bs==="O"?"Over ":"Under ")+e.line:e.bs==="Y"?"Yes":"No";
   const c=x=>x==="W"?'<span class="pos">W</span>':x==="L"?'<span class="neg">L</span>':x||"–";
+  const pl=Object.values(PLOG||{}).filter(e=>e.kind==="pgoal"||e.kind==="passist"),pi=[];let pp=0;
+  pl.forEach(e=>{const f=FCFIN[e.gid];if(!f){pp++;return}const r=fcScored(e,f);if(!r){pp++;return}pi.push({e,r,a:fcActual(e),date:dayKey(new Date(e.start))})});
+  if(pl.length){const kk=x=>x.r==="W"?Math.round(x.a.pts):0,line2=(n,a)=>`<tr><td><b>${n}</b></td><td>${a.length}</td><td>${a.filter(x=>x.r==="W").length}</td><td>${a.length?(a.filter(x=>x.r==="W").length/a.length*100).toFixed(1)+"%":"–"}</td><td><span class="pos">+${a.reduce((s,x)=>s+kk(x),0)}</span></td></tr>`;
+    html+=`<h3 style="margin:18px 0 4px">Player polls (a pick is not a bet; a miss costs nothing)</h3><div class="wrap"><table><thead><tr><th></th><th>Graded</th><th>Hits</th><th>Hit %</th><th>Karma</th></tr></thead><tbody>${line2("Anytime goal",pi.filter(x=>x.e.kind==="pgoal"))}${line2("Anytime assist",pi.filter(x=>x.e.kind==="passist"))}</tbody></table></div><p class="note">${pl.length} player picks logged, ${pi.length} graded, ${pp} waiting on the final or the scorer list.</p>`}
   html+=`<h3 style="margin:18px 0 4px">Last 40 picks</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Match</th><th>Final</th><th>Poll</th><th>Pick</th><th>Chance</th><th>Bet</th><th>Result</th></tr></thead><tbody>`+
    rows.slice(-40).reverse().map(x=>`<tr><td>${x.date}</td><td>${esc(x.e.a.abbr)} @ ${esc(x.e.h.abbr)}</td><td>${x.f.a}–${x.f.h}</td><td>${N[x.e.kind]}</td><td>${esc(pk(x.e))}</td><td>${(x.e.bp*100).toFixed(1)}%</td><td>${x.e.bb?"Bet 100":"Bet "+(x.e.mn||0)}</td><td>${c(x.res)}</td></tr>`).join("")+`</tbody></table></div>`;
   body.innerHTML=html}
@@ -1425,8 +1453,10 @@ async function fcServer(){   // matches found automatically by the scheduled job
   try{const r=await fetch("data/fc_games.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;const j=await r.json();let n=0;
     Object.values(j.games||{}).forEach(g=>{if(!g||!g.id||!g.h||!g.a)return;const o={id:String(g.id),conf:g.conf,h:g.h,a:g.a,hk:g.hk,ak:g.ak,dt:g.dt,st:g.st,ou:g.ou,ml:(g.ml||[]).map(x=>typeof x==="number"?x:null),ts:Date.now()};
       if(typeof g.hs==="number"&&typeof g.as==="number"&&fcIsFinal(g.st))FCFIN[o.id]={h:g.hs,a:g.as};
+      if(g.lu)o.lu=g.lu;if(g.fm)o.fm=g.fm;
+      if(g.lu&&g.lu.goals&&fcIsFinal(g.st))o.sc=g.lu.goals;
       const old=FCG[o.id]||{};FCG[o.id]=Object.assign(old,o,{ou:o.ou!=null?o.ou:old.ou,ml:o.ml.every(x=>x!=null)?o.ml:old.ml});n++});
-    FCSRV={updated:j.updated,n,known:Object.keys(j.seen||{}).length,blocked:j.blocked};fcSave();fcRender(true)}catch(e){}}
+    FCSRV={updated:j.updated,n,known:Object.keys(j.seen||{}).length,blocked:j.blocked};fcSave();fcRender()}catch(e){}}
 
 if(LG==="f")try{fcInit()}catch(e){console.error(e)}
 showTab((location.hash||"").slice(1));
