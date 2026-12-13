@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v64 (picks hidden once a game starts)</p>
+<p class="note" id="ver">Page version: v65 (games hidden once they start)</p>
 </main>
 
 <script>
@@ -611,6 +611,7 @@ function renderToday(){
   const inConf=t=>!!(t&&t.conf&&CONFS.has(t.conf.toLowerCase()));
   if(CONFS.size>0&&!hasConf)info.textContent+=" The conference filter needs conference info: reload the Torvik table (the shared file does this automatically).";
   const noOdds=[],usedEv=new Set();
+  let STARTED=0;
   const rows=games.map(g=>{
     const time=new Date(g.start).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
     const t0=new Date(g.start).getTime();
@@ -675,9 +676,11 @@ function renderToday(){
     const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div>${PP.none?"":`<div><span class="gl">Player pick</span>${PP.cell}</div>`}<div><span class="gl">Smallest bet Real allows</span><select class="mbsel" data-gid="${esc(g.id)}"><option value="0"${MB===0?" selected":""}>0 (you can skip)</option><option value="10"${MB===10?" selected":""}>10 (cannot skip)</option></select></div>${PP.html}</div>`;
     const started=g.state!=="pre";   // once a game starts the picks leave the screen (they stay saved in History)
     const stTxt=g.state==="post"?`<span class="pill none">Final${g.away.score!=null&&g.home.score!=null&&(g.away.score!==""||g.home.score!=="")?" "+esc(g.away.score)+"–"+esc(g.home.score):""}</span>`:'<span class="pill none">In progress</span>';
+    if(started){STARTED++;return null}   // games that have started leave the list
     return {t:t0,best,html:`<tr class="gm" data-gid="${esc(g.id)}"><td>${time}</td><td>${started?"":'<span class="car">'+(isOpen?"▾":"▸")+"</span> "}${title} ${started?stTxt:pills}</td></tr>${started?"":`<tr class="gd"${isOpen?"":" hidden"}><td colspan="2">${det}</td></tr>`}`};
   });
   const shown=rows.filter(Boolean);
+  if(STARTED)info.textContent+=` ${STARTED} game${STARTED>1?"s":""} already started and ${STARTED>1?"are":"is"} hidden.`;
   shown.sort((x,y)=>x.t-y.t);
   try{const ago=t=>{if(!t)return "not loaded";const m=Math.round((Date.now()-t)/6e4);return m<1?"just now":m<90?m+" min ago":Math.round(m/60)+" h ago"};const rts=Math.max(0,...Object.values(RL||{}).map(r=>r&&r.ts||0));info.textContent+=` Freshness: schedule ${ago(new Date(SCHED.updated).getTime())}, sportsbook odds ${ago(ODDS&&ODDS.fetched)}${OKEY&&OAUTO?" (auto "+OAUTO+" min)":""}, Real lines ${ago(rts)}.`}catch(e){}
   try{realLoad(games);const nR=games.filter(g=>RL[g.id]&&(typeof RL[g.id].spread==="number"||typeof RL[g.id].total==="number")).length;if(!RLOFF){const rs=games.map(g=>({g,r:RL[g.id]})).filter(x=>x.r),bad=rs.filter(x=>x.r.none),ok=rs.filter(x=>!x.r.none),empty=ok.filter(x=>typeof x.r.spread!=="number"&&typeof x.r.total!=="number"&&!x.r.winner);
@@ -1358,6 +1361,7 @@ function fcRender(quiet){
   if(!games.length){body.innerHTML="";if(!quiet)try{fcLoadFeeds()}catch(e){}return}
   const pillP=x=>x?`<span class="pill pos" title="Pick one player; a miss costs nothing. Expected karma ${x.ev.toFixed(1)}">${esc(x.lab)}</span>`:"";
   const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(FCMB[x.g]||0)}">${esc(x.lab)} · ${x.bet?"100":(FCMB[x.g]||0)}</span>`:"";
+  let FCST=0;
   const rows=games.map(g=>{
     const m=fcModel(g),pk=fcPicks(g,m),f=FCF[g.id]||{},mb=FCMB[g.id]||0;Object.values(pk).forEach(x=>x.g=g.id);
     try{fcLog(g,m,pk)}catch(e){}
@@ -1384,8 +1388,9 @@ function fcRender(quiet){
       (g.lu&&g.lu.out&&g.lu.out.length?cell("Out or doubtful",g.lu.out.slice(0,8).map(o=>esc(o.n)).join(", ")):"")+
       cell("Smallest bet Real allows",`<select class="fcmb" data-gid="${esc(g.id)}"><option value="0"${mb===0?" selected":""}>0</option><option value="10"${mb===10?" selected":""}>10</option></select>`)+`</div>`;
     const started=!fin&&new Date(g.dt).getTime()<=Date.now();   // once a match starts the picks leave the screen (they stay saved in History)
-    if(fin||started)return `<tr class="gm" data-gid="${esc(g.id)}"><td>${tm}</td><td>${title} ${fin?"":'<span class="pill none">In progress</span>'}</td></tr>`;
+    if(fin||started){FCST++;return ""}   // matches that have started leave the list
     return `<tr class="gm" data-gid="${esc(g.id)}"><td>${tm}</td><td><span class="car">${op?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${op?"":" hidden"}><td colspan="2">${det}</td></tr>`});
+  if(FCST)info.textContent+=` ${FCST} match${FCST>1?"es":""} already started or finished and ${FCST>1?"are":"is"} hidden.`;
   body.innerHTML=rows.join("");
   if(!quiet)try{fcLoadFeeds()}catch(e){}}
 function fcGrade(e,f){
