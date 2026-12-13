@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v72 (FC player prices load by themselves)</p>
+<p class="note" id="ver">Page version: v74 (only Real's own odds change a payout)</p>
 </main>
 
 <script>
@@ -411,6 +411,10 @@ function playerModel(pid,stat,k,fac){fac=fac||1;
   return {g,n,m,k,mean,pn,emp,p:0.5*pn+0.5*emp,name:g[g.length-1].player,team:g[g.length-1].team,stat:stat,hit:last.filter(x=>x>=k).length,fac};
 }
 function invcdf(p){let lo=-8,hi=8;for(let i=0;i<60;i++){const m=(lo+hi)/2;if(cdf(m)<p)lo=m;else hi=m}return (lo+hi)/2}
+// what a win pays per 1 staked at the odds Real shows (10 on -200 wins 5); a poll with no odds on screen pays even money
+const payM=o=>(typeof o==="number"&&isFinite(o)&&o!==0)?(o>0?o/100:100/-o):1;
+// Bet 100 when it beats the smallest bet Real allows (a 0 bet wins 10 times the payout and loses nothing) and clears your bar
+const goBet=(p,o)=>{const m=payM(o),ev100=p*100*m-(1-p)*100,evMin=p*10*m-(1-p)*MB;return ev100>evMin&&p>=impl(betThr())};
 const fairAm=p=>{p=Math.min(.99,Math.max(.01,p));return p<0.5?Math.round(100*(1-p)/p):Math.round(-100*p/(1-p))};
 function renderPoll(r){
   const box=$("pres");
@@ -485,17 +489,21 @@ function blendAt(kind,ol,Lp,sd){
 // when ESPN has no line, use the line of the heaviest-weighted book that has this market
 function refLine(kind,ol){if(!ol)return null;const W=getW();let best=null;
   BOOKKEYS.forEach(b=>{const x=ol[b]&&ol[b][kind];if(x&&(!best||(W[b]||0)>(W[best.b]||0)))best={b,x,pt:x.pt}});return best}
-const blendCell=(name,p,bet)=>`<b class="${bet?"pos":"neg"}">${name}</b><br><small>Blend ${fmtO(fairAm(p))} · ${(p*100).toFixed(1)}%<br>${bet?"Bet 100":"Bet "+MB}</small>`;
+const blendCell=(name,p,bet,ao)=>`<b class="${bet?"pos":"neg"}">${name}</b><br><small>Blend ${fmtO(fairAm(p))} · ${(p*100).toFixed(1)}%<br>${bet?"Bet 100":"Bet "+MB}${ao==null?"":" · Real odds "+fmtO(ao)+", a "+MB+" bet wins "+(Math.max(MB,10)*payM(ao)).toFixed(1)}</small>`;
+// the price the sportsbooks (weighted) put on one side of a spread or total
+function blendPrice(ol,kind,side){if(!ol)return null;const W=getW();let s=0,w=0;
+  BOOKKEYS.forEach(b=>{const x=ol[b]&&ol[b][kind];if(!x||!(W[b]>0))return;const pr=kind==="spread"?(side==="H"?x.hp:x.ap):(side==="O"?x.op:x.up);if(typeof pr!=="number")return;s+=W[b]*impl(pr);w+=W[b]});
+  return w?fairAm(s/w):null}
 let SHOWBK=false;try{SHOWBK=localStorage.getItem("hp-showbk")==="1"}catch(e){}
 function logPoll(g,kind,v,ac,hc){try{
   if(g.state!=="pre"||typeof PLOG==="undefined")return;
   const k=g.id+"|"+kind,old=PLOG[k],r3=x=>x==null?null:Math.round(x*1000)/1000;
   const e={gid:g.id,kind,line:v.line,start:g.start,a:{name:g.away.name,abbr:g.away.abbr,conf:ac},h:{name:g.home.name,abbr:g.home.abbr,conf:hc},
-    ms:v.ms||null,mp:r3(v.mp),mb:!!v.mb,bs:v.bs||null,bp:r3(v.bp),bb:!!v.bb,mn:v.mn||0,ts:Date.now()};
+    ms:v.ms||null,mp:r3(v.mp),mb:!!v.mb,bs:v.bs||null,bp:r3(v.bp),bb:!!v.bb,mn:v.mn||0,ao:v.ao==null?null:v.ao,ts:Date.now()};
   if(old&&old.line===e.line){  // a device without odds must not wipe the blend that another device saved
     if(!e.bs&&old.bs){e.bs=old.bs;e.bp=old.bp;e.bb=old.bb}
     if(!e.ms&&old.ms){e.ms=old.ms;e.mp=old.mp;e.mb=old.mb}
-    const f=x=>JSON.stringify([x.ms,x.mp,x.mb,x.bs,x.bp,x.bb,x.mn||0]);if(f(old)===f(e))return}
+    const f=x=>JSON.stringify([x.ms,x.mp,x.mb,x.bs,x.bp,x.bb,x.mn||0,x.ao||null]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
 const TOPEN=new Set(),SLOPEN={};let MB=0;
 /* average place of each player in Real's player polls (data/placements.json, filled by the update script once games tip off) */
@@ -643,17 +651,18 @@ function renderToday(){
       const pa=blendAt("spread",ol,spread,sd);
       if(pa===null)sp='<small class="empty">needs odds</small>';
       else{const homeSide=pa<0.5,p=homeSide?1-pa:pa;best=Math.max(best,p);
-        mkS=p>=impl(betThr());lbS=homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread);
-        sp=blendCell(esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread)),p,p>=impl(betThr()));
-        lg.sp={bs:homeSide?"H":"A",bp:p,bb:p>=impl(betThr())}}
+        const ao=null;mkS=goBet(p,ao);   // Real shows no odds on spread pollslbS=homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread);
+        sp=blendCell(esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread)),p,mkS,ao);
+        lg.sp={bs:homeSide?"H":"A",bp:p,bb:mkS,ao}}
     }else{const rw=!RLOFF&&RL[g.id];
       if(rw&&rw.winner){
-        if(typeof rw.pHome==="number"){const homeF=rw.pHome>=0.5,p=homeF?rw.pHome:1-rw.pHome,go=p>=impl(betThr());best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
-          sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · Real ML ${fmtO(homeF?rw.mlHome:rw.mlAway)} · ${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet "+MB}</small>`}
+        if(typeof rw.pHome==="number"){const homeF=rw.pHome>=0.5,p=homeF?rw.pHome:1-rw.pHome,ao=homeF?rw.mlHome:rw.mlAway,go=goBet(p,ao);best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs:homeF?"H":"A",bp:p,bb:go,ao};
+          sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · Real ML ${fmtO(ao)} · ${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet "+MB} · a ${MB} bet wins ${(Math.max(MB,10)*payM(ao)).toFixed(1)}</small>`}
         else{let pH=null,src="";const S2=wavg(ol,"spread");   // Real has no moneyline yet: use the sportsbook blend, then the model
           if(S2!==null){pH=cdf(-S2/sd);src="books"}else if(m){pH=cdf(m.margin/sd);src="model"}
           if(pH===null)sp='<small class="empty">Winner poll (no lines yet)</small>';
-          else{const homeF=pH>=0.5,p=homeF?pH:1-pH,go=p>=impl(betThr());best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
+          else{const homeF=pH>=0.5,p=homeF?pH:1-pH,ao=null,go=goBet(p,ao);   // no Real moneyline yet, so no odds
+best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
             sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · ${src} · ${fairAm(p)>0?"+":""}${fairAm(p)} · ${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet "+MB}</small>`}}
         spl+='<br><small class="empty">Winner poll for now</small>'}
       else sp='<small class="empty">type the poll line</small>'}
@@ -662,9 +671,9 @@ function renderToday(){
       const po=blendAt("total",ol,total,sd);
       if(po===null)tp='<small class="empty">needs odds</small>';
       else{const over=po>=0.5,p=over?po:1-po;best=Math.max(best,p);
-        mkT=p>=impl(betThr());lbT=(over?"Over ":"Under ")+total;
-        tp=blendCell(`${over?"Over":"Under"} ${total}`,p,p>=impl(betThr()));
-        lg.to={bs:over?"O":"U",bp:p,bb:p>=impl(betThr())}}
+        const ao=null;mkT=goBet(p,ao);   // Real shows no odds on total pollslbT=(over?"Over ":"Under ")+total;
+        tp=blendCell(`${over?"Over":"Under"} ${total}`,p,mkT,ao);
+        lg.to={bs:over?"O":"U",bp:p,bb:mkT,ao}}
     }else tp='<small class="empty">type the poll line</small>';
     if(spread!==null){lg.sp=lg.sp||{};if(m){const pm=cdf((m.margin+spread)/sd);lg.sp.ms=pm>=0.5?"H":"A";lg.sp.mp=Math.max(pm,1-pm);lg.sp.mb=lg.sp.mp>=impl(betThr())}lg.sp.line=spread;lg.sp.mn=MB;logPoll(g,"spread",lg.sp,ac,hc)}
     if(total!==null){lg.to=lg.to||{};if(m){const pm=cdf((m.total-total)/sd);lg.to.ms=pm>=0.5?"O":"U";lg.to.mp=Math.max(pm,1-pm);lg.to.mb=lg.to.mp>=impl(betThr())}lg.to.line=total;lg.to.mn=MB;logPoll(g,"total",lg.to,ac,hc)}
@@ -848,7 +857,7 @@ function renderHist(){
     const agree=!!(e.ms&&e.bs&&e.ms===e.bs);
     items.push({e,f,date:dayKey(new Date(e.start)),mr:gradeSide(e.kind,e.ms,e.line,f),br:gradeSide(e.kind,e.bs,e.line,f),agree})});
   items.sort((x,y)=>new Date(x.e.start)-new Date(y.e.start));
-  info.textContent=`Only games where you typed a Real line are counted (${all.length} logged, ${items.length} finished, ${pend} waiting on a final score). The pick is frozen from the odds and model you had when the line was last set before tip-off. Bet 100 means the chance cleared your bar (${fmtO(betThr())}); karma assumes even money: +100 for a win and -100 for a loss on Bet 100 picks. On polls where Real makes you bet at least 10, the other picks count +10 or -10.`;
+  info.textContent=`Only games where you typed a Real line are counted (${all.length} logged, ${items.length} finished, ${pend} waiting on a final score). The pick is frozen from the odds and model you had when the line was last set before tip-off. Bet 100 means the chance cleared your bar (${fmtO(betThr())}); a win pays the stake times the pick's odds (Bet 100 wins 100 at even money and loses 100; a 0 bet counts as 10 on a win and loses nothing; where Real makes you bet at least 10 a loss is -10). Polls where Real shows no odds, and picks saved before odds were tracked, pay even money.`;
   // each section picks which result and which "Bet 100" flag to use
   const SEC={
     model:{label:"Model",use:i=>i.e.ms?{res:i.mr,bet:i.e.mb,p:i.e.mp,side:i.e.ms}:null},
@@ -860,9 +869,11 @@ function renderHist(){
     return `They agreed on ${items.filter(i=>i.agree).length} of ${both} polls. When they disagreed (${dis.length} polls), the model was right ${mw} times and the EV blend ${bw} times.`})();
   if(!rows.length){body.innerHTML='<p class="empty">Nothing to show here yet. Type the Real lines in Today\'s games before tip-off; once those games finish and the next update runs, they show up here.'+(HSEC==="blend"?" The EV blend needs odds loaded when you type the line.":"")+'</p>'+(HSEC==="both"&&items.length?'<p class="note">'+disNote+'</p>':'');return}
   const U=r=>r==="W"?100:r==="L"?-100:0;
-  const kar=x=>x.u.bet?U(x.u.res):(x.i.e.mn?(x.u.res==="W"?x.i.e.mn:x.u.res==="L"?-x.i.e.mn:0):0);
+  // a win pays the stake times the odds (a 0 bet counts as 10 on a win and loses nothing); entries saved before odds were tracked count as even money
+  const mult=x=>{const e=x.i.e;return e.ao===undefined?1:(x.u.side===e.bs?payM(e.ao):payM(null))};
+  const kar=x=>{const r=x.u.res;if(r==="W")return Math.round((x.u.bet?100:10)*mult(x)*10)/10;if(r==="L")return x.u.bet?-100:-(x.i.e.mn||0);return 0};
   const pct=x=>x==null?"–":(x*100).toFixed(1)+"%";
-  const unit=u=>`<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`;
+  const unit=u=>{u=Math.round(u*10)/10;return `<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`};
   const tally=arr=>{const w=arr.filter(x=>x.u.res==="W").length,l=arr.filter(x=>x.u.res==="L").length,p=arr.filter(x=>x.u.res==="P").length;return {w,l,p,pct:w+l?w/(w+l):null,k:arr.reduce((a,x)=>a+U(x.u.res),0)}};
   const rec=t=>`${t.w}-${t.l}${t.p?"-"+t.p:""}`;
   const line=(name,arr)=>{const a=tally(arr),b=tally(arr.filter(x=>x.u.bet));
@@ -871,9 +882,9 @@ function renderHist(){
   let html=`<h3 style="margin:8px 0 4px">${esc(S.label)}</h3><div class="wrap"><table><thead><tr><th></th><th>Polls</th><th>All picks</th><th>Win %</th><th>Bet 100 picks</th><th>Win %</th><th>Karma</th></tr></thead><tbody>${line("Spread",sp)}${line("Over/Under",to)}${line("All",rows)}</tbody></table></div>`;
   if(HSEC==="both")html+=`<p class="note" style="margin-top:8px">${disNote}</p>`;
   // cumulative karma
-  let cum=0;const pts=rows.filter(x=>x.u.bet||x.i.e.mn).map(x=>{cum+=kar(x);return cum});
+  let cum=0;const pts=rows.map(x=>{cum+=kar(x);return cum});
   if(pts.length>1){const W=640,H=140,mn=Math.min(0,...pts),mx=Math.max(0,...pts),rg=(mx-mn)||1,X=k=>10+k*(W-20)/(pts.length-1),Y=v=>H-10-(v-mn)/rg*(H-20);
-    html+=`<h3 style="margin:18px 0 4px">Karma, in order</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px" role="img" aria-label="Cumulative karma"><line x1="10" x2="${W-10}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${pts.map((v,k)=>X(k).toFixed(1)+","+Y(v).toFixed(1)).join(" ")}"/></svg><p class="note" style="margin-top:2px">Ends at ${unit(cum)} karma after ${pts.length} Bet 100 picks.</p>`}
+    html+=`<h3 style="margin:18px 0 4px">Karma, in order</h3><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px" role="img" aria-label="Cumulative karma"><line x1="10" x2="${W-10}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${pts.map((v,k)=>X(k).toFixed(1)+","+Y(v).toFixed(1)).join(" ")}"/></svg><p class="note" style="margin-top:2px">Ends at ${unit(cum)} karma after ${pts.length} picks.</p>`}
   // by day
   const days={};rows.forEach(x=>{const d=days[x.i.date]=days[x.i.date]||{n:0,w:0,l:0,bw:0,bl:0,k:0};d.n++;if(x.u.res==="W")d.w++;if(x.u.res==="L")d.l++;if(x.u.bet){if(x.u.res==="W")d.bw++;if(x.u.res==="L")d.bl++}d.k+=kar(x)});
   html+=`<h3 style="margin:18px 0 4px">By day</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Polls</th><th>All picks</th><th>Bet 100</th><th>Karma</th></tr></thead><tbody>`+
@@ -882,7 +893,7 @@ function renderHist(){
   const ab=t=>t.abbr||t.name,c=x=>x==="W"?'<span class="pos">W</span>':x==="L"?'<span class="neg">L</span>':x||"–";
   const pk=x=>{const e=x.i.e,s=x.u.side;return e.kind==="spread"?(s==="H"?ab(e.h)+" "+sgn(e.line):ab(e.a)+" "+sgn(-e.line)):(s==="O"?"Over ":"Under ")+e.line};
   html+=`<h3 style="margin:18px 0 4px">Last 30 polls</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Poll</th><th>Pick</th><th>Chance</th><th>Bet</th><th>Result</th></tr></thead><tbody>`+
-   rows.slice(-30).reverse().map(x=>{const e=x.i.e;return `<tr><td>${x.i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${x.i.f.away}–${x.i.f.home}</td><td>${e.kind==="spread"?"Spread "+esc(ab(e.h))+" "+sgn(e.line):"Total "+e.line}</td><td>${esc(pk(x))}</td><td>${x.u.p==null?"–":(x.u.p*100).toFixed(1)+"%"}</td><td>${x.u.bet?"Bet 100":"Bet "+(e.mn||0)}</td><td>${c(x.u.res)}</td></tr>`}).join("")+`</tbody></table></div>`;
+   rows.slice(-30).reverse().map(x=>{const e=x.i.e;return `<tr><td>${x.i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${x.i.f.away}–${x.i.f.home}</td><td>${e.kind==="spread"?"Spread "+esc(ab(e.h))+" "+sgn(e.line):"Total "+e.line}</td><td>${esc(pk(x))}</td><td>${x.u.p==null?"–":(x.u.p*100).toFixed(1)+"%"}</td><td>${x.u.bet?"Bet 100":"Bet "+(e.mn||0)}${e.ao!=null?" <small>("+fmtO(e.ao)+")</small>":""}</td><td>${c(x.u.res)} <small>${unit(kar(x))}</small></td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html;
 }
 document.querySelectorAll("#hsub button").forEach(b=>b.onclick=()=>{HSEC=b.dataset.hs;renderHist()});
@@ -1322,7 +1333,9 @@ const fcPicks=(g,m)=>{if(!m)return {};const thr=impl(betThr()),f=FCF[g.id]||{},h
   if(has("win")){const i=m.p.indexOf(Math.max(...m.p));r.win={side:"HDA"[i],p:m.p[i],lab:i===1?"Draw":(i===0?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" win"}}
   if(has("tot")&&m.pOver!=null){const o=m.pOver>=.5;r.tot={side:o?"O":"U",p:o?m.pOver:1-m.pOver,line:m.L,lab:(o?"Over ":"Under ")+m.L}}
   if(has("btts")){const y=m.btts>=.5;r.btts={side:y?"Y":"N",p:y?m.btts:1-m.btts,lab:y?"Both score: Yes":"Both score: No"}}
-  Object.values(r).forEach(x=>{x.bet=x.p>=thr});
+  const ml=(f.ml&&f.ml.every(x=>x!=null))?f.ml:g.ml;
+  if(r.win)r.win.ao=ml&&ml[r.win.side==="H"?0:r.win.side==="D"?1:2]!=null?ml[r.win.side==="H"?0:r.win.side==="D"?1:2]:null;   // Real's price on that outcome; Real gives no price on totals or both-score, so those count as -110
+  Object.values(r).forEach(x=>{x.bet=goBet(x.p,x.ao)});
   ["goal","assist"].forEach(k=>{if(!has(k))return;const rs=fcPlayers(g,m,k);if(rs.length){const t=rs[0];r["p"+k]={player:true,name:t.n,p:t.p,ev:t.ev,pts:t.pts,rows:rs.slice(0,4),pollId:f.polls[k]===1?null:f.polls[k],lab:(k==="goal"?"Goal: ":"Assist: ")+t.n}}});
   return r};
 
@@ -1357,11 +1370,11 @@ function fcLog(g,m,pk){
   Object.keys(pk).forEach(k=>{const x=pk[k],id="fc:"+g.id+":"+k,mn=FCMB[g.id]||0;
     if(x.player){const nu={kind:k,gid:g.id,ts:Date.now(),start:g.dt,a:{name:g.a,abbr:fcAb(g.a,g.ak),conf:g.conf},h:{name:g.h,abbr:fcAb(g.h,g.hk),conf:g.conf},name:x.name,p:Math.round(x.p*1000)/1000,pts:Math.round(x.pts*10)/10,ev:Math.round(x.ev*10)/10,pollId:x.pollId};
       const o=PLOG[id];if(!o||o.name!==nu.name||Math.abs((o.ev||0)-nu.ev)>.3||o.start!==nu.start||o.pollId!==nu.pollId){PLOG[id]=nu;ch=true}return}
-    const nu={kind:k,gid:g.id,ts:Date.now(),start:g.dt,a:{name:g.a,abbr:fcAb(g.a,g.ak),conf:g.conf},h:{name:g.h,abbr:fcAb(g.h,g.hk),conf:g.conf},bs:x.side,line:x.line==null?null:x.line,bp:x.p,bb:x.bet,mn};
-    const o=PLOG[id];if(!o||o.bs!==nu.bs||o.mn!==nu.mn||Math.abs((o.bp||0)-nu.bp)>.005||o.start!==nu.start){PLOG[id]=nu;ch=true}});
+    const nu={kind:k,gid:g.id,ts:Date.now(),start:g.dt,a:{name:g.a,abbr:fcAb(g.a,g.ak),conf:g.conf},h:{name:g.h,abbr:fcAb(g.h,g.hk),conf:g.conf},bs:x.side,line:x.line==null?null:x.line,bp:x.p,bb:x.bet,mn,ao:x.ao==null?null:x.ao};
+    const o=PLOG[id];if(!o||o.bs!==nu.bs||o.mn!==nu.mn||o.ao!==nu.ao||Math.abs((o.bp||0)-nu.bp)>.005||o.start!==nu.start){PLOG[id]=nu;ch=true}});
   if(ch)savePLOG()}
 function fcRender(quiet){
-  const body=$("today");if(!body)return;
+  const body=$("today");if(!body)return;MB=0;   // every FC poll can be skipped
   [0,1].forEach(n=>$("dy-"+n).classList.toggle("on",n===DAYOFF));
   $("tdtitle").textContent=(DAYOFF?"Tomorrow's":"Today's")+" FC matches";
   const key=dayKey(new Date(Date.now()+DAYOFF*864e5)),info=$("tinfo");
@@ -1384,7 +1397,7 @@ function fcRender(quiet){
     const pc=x=>x==null?"—":(x*100).toFixed(0)+"%";
     const mlT=(f.ml&&f.ml.every(x=>x!=null)?f.ml:g.ml)||[null,null,null];
     const cell=(l,v)=>`<div><span class="gl">${l}</span>${v}</div>`;
-    const pc2=(n,x)=>x?`${esc(x.lab)}, ${pc(x.p)}, ${x.bet?"<b>Bet 100</b>":"Bet "+mb}`:"<span class='empty'>no poll</span>";
+    const pc2=(n,x)=>x?`${esc(x.lab)}, ${pc(x.p)}, ${x.bet?"<b>Bet 100</b>":"Bet "+mb} · ${x.ao==null?"":" · Real odds "+fmtO(x.ao)+", a 0 bet wins "+(10*payM(x.ao)).toFixed(1)}`:"<span class='empty'>no poll</span>";
     const det=`<div class="gdet">`+
       cell("Real odds (home / draw / away)",mlT.map(x=>x==null?"—":fmtO(x)).join(" / "))+
       cell("Chances ("+(m?m.src:"—")+")",m?`${esc(fcAb(g.h,g.hk))} ${pc(m.p[0])} · draw ${pc(m.p[1])} · ${esc(fcAb(g.a,g.ak))} ${pc(m.p[2])}`:"—")+
@@ -1417,11 +1430,11 @@ function fcHist(){
   const rows=[];let pend=0;
   all.forEach(e=>{const f=FCFIN[e.gid];if(!f){pend++;return}rows.push({e,f,res:fcGrade(e,f),date:dayKey(new Date(e.start))})});
   rows.sort((x,y)=>new Date(x.e.start)-new Date(y.e.start));
-  info.textContent=`${all.length} FC picks logged, ${rows.length} finished, ${pend} waiting on a final score. Picks are frozen at the last update before kickoff. Karma counts a Bet 100 pick as plus or minus 100 and a smaller bet as plus or minus the smallest bet. Finals come from Real's match feed, so keep the page open around the end of matches or paste the day's list again.`;
+  info.textContent=`${all.length} FC picks logged, ${rows.length} finished, ${pend} waiting on a final score. Picks are frozen at the last update before kickoff. Karma counts a win as the stake times the odds (Bet 100 wins 100 at even money and loses 100; a 0 bet counts as 10 on a win and loses nothing). Real shows no odds on totals or both-teams-score, so those pay even money. Finals come from Real's match feed, so keep the page open around the end of matches or paste the day's list again.`;
   if(!rows.length){body.innerHTML='<p class="empty">Nothing here yet. Picks are logged when matches are on screen before kickoff.</p>';return}
-  const k=r=>(r.e.bb?100:(r.e.mn||0))*(r.res==="W"?1:r.res==="L"?-1:0);
+  const k=r=>r.res==="W"?Math.round((r.e.bb?100:10)*payM(r.e.ao)*10)/10:r.res==="L"?(r.e.bb?-100:0):0;   // a win pays the stake times the odds; a 0 bet counts as 10 on a win
   const rec=a=>{const w=a.filter(x=>x.res==="W").length,l=a.filter(x=>x.res==="L").length;return `${w}-${l}`+(w+l?` (${(w/(w+l)*100).toFixed(1)}%)`:"")};
-  const unit=u=>`<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`;
+  const unit=u=>{u=Math.round(u*10)/10;return `<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`};
   const line=(n,a)=>`<tr><td><b>${n}</b></td><td>${a.length}</td><td>${rec(a)}</td><td>${rec(a.filter(x=>x.e.bb))}</td><td>${unit(a.reduce((s,x)=>s+k(x),0))}</td></tr>`;
   const N={win:"Winner",tot:"Total goals",btts:"Both teams score"};
   let html=`<div class="wrap"><table><thead><tr><th></th><th>Polls</th><th>All picks</th><th>Bet 100 picks</th><th>Karma</th></tr></thead><tbody>${["win","tot","btts"].map(q=>line(N[q],rows.filter(x=>x.e.kind===q))).join("")}${line("All",rows)}</tbody></table></div>`;
