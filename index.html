@@ -128,7 +128,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="pg-player">
 <div class="row"><div><label for="pstat">Stat</label><select id="pstat"><option>Points</option><option selected>Rebounds</option><option>Assists</option><option>3-pointers made</option></select></div><div><label for="pk">Threshold (X+, like 11 for 11+ points)</label><input id="pk" type="number" step="1" value="3"></div></div>
 <div class="row"><div style="position:relative"><label for="ppl">Player</label><input id="ppl" autocomplete="off" placeholder="Start typing a name"><div id="sug2" class="sug" hidden></div></div><div><label for="prank">Place in the poll (1 = most picked)</label><input id="prank" type="number" step="1" min="1" value="1"></div></div>
-<div class="row"><div><label for="pmiss">Karma lost on a miss (100 if you bet 100)</label><input id="pmiss" type="number" step="1" min="0" value="100"></div><div></div></div>
+<input id="pmiss" type="hidden" value="0">
 </div>
 <div class="btns"><button class="p" id="pcadd">Add player</button><button id="pcclear">Clear list</button></div>
 <div class="wrap"><table><thead><tr><th>Place</th><th>Player</th><th>Hit chance</th><th>Last games</th><th>Points if hit</th><th>Expected karma</th><th>Karma</th><th></th></tr></thead><tbody id="pclist"></tbody></table></div>
@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v61 (FC matches load automatically)</p>
+<p class="note" id="ver">Page version: v62 (player stat picks follow Real's karma rules)</p>
 </main>
 
 <script>
@@ -501,17 +501,24 @@ const TOPEN=new Set(),SLOPEN={};let MB=0;
 /* average place of each player in Real's player polls (data/placements.json, filled by the update script once games tip off) */
 let PLACE={players:{}};const pkey=n=>String(n||"").toLowerCase().replace(/[^a-z]/g,"");
 fetch("data/placements"+SF+".json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{PLACE=j||{players:{}};try{renderToday()}catch(e){}}).catch(()=>{});
-function projList(g,po){try{const P=PLACE&&PLACE.players;if(!P)return [];const c=[];
-  gamePlayers(g).forEach(p=>{const r=P[pkey(p.name)],st=r&&r.s&&r.s[po.stat];if(st&&st[0])c.push({pid:p.pid,name:p.name,avg:st[1]/st[0],n:st[0]})});
-  if(c.length>=3){c.sort((a,b)=>a.avg-b.avg||b.n-a.n);return c.slice(0,12).map((x,i)=>({pid:x.pid,rank:i+1,name:x.name,avg:x.avg,n:x.n}))}
-  // not enough placement history yet: rank the game's players by how much they produce in this stat
-  const f=STATF[po.stat],q=[];gamePlayers(g).forEach(p=>{const rows=byPlayer.get(p.pid);if(!rows||rows.length<3)return;const l=rows.slice(-8);q.push({pid:p.pid,name:p.name,v:avg(l.map(f)),n:rows.length})});
-  q.sort((a,b)=>b.v-a.v);return q.slice(0,10).map((x,i)=>({pid:x.pid,rank:i+1,name:x.name,avg:null,n:0,byAvg:true}))}catch(e){return []}}
+const PRIORW=2;
+// expected karma points for a player in a poll: his past places in this stat's polls (recent ones count more),
+// pulled toward a prior from how much he produces compared with the rest of the game
+function expPts(rec,stat,prior){const h=rec&&((rec.r&&rec.r[stat])||null);let hist=h;
+  if(!hist&&rec&&rec.s&&rec.s[stat]&&rec.s[stat][0])hist=[rec.s[stat][1]/rec.s[stat][0]];
+  if(!hist||!hist.length)return {pts:prior,n:0,avg:null};
+  let ws=0,wt=0;const m=hist.length;hist.forEach((x,i)=>{const w=Math.pow(0.9,m-1-i);ws+=w*ptsFor(x);wt+=w});
+  const avg=hist.reduce((a,b)=>a+b,0)/m;
+  return {pts:(ws+PRIORW*prior)/(wt+PRIORW),n:m,avg}}
+function projList(g,po){try{const P=(PLACE&&PLACE.players)||{},f=STATF[po.stat],q=[];
+  gamePlayers(g).forEach(p=>{const rows=byPlayer.get(p.pid);if(!rows||rows.length<3)return;q.push({pid:p.pid,name:p.name,v:avg(rows.slice(-8).map(f))})});
+  q.sort((a,b)=>b.v-a.v);
+  return q.slice(0,14).map((x,i)=>{const e=expPts(P[pkey(x.name)],po.stat,ptsFor(i+2));return {pid:x.pid,rank:Math.max(1,Math.round(e.pts/10)),pts:e.pts,name:x.name,avg:e.avg,n:e.n,byAvg:!e.n}})}catch(e){return []}}
 /* ---------- player polls inside each game ---------- */
 const STSHORT={"Points":"Pts","Rebounds":"Reb","Assists":"Ast","3-pointers made":"3PM"};
 function pollsFor(g){const out=[],seen=new Set();
-  const add=(st,k)=>{const key=st+"|"+k;if(!seen.has(key)&&STATF[st]&&!isNaN(+k)){seen.add(key);out.push({stat:st,k:+k,key})}};
-  const r=!RLOFF&&RL[g.id];if(r&&r.pp)r.pp.forEach(x=>add(x.stat,x.k));
+  const add=(st,k,pid)=>{const key=st+"|"+k;if(!seen.has(key)&&STATF[st]&&!isNaN(+k)){seen.add(key);out.push({stat:st,k:+k,key,pid:pid||null})}};
+  const r=!RLOFF&&RL[g.id];if(r&&r.pp)r.pp.forEach(x=>add(x.stat,x.k,x.pid));
   const e=DP[g.id];if(e&&e.pp)Object.keys(e.pp).forEach(key=>{const i=key.lastIndexOf("|");add(key.slice(0,i),key.slice(i+1))});
   return out}
 let TPTS=null;
@@ -533,9 +540,9 @@ function gameEnv(g,ol){try{
   env.fac=(side,stat)=>{if(stat==="Points"||stat==="Pts+Reb+Ast"){const own=side==="H"?ha:aa,imp=side==="H"?hp:ap;return own?clampF(1+0.7*(imp/own-1)):env.pace}return env.pace};
   return env}catch(e){return null}}
 function sideOf(g,team){return teamMatch(team,g.home.name)||teamMatch(g.home.name,team)?"H":teamMatch(team,g.away.name)||teamMatch(g.away.name,team)?"A":null}
-function ppLoss(){const v=parseFloat($("pmiss").value);return isNaN(v)?100:v}
+function ppLoss(){return 0}   // a missed player pick costs nothing in Real
 function ppRank(list,stat,k,g,env){const loss=ppLoss(),rows=[];
-  (list||[]).forEach(c=>{const pl=byPlayer.get(c.pid),tm=pl&&pl.length?pl[pl.length-1].team:null,sd=g&&tm?sideOf(g,tm):null,fac=env&&sd?env.fac(sd,stat):1;const m=playerModel(c.pid,stat,k,fac);if(m.err)return;const pts=ptsFor(c.rank);rows.push({c,m,pts,ev:m.p*pts-(1-m.p)*loss})});
+  (list||[]).forEach(c=>{const pl=byPlayer.get(c.pid),tm=pl&&pl.length?pl[pl.length-1].team:null,sd=g&&tm?sideOf(g,tm):null,fac=env&&sd?env.fac(sd,stat):1;const m=playerModel(c.pid,stat,k,fac);if(m.err)return;const pts=c.pts!=null?c.pts:ptsFor(c.rank);rows.push({c,m,pts,ev:m.p*pts})});
   return rows.sort((a,b)=>b.ev-a.ev)}
 let RTEAMS=null,RTN=-1;const GPC=new Map();
 function gamePlayers(g){if(RTN!==roster.length){RTEAMS=new Map();roster.forEach(p=>{const a=RTEAMS.get(p.team)||[];a.push(p);RTEAMS.set(p.team,a)});RTN=roster.length;GPC.clear()}
@@ -549,7 +556,7 @@ function logPP(g,po,rs,ac,hc,proj){try{
   if(!rs.length){if(old){delete PLOG[k];savePLOG()}return}
   const t=rs[0],r3=x=>Math.round(x*1000)/1000;
   const e={gid:g.id,kind:"player",stat:po.stat,k:po.k,start:g.start,a:{name:g.away.name,abbr:g.away.abbr,conf:ac},h:{name:g.home.name,abbr:g.home.abbr,conf:hc},
-    pid:t.c.pid,name:t.m.name,team:t.m.team||"",proj:!!proj,rank:t.c.rank,p:r3(t.m.p),pts:t.pts,ev:Math.round(t.ev*10)/10,bet:t.ev>0,mn:MB,loss:ppLoss(),n:rs.length,ts:Date.now()};
+    pid:t.c.pid,name:t.m.name,team:t.m.team||"",proj:!!proj,rank:t.c.rank,p:r3(t.m.p),pts:Math.round(t.pts*10)/10,ev:Math.round(t.ev*10)/10,bet:true,mn:0,loss:0,pollId:po.pid||null,n:rs.length,ts:Date.now()};
   if(old){const f=x=>JSON.stringify([x.pid,x.rank,x.p,x.pts,x.ev,x.bet,x.loss,x.n,!!x.proj,x.mn||0]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
 function ppBlock(g,ac,hc,ol){try{
@@ -560,12 +567,12 @@ function ppBlock(g,ac,hc,ol){try{
   polls.forEach(po=>{
     const man=(DP[g.id]&&DP[g.id].pp&&DP[g.id].pp[po.key])||[],pj=man.length?[]:projList(g,po),isP=!!pj.length,list=man.length?man:pj,rs=ppRank(list,po.stat,po.k,g,env);
     logPP(g,po,rs,ac,hc,isP);
-    if(rs.length){const t=rs[0],go=t.ev>0;
-      if(t.ev>bestEv){bestEv=t.ev;cell=`<b class="${go?"pos":"neg"}">${esc(t.m.name)}</b><br><small>${esc(po.stat)} ${po.k}+${po.assumed?" (usual poll)":""} · #${t.c.rank} · ${(t.m.p*100).toFixed(0)}% hit · ${t.pts} pts<br>EV ${t.ev>=0?"+":""}${t.ev.toFixed(1)} · ${go?"Bet 100":"Bet "+MB}</small>`}
-      pills+=`<span class="pill ${go?"pos":"neg"}" title="${esc(po.stat)} ${po.k}+ poll: ${go?"Bet 100":"Bet "+MB}">${STSHORT[po.stat]||po.stat} ${po.k}+: ${esc(t.m.name)} · ${go?"100":MB}</span>`}
+    if(rs.length){const t=rs[0],go=true;
+      if(t.ev>bestEv){bestEv=t.ev;cell=`<b class="${go?"pos":"neg"}">${esc(t.m.name)}</b><br><small>${esc(po.stat)} ${po.k}+${po.assumed?" (usual poll)":""} · ${(t.m.p*100).toFixed(0)}% to hit · ~${t.pts.toFixed(0)} karma if he hits<br>Expected karma ${t.ev.toFixed(1)}</small>`}
+      pills+=`<span class="pill ${go?"pos":"neg"}" title="${esc(po.stat)} ${po.k}+ poll: pick ${esc(t.m.name)}, expected karma ${t.ev.toFixed(1)}">${STSHORT[po.stat]||po.stat} ${po.k}+: ${esc(t.m.name)}</span>`}
     const bad=isP?[]:list.filter(c=>!rs.some(r=>r.c===c));
-    html+=`<div class="gpp" data-gid="${esc(g.id)}" data-key="${esc(po.key)}" style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ ${po.assumed?"(Real's poll for this game isn't up yet, so this is the usual poll; picks here aren't logged to History)":isP?(pj[0]&&pj[0].byAvg?"(projected by who produces most in this stat, until placement history builds up; add players below to use Real's list)":"(projected from each player's average place in past polls; add players below to use Real's real list)"):"(add the players from Real's list with their place)"}</span>`+
-      (env?`<div class="empty"><small>Sportsbook blend (${env.src}): total ${env.T.toFixed(1)}${env.S===null?"":", "+esc(g.home.abbr)+" "+sgn(env.S)}. Implied points ${esc(g.away.abbr)} ${env.ap.toFixed(1)}, ${esc(g.home.abbr)} ${env.hp.toFixed(1)}. Hit chances are scaled for this game${env.ha&&env.aa?"":" (pace only: not enough team data)"}.</small></div>`:`<div class="empty"><small>No sportsbook lines for this game yet, so hit chances use recent games only.</small></div>`)+(rs.length?`<div>${rs.map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?(r.ev>0?"pos":"neg"):""}">${esc(r.m.name)}</b> <small>#${r.c.rank}${isP&&r.c.avg!=null?` (avg ${r.c.avg.toFixed(1)}, ${r.c.n} polls)`:""} · ${(r.m.p*100).toFixed(0)}% hit${r.m.fac&&Math.abs(r.m.fac-1)>0.004?` (×${r.m.fac.toFixed(2)})`:""} · ${r.pts} pts · EV ${r.ev>=0?"+":""}${r.ev.toFixed(1)}${n===0?" · "+(r.ev>0?"Bet 100":"Bet "+MB):""}</small>${isP?"":` <button class="x" data-px="${esc(r.c.pid)}" type="button">✕</button>`}</div>`).join("")}</div>`:"")+
+    html+=`<div class="gpp" data-gid="${esc(g.id)}" data-key="${esc(po.key)}" style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ ${po.assumed?"(Real's poll for this game isn't up yet, so this is the usual poll; picks here aren't logged to History)":isP?(pj[0]&&pj[0].byAvg?"(projected by who produces most in this stat, until placement history builds up; add players below to use Real's list)":"(projected from how each player usually places in past polls, weighted toward recent ones; add players below to use Real's real list)"):"(add the players from Real's list with their place)"}</span>`+
+      (env?`<div class="empty"><small>Sportsbook blend (${env.src}): total ${env.T.toFixed(1)}${env.S===null?"":", "+esc(g.home.abbr)+" "+sgn(env.S)}. Implied points ${esc(g.away.abbr)} ${env.ap.toFixed(1)}, ${esc(g.home.abbr)} ${env.hp.toFixed(1)}. Hit chances are scaled for this game${env.ha&&env.aa?"":" (pace only: not enough team data)"}.</small></div>`:`<div class="empty"><small>No sportsbook lines for this game yet, so hit chances use recent games only.</small></div>`)+(rs.length?`<div>${rs.map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?(r.ev>0?"pos":"neg"):""}">${esc(r.m.name)}</b> <small>${isP?(r.c.avg!=null?`usually places ${r.c.avg.toFixed(1)} (${r.c.n} polls)`:"no poll history, estimated"):"#"+r.c.rank} · ${(r.m.p*100).toFixed(0)}% hit${r.m.fac&&Math.abs(r.m.fac-1)>0.004?` (×${r.m.fac.toFixed(2)})`:""} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small>${isP?"":` <button class="x" data-px="${esc(r.c.pid)}" type="button">✕</button>`}</div>`).join("")}</div>`:"")+
       (bad.length?`<div class="empty">${bad.map(c=>esc(c.name)).join(", ")}: no player data yet <button class="x" data-px="${esc(bad[0].pid)}" type="button">✕</button></div>`:"")+
       `<div style="margin-top:4px"><input class="ppn" list="${dl}" placeholder="Player" autocomplete="off" style="width:11em"> <input class="ppr" type="number" min="1" step="1" value="${list.length+1}" style="width:4.5em" title="Place in Real's poll (1 = most picked)"> <button data-pa type="button">Add</button> <small class="ppmsg empty"></small></div></div>`});
   return {html:html+"</div>",pills,cell:cell||'<small class="empty">no player data yet</small>'}}catch(e){return {html:"",pills:"",cell:'<small class="empty">no player data yet</small>'}}}
@@ -796,28 +803,30 @@ function ppResult(e){const g=byPlayer.get(e.pid);if(!g||!f_ok(e))return null;
   if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}
   return BOXG.has(String(e.gid))?{v:0,res:"L",dnp:true}:null}
 const f_ok=e=>!!finalOf(e.gid);
+function plActual(e){   // karma points the pick is worth if he hits: his real place in the closed poll when we have it
+  try{const pl=PLACE&&PLACE.polls&&e.pollId&&PLACE.polls[String(e.pollId)];
+    if(pl&&pl.r){const r=pl.r[pkey(e.name)];return {pts:r?ptsFor(r):100,place:r||null}}}catch(x){}
+  return {pts:e.pts,place:null,est:true}}
 function renderHistPlayers(body,info,inC){
   const CONFS=new Set(($("confs").value||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
   const okConf=e=>CONFS.size===0||(!e.a.conf&&!e.h.conf)||inC(e.a.conf)||inC(e.h.conf);
   const all=Object.values(PLOG||{}).filter(e=>e.kind==="player"&&okConf(e));
   const items=[];let pend=0;
-  all.forEach(e=>{const r=ppResult(e);if(!r){pend++;return}items.push({e,r,date:dayKey(new Date(e.start))})});
+  all.forEach(e=>{const r=ppResult(e);if(!r){pend++;return}const a=plActual(e);items.push({e,r,a,date:dayKey(new Date(e.start))})});
   items.sort((x,y)=>new Date(x.e.start)-new Date(y.e.start));
-  info.textContent=`Player polls you entered in Today's games (${all.length} logged, ${items.length} graded, ${pend} waiting on the game or its box score). The pick is the player with the best expected karma in your list, frozen at tip-off. Bet 100 means expected karma above zero. Karma uses Real's points for the place you gave the player (10 at 1st, up to 100 from 10th) for a hit, and the miss amount (${ppLoss()}) for a miss.`;
-  if(!items.length){body.innerHTML='<p class="empty">Nothing graded yet. Open a game in Today\'s games, find its player poll, add the players from Real\'s list with their place, and the pick shows up here once the game is over and the player data updates.</p>';return}
-  const kar=i=>i.e.bet?(i.r.res==="W"?i.e.pts:-i.e.loss):(i.e.mn?(i.r.res==="W"?Math.round(i.e.pts*i.e.mn/100):-i.e.mn):0);
-  const sum=arr=>{const w=arr.filter(x=>x.r.res==="W").length,l=arr.length-w,b=arr.filter(x=>x.e.bet),bw=b.filter(x=>x.r.res==="W").length;
-    return {n:arr.length,rec:w+"-"+l,pct:arr.length?(w/arr.length*100).toFixed(1)+"%":"–",brec:bw+"-"+(b.length-bw),bpct:b.length?(bw/b.length*100).toFixed(1)+"%":"–",k:arr.reduce((a,x)=>a+kar(x),0)}};
-  const unit=u=>`<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`;
-  const line=(n,arr)=>{const t=sum(arr);return `<tr><td><b>${esc(n)}</b></td><td>${t.n}</td><td>${t.rec}</td><td>${t.pct}</td><td>${t.brec}</td><td>${t.bpct}</td><td>${unit(t.k)}</td></tr>`};
+  info.textContent=`Player stat picks (${all.length} logged, ${items.length} graded, ${pend} waiting on the game or its box score). Each poll gets one pick: the player with the best expected karma (hit chance times the points his usual place is worth), frozen at tip-off. A pick is not a bet. If he hits you earn 10 points per place from 1st (most picked) up to 100 from 10th on; if he misses you lose nothing. Points use his real place once the poll's results are saved, otherwise the projection.`;
+  if(!items.length){body.innerHTML='<p class="empty">Nothing graded yet. Picks are logged before tip-off and graded once the game is over and the player data updates.</p>';return}
+  const kar=i=>i.r.res==="W"?Math.round(i.a.pts):0;
+  const sum=arr=>{const w=arr.filter(x=>x.r.res==="W").length;return {n:arr.length,w,pct:arr.length?(w/arr.length*100).toFixed(1)+"%":"–",k:arr.reduce((a,x)=>a+kar(x),0),ek:arr.reduce((a,x)=>a+(x.e.ev||0),0)}};
+  const line=(n,arr)=>{const t=sum(arr);return `<tr><td><b>${esc(n)}</b></td><td>${t.n}</td><td>${t.w}</td><td>${t.pct}</td><td>${t.n?(t.k/t.n).toFixed(1):"–"}</td><td>${t.n?(t.ek/t.n).toFixed(1):"–"}</td><td><span class="pos">+${t.k}</span></td></tr>`};
   const stats=[...new Set(items.map(i=>i.e.stat))];
-  let html=`<h3 style="margin:8px 0 4px">Player polls</h3><div class="wrap"><table><thead><tr><th></th><th>Polls</th><th>All picks</th><th>Hit %</th><th>Bet 100 picks</th><th>Hit %</th><th>Karma</th></tr></thead><tbody>${stats.map(st=>line(st,items.filter(i=>i.e.stat===st))).join("")}${line("All",items)}</tbody></table></div>`;
+  let html=`<h3 style="margin:8px 0 4px">Player stat picks</h3><div class="wrap"><table><thead><tr><th></th><th>Picks</th><th>Hits</th><th>Hit %</th><th>Karma per pick</th><th>Expected per pick</th><th>Karma</th></tr></thead><tbody>${stats.map(st=>line(st,items.filter(i=>i.e.stat===st))).join("")}${line("All",items)}</tbody></table></div>`;
   const days={};items.forEach(i=>{const d=days[i.date]=days[i.date]||[];d.push(i)});
-  html+=`<h3 style="margin:18px 0 4px">By day</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Polls</th><th>All picks</th><th>Bet 100</th><th>Karma</th></tr></thead><tbody>`+
-    Object.keys(days).sort().reverse().slice(0,30).map(k=>{const t=sum(days[k]);return `<tr><td>${k}</td><td>${t.n}</td><td>${t.rec}</td><td>${t.brec}</td><td>${unit(t.k)}</td></tr>`}).join("")+`</tbody></table></div>`;
+  html+=`<h3 style="margin:18px 0 4px">By day</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Picks</th><th>Hits</th><th>Karma</th></tr></thead><tbody>`+
+    Object.keys(days).sort().reverse().slice(0,30).map(k=>{const t=sum(days[k]);return `<tr><td>${k}</td><td>${t.n}</td><td>${t.w}</td><td><span class="pos">+${t.k}</span></td></tr>`}).join("")+`</tbody></table></div>`;
   const ab=t=>t.abbr||t.name;
-  html+=`<h3 style="margin:18px 0 4px">Recent polls</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Poll</th><th>Pick</th><th>Hit chance</th><th>Result</th><th>Bet</th><th>Karma</th></tr></thead><tbody>`+
-    items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${esc(STSHORT[e.stat]||e.stat)} ${e.k}+</td><td>${esc(e.name)} <small>#${e.rank}${e.proj?" projected":""}</small></td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.r.v}</small></td><td>${e.bet?"Bet 100":"Bet "+(e.mn||0)}</td><td>${e.bet||e.mn?unit(kar(i)):"–"}</td></tr>`}).join("")+`</tbody></table></div>`;
+  html+=`<h3 style="margin:18px 0 4px">Recent picks</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Poll</th><th>Pick</th><th>Hit chance</th><th>Result</th><th>Place</th><th>Karma</th></tr></thead><tbody>`+
+    items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${esc(STSHORT[e.stat]||e.stat)} ${e.k}+</td><td>${esc(e.name)}</td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.r.v}</small></td><td>${i.a.place?"#"+i.a.place:"<small>~#"+Math.round(i.a.pts/10)+" est.</small>"}</td><td>${i.r.res==="W"?'<span class="pos">+'+Math.round(i.a.pts)+"</span>":"0"}</td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html}
 function renderHist(){
   if(LG==="f"){try{fcHist()}catch(e){}return}
@@ -882,7 +891,7 @@ function renderPC(){
   const ok=rows.filter(r=>!r.err).sort((a,b)=>b.ev-a.ev),bad=rows.filter(r=>r.err);
   body.innerHTML=ok.map((r,n)=>`<tr${n===0?' style="font-weight:700"':""}><td><input class="prk" data-i="${r.i}" type="number" min="1" step="1" value="${r.c.rank}" style="width:64px"></td><td>${n===0?"★ ":""}${esc(r.m.name)} <small>${esc(r.m.team||"")}</small></td><td>${(r.m.p*100).toFixed(1)}%</td><td>${r.m.hit} of ${r.m.m}</td><td>${r.pts}</td><td class="${r.ev>0?"pos":"neg"}">${(r.ev>=0?"+":"")+r.ev.toFixed(1)}</td><td class="${r.ev>0?"pos":"neg"}"><b>${r.ev>0?"Bet 100":"Bet 0"}</b></td><td><button class="x" data-r="${r.i}" aria-label="Remove">✕</button></td></tr>`).join("")+
     bad.map(r=>`<tr><td>${r.c.rank}</td><td colspan="6" class="empty">${esc(r.c.name)}: ${esc(r.err)}</td><td><button class="x" data-r="${r.i}">✕</button></td></tr>`).join("");
-  $("pcnote").textContent=ok.length?(ok[0].ev>0?`Best pick: ${ok[0].m.name} (${ok[0].m.stat} ${isNaN(k)?"":k+"+"}), ${ok[0].ev.toFixed(1)} expected karma. Bet 100.`:"No player has positive EV in this poll. Bet 0.")+(ok.length>1&&ok[1].ev>0?` Next best: ${ok[1].m.name} at +${ok[1].ev.toFixed(1)}.`:""):(PC.length?"":"Add the players from the poll to rank them.");
+  $("pcnote").textContent=ok.length?`Best pick: ${ok[0].m.name} (${ok[0].m.stat} ${isNaN(k)?"":k+"+"}), ${ok[0].ev.toFixed(1)} expected karma. A player pick is not a bet: a miss costs nothing.`+(ok.length>1?` Next best: ${ok[1].m.name} at ${ok[1].ev.toFixed(1)}.`:""):(PC.length?"":"Add the players from the poll to rank them.");
 }
 $("pcadd").onclick=()=>{
   if(!curPidP){$("pcnote").textContent="Search and click a player in the box first.";return}
