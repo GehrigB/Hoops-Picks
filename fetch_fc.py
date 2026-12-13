@@ -64,7 +64,9 @@ def when(s):
 
 def pkey(n):
     import re
-    return re.sub(r"[^a-z]", "", str(n or "").lower())
+    import unicodedata
+    n = unicodedata.normalize("NFKD", str(n or "")).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z]", "", n)
 
 
 def harvest(state, now):
@@ -134,6 +136,146 @@ def harvest(state, now):
     print(f"PLACEMENTS matches checked {tried}, new polls {new}, results refused {denied}, players {len(players)}")
 
 
+# ---------------------------------------------------------------- FotMob: lineups and player rates
+FM = "https://www.fotmob.com/api/data"
+
+
+def fm_get(url):
+    try:
+        req = urllib.request.Request(url, headers={**UA, "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, None
+    except Exception:
+        return 0, None
+
+
+def norm(n):
+    import re
+    import unicodedata
+    n = unicodedata.normalize("NFKD", str(n or "")).encode("ascii", "ignore").decode().lower()
+    n = re.sub(r"\b(fc|cf|afc|ac|as|sc|ssc|us|rc|rcd|ud|sv|vfl|vfb|fsv|1\.|ca|club|de|the)\b", " ", n)
+    return re.sub(r"[^a-z0-9 ]", " ", n).split()
+
+
+GENERIC = {"united", "city", "town", "albion", "hotspur", "real", "club", "athletic", "sporting", "rovers", "wanderers", "county"}
+
+
+def same_team(a, b):
+    x, y = norm(a), norm(b)
+    if not x or not y:
+        return False
+    if " ".join(x) == " ".join(y):
+        return True
+    kx = [t for t in x if t not in GENERIC] or x
+    ky = [t for t in y if t not in GENERIC] or y
+    for t in kx:
+        for u in ky:
+            if t == u and len(t) >= 3:
+                return True
+            if len(t) >= 3 and len(u) >= 5 and u.startswith(t):
+                return True
+            if len(u) >= 3 and len(t) >= 5 and t.startswith(u):
+                return True
+    return False
+
+
+def walk_matches(o, out):
+    """FotMob's match lists have changed shape before, so collect anything that looks like a match."""
+    if isinstance(o, dict):
+        h, a = o.get("home"), o.get("away")
+        if isinstance(h, dict) and isinstance(a, dict) and h.get("name") and a.get("name"):
+            t = o.get("utcTime") or (o.get("status") or {}).get("utcTime")
+            if t and o.get("id") is not None:
+                out.append({"id": str(o["id"]), "h": h["name"], "a": a["name"], "t": t})
+        for v in o.values():
+            walk_matches(v, out)
+    elif isinstance(o, list):
+        for v in o:
+            walk_matches(v, out)
+
+
+def fm_day(day):
+    st, j = fm_get(f"{FM}/matches?date={day:%Y%m%d}&timezone=UTC&ccode3=USA")
+    out = []
+    if st == 200 and j:
+        walk_matches(j, out)
+    return st, out
+
+
+def lineup_info(j):
+    """Starters (or predicted starters) with season goals/assists, who is out, and goals/assists so far."""
+    c = (j or {}).get("content") or {}
+    lu = c.get("lineup") or {}
+    res = {"type": lu.get("lineupType"), "p": [], "out": [], "gp": [None, None]}
+    ts = (c.get("matchFacts") or {}).get("topScorers") or {}
+    for i, k in enumerate(("homePlayer", "awayPlayer")):
+        try:
+            res["gp"][i] = ts[k]["stats"]["gamesPlayed"]
+        except Exception:
+            pass
+    for i, side in enumerate(("homeTeam", "awayTeam")):
+        t = lu.get(side) or {}
+        for pl in t.get("starters") or []:
+            perf = pl.get("performance") or {}
+            res["p"].append({"n": pl.get("name"), "t": "HA"[i], "g": perf.get("seasonGoals", 0), "a": perf.get("seasonAssists", 0),
+                             "pos": pl.get("usualPlayingPositionId")})
+        for pl in t.get("unavailable") or []:
+            res["out"].append({"n": pl.get("name"), "t": "HA"[i], "why": (pl.get("unavailability") or {}).get("expectedReturn")})
+    ev = ((c.get("matchFacts") or {}).get("events") or {}).get("events") or []
+    goals = []
+    for e in ev:
+        if not isinstance(e, dict) or str(e.get("type", "")).lower() != "goal":
+            continue
+        if str(e.get("goalDescription", "")).lower().startswith("own") or e.get("ownGoal"):
+            continue
+        pl = e.get("player") or {}
+        nm = pl.get("name") or e.get("nameStr") or e.get("fullName")
+        asst = e.get("assistStr") or e.get("assistInput") or ""
+        asst = str(asst).replace("assist by", "").replace("Assist by", "").strip() or None
+        goals.append({"n": nm, "a": asst})
+    res["goals"] = goals
+    return res
+
+
+def fotmob(state, now):
+    games = state["games"]
+    day_cache = {}
+    n_join = n_detail = 0
+    for gid, g in games.items():
+        try:
+            d = when(g["dt"])
+        except Exception:
+            continue
+        if not (now - datetime.timedelta(hours=8) <= d <= now + datetime.timedelta(hours=30)):
+            continue
+        if not g.get("fm"):
+            day = d.date()
+            if day not in day_cache:
+                st, ms = fm_day(day)
+                day_cache[day] = ms
+                print(f"FOTMOB schedule {day}: status {st}, {len(ms)} matches")
+                time.sleep(PAUSE)
+            for m in day_cache[day]:
+                try:
+                    if abs((when(m["t"]) - d).total_seconds()) <= 1200 and same_team(g["h"], m["h"]) and same_team(g["a"], m["a"]):
+                        g["fm"] = m["id"]
+                        n_join += 1
+                        break
+                except Exception:
+                    pass
+        if g.get("fm"):
+            st, j = fm_get(f"{FM}/matchDetails?matchId={g['fm']}")
+            time.sleep(PAUSE)
+            if st == 200 and j:
+                g["lu"] = lineup_info(j)
+                n_detail += 1
+            else:
+                g["lu_status"] = st
+    print(f"FOTMOB joined {n_join} new matches, lineups loaded {n_detail}")
+
+
 def main():
     DATA.mkdir(exist_ok=True)
     state = {"cursor": {}, "seen": {}, "games": {}, "blocks": BLOCKS}
@@ -193,6 +335,10 @@ def main():
             state["seen"][gid] = g["dt"]
             state["games"][gid] = g
         time.sleep(PAUSE)
+    try:
+        fotmob(state, now)
+    except Exception as e:
+        print("fotmob failed:", e)
     try:
         harvest(state, now)
     except Exception as e:
