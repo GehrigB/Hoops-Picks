@@ -256,6 +256,9 @@ def fotmob(state, now):
                 st, ms = fm_day(day)
                 day_cache[day] = ms
                 print(f"FOTMOB schedule {day}: status {st}, {len(ms)} matches")
+                if st in (401, 403):
+                    print("FotMob refuses automatic requests; lineups come from the page's helper script instead.")
+                    return
                 time.sleep(PAUSE)
             for m in day_cache[day]:
                 try:
