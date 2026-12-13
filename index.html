@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v66 (games hidden at their start time)</p>
+<p class="note" id="ver">Page version: v67 (FC player picks show why they are missing)</p>
 </main>
 
 <script>
@@ -1384,7 +1384,7 @@ function fcRender(quiet){
       cell("Both-score pick",pc2("b",pk.btts))+
       (f.out&&(f.out[0]||f.out[1])?cell("Players out",`${esc(fcAb(g.h,g.hk))} ${f.out[0]} · ${esc(fcAb(g.a,g.ak))} ${f.out[1]}`):"")+
       ["pgoal","passist"].map(k=>{const x=pk[k];return x?`<div style="grid-column:1/-1"><span class="gl">${k==="pgoal"?"Anytime goal":"Anytime assist"} poll (pick one player, a miss costs nothing)${g.lu&&g.lu.type?" · "+esc(g.lu.type)+" lineup":""}</span>`+x.rows.map((r,i)=>`<div>${i===0?"★ ":""}<b>${esc(r.n)}</b> <small>${esc(r.side==="H"?fcAb(g.h,g.hk):fcAb(g.a,g.ak))} · ${(r.p*100).toFixed(0)}% to ${k==="pgoal"?"score":"assist"} (${r.cnt} in ${r.gp}) · ${r.avg!=null?"usually places "+r.avg.toFixed(1)+" ("+r.hist+" polls)":"no poll history, estimated"} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")+`</div>`:""}).join("")+
-      ((f.polls&&(f.polls.goal||f.polls.assist)&&!g.lu)?cell("Player polls",'<span class="empty">waiting on FotMob lineup data</span>'):"")+
+      ((!pk.pgoal&&!pk.passist)?cell("Player picks: why none",`<small class="empty">Real polls: goal ${f.polls&&f.polls.goal?"yes":"not found"}, assist ${f.polls&&f.polls.assist?"yes":"not found"}${f.ts?"":" (feed not loaded yet)"} · FotMob: ${g.fm?"matched":"no match found"}, lineup ${g.lu&&g.lu.p&&g.lu.p.length?"loaded":g.lus?"refused ("+g.lus+")":"not loaded yet"}</small>`):"")+
       (g.lu&&g.lu.out&&g.lu.out.length?cell("Out or doubtful",g.lu.out.slice(0,8).map(o=>esc(o.n)).join(", ")):"")+
       cell("Smallest bet Real allows",`<select class="fcmb" data-gid="${esc(g.id)}"><option value="0"${mb===0?" selected":""}>0</option><option value="10"${mb===10?" selected":""}>10</option></select>`)+`</div>`;
     const started=!fin&&new Date(g.dt).getTime()<=Date.now();   // once a match starts the picks leave the screen (they stay saved in History)
@@ -1462,7 +1462,7 @@ async function fcServer(){   // matches found automatically by the scheduled job
   try{const r=await fetch("data/fc_games.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;const j=await r.json();let n=0;
     Object.values(j.games||{}).forEach(g=>{if(!g||!g.id||!g.h||!g.a)return;const o={id:String(g.id),conf:g.conf,h:g.h,a:g.a,hk:g.hk,ak:g.ak,dt:g.dt,st:g.st,ou:g.ou,ml:(g.ml||[]).map(x=>typeof x==="number"?x:null),ts:Date.now()};
       if(typeof g.hs==="number"&&typeof g.as==="number"&&fcIsFinal(g.st))FCFIN[o.id]={h:g.hs,a:g.as};
-      if(g.lu)o.lu=g.lu;if(g.fm)o.fm=g.fm;
+      if(g.lu)o.lu=g.lu;if(g.fm)o.fm=g.fm;o.lus=g.lu_status==null?null:g.lu_status;
       if(g.lu&&g.lu.goals&&fcIsFinal(g.st))o.sc=g.lu.goals;
       const old=FCG[o.id]||{};FCG[o.id]=Object.assign(old,o,{ou:o.ou!=null?o.ou:old.ou,ml:o.ml.every(x=>x!=null)?o.ml:old.ml});n++});
     FCSRV={updated:j.updated,n,known:Object.keys(j.seen||{}).length,blocked:j.blocked};fcSave();fcRender()}catch(e){}}
