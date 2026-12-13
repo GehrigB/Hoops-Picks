@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v65 (games hidden once they start)</p>
+<p class="note" id="ver">Page version: v66 (games hidden at their start time)</p>
 </main>
 
 <script>
@@ -674,7 +674,7 @@ function renderToday(){
     const pill=(n,l,v)=>v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet 100":"Bet "+MB}">${esc(l)} · ${v?"100":MB}</span>`;
     const pills=(mkS===null&&mkT===null&&!PP.pills)?'<span class="pill none">no lines yet</span>':pill("Total",lbT,mkT)+pill("Spread",lbS,mkS)+PP.pills;
     const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div>${PP.none?"":`<div><span class="gl">Player pick</span>${PP.cell}</div>`}<div><span class="gl">Smallest bet Real allows</span><select class="mbsel" data-gid="${esc(g.id)}"><option value="0"${MB===0?" selected":""}>0 (you can skip)</option><option value="10"${MB===10?" selected":""}>10 (cannot skip)</option></select></div>${PP.html}</div>`;
-    const started=g.state!=="pre";   // once a game starts the picks leave the screen (they stay saved in History)
+    const started=g.state!=="pre"||new Date(g.start).getTime()<=Date.now();   // once a game starts the picks leave the screen (they stay saved in History)
     const stTxt=g.state==="post"?`<span class="pill none">Final${g.away.score!=null&&g.home.score!=null&&(g.away.score!==""||g.home.score!=="")?" "+esc(g.away.score)+"–"+esc(g.home.score):""}</span>`:'<span class="pill none">In progress</span>';
     if(started){STARTED++;return null}   // games that have started leave the list
     return {t:t0,best,html:`<tr class="gm" data-gid="${esc(g.id)}"><td>${time}</td><td>${started?"":'<span class="car">'+(isOpen?"▾":"▸")+"</span> "}${title} ${started?stTxt:pills}</td></tr>${started?"":`<tr class="gd"${isOpen?"":" hidden"}><td colspan="2">${det}</td></tr>`}`};
