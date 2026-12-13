@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v70 (FC player picks from sportsbook prices, FotMob lineups by paste)</p>
+<p class="note" id="ver">Page version: v71 (FC screen cleanup)</p>
 </main>
 
 <script>
@@ -1238,7 +1238,6 @@ let FCG={},FCF={},FCFIN={},FCMB={},FCODDS=null,FCSEL="ALL",FCBUSY=false;
 try{FCG=JSON.parse(localStorage.getItem(LK("hp-fclist"))||"{}")||{}}catch(e){}
 try{FCF=JSON.parse(localStorage.getItem(LK("hp-fcfeed"))||"{}")||{}}catch(e){}
 try{FCFIN=JSON.parse(localStorage.getItem(LK("hp-fcfin"))||"{}")||{}}catch(e){}
-try{FCMB=JSON.parse(localStorage.getItem(LK("hp-fcmb"))||"{}")||{}}catch(e){}
 try{FCODDS=JSON.parse(localStorage.getItem(LK("hp-odds"))||"null")}catch(e){}
 try{FCSEL=localStorage.getItem(LK("hp-fcsel"))||"ALL"}catch(e){}
 const fcSave=()=>{try{localStorage.setItem(LK("hp-fclist"),JSON.stringify(FCG));localStorage.setItem(LK("hp-fcfeed"),JSON.stringify(FCF));localStorage.setItem(LK("hp-fcfin"),JSON.stringify(FCFIN));localStorage.setItem(LK("hp-fcmb"),JSON.stringify(FCMB))}catch(e){}};
@@ -1364,7 +1363,7 @@ function fcRender(quiet){
   const sel=$("fcl");if(sel){const ls=[...new Set(all.map(g=>g.conf))].sort();const cur=sel.value||FCSEL;sel.innerHTML='<option value="ALL">All leagues</option>'+ls.map(l=>`<option value="${esc(l)}">${esc(FCL[l]?FCL[l][0]:l)}</option>`).join("");sel.value=ls.includes(cur)||cur==="ALL"?cur:"ALL";FCSEL=sel.value}
   const games=all.filter(g=>dayKey(new Date(g.dt))===key&&(FCSEL==="ALL"||g.conf===FCSEL)).sort((x,y)=>new Date(x.dt)-new Date(y.dt));
   const days=[...new Set(all.map(g=>dayKey(new Date(g.dt))))].sort();
-  info.textContent=all.length?`${games.length} matches ${DAYOFF?"tomorrow":"today"}. Match lists loaded for: ${days.join(", ")||"nothing"}. Winner chances come from Real's own odds${FCODDS?" blended with the sportsbooks where loaded":""}; total goals and both-teams-score are worked out from them with a goals model. A pick only shows when Real has that poll up.`:"No matches yet. The scheduled job (Actions, Update FC matches) finds them automatically; the first runs take a while to scan Real's match ids. Until then you can paste a list below.";
+  info.textContent=all.length?`${games.length} matches ${DAYOFF?"tomorrow":"today"}. Match lists loaded for: ${days.join(", ")||"nothing"}. Winner chances come from Real's own odds${FCODDS?" blended with the sportsbooks where loaded":""}; total goals and both-teams-score are worked out from them with a goals model. A pick only shows when Real has that poll up.`:"No matches yet. The scheduled job (Actions, Update FC matches) finds them automatically; the first runs take a while to scan Real's match ids.";
   if(!games.length){body.innerHTML="";if(!quiet)try{fcLoadFeeds()}catch(e){}return}
   const pillP=x=>x?`<span class="pill pos" title="Pick one player; a miss costs nothing. Expected karma ${x.ev.toFixed(1)}">${esc(x.lab)}</span>`:"";
   const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(FCMB[x.g]||0)}">${esc(x.lab)} · ${x.bet?"100":(FCMB[x.g]||0)}</span>`:"";
@@ -1393,7 +1392,7 @@ function fcRender(quiet){
       ["pgoal","passist"].map(k=>{const x=pk[k];return x?`<div style="grid-column:1/-1"><span class="gl">${k==="pgoal"?"Anytime goal":"Anytime assist"} poll (pick one player, a miss costs nothing)${(FCLU[g.id]||g.lu)&&(FCLU[g.id]||g.lu).p&&(FCLU[g.id]||g.lu).p.length?" · "+esc((FCLU[g.id]||g.lu).type||"")+" lineup":" · no lineup loaded, so players who may not start are included"}</span>`+x.rows.map((r,i)=>`<div>${i===0?"★ ":""}<b>${esc(r.n)}</b> <small>${r.side?esc(r.side==="H"?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" · ":""}${(r.p*100).toFixed(0)}% to ${k==="pgoal"?"score":"assist"} (sportsbook blend) · ${r.avg!=null?"usually places "+r.avg.toFixed(1)+" ("+r.hist+" polls)":"no poll history, estimated"} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")+`</div>`:""}).join("")+
       ((!pk.pgoal&&!pk.passist)?cell("Player picks: why none",`<small class="empty">Real polls: goal ${f.polls&&f.polls.goal?"yes":"not found"}, assist ${f.polls&&f.polls.assist?"yes":"not found"}${!f.ts?" (feed not loaded yet)":f.none?" (Real feed error: "+esc(f.st)+")":" (feed has: "+esc(f.hd||"nothing")+")"} · Sportsbook player prices: ${FCPP[g.id]?(FCPP[g.id].goal?"goal yes":"goal none")+", "+(FCPP[g.id].assist?"assist yes":"assist none"):"not loaded (press Load player prices)"} · Lineup: ${(FCLU[g.id]||g.lu)?"loaded":"not loaded (optional)"}</small>`):"")+
       (g.lu&&g.lu.out&&g.lu.out.length?cell("Out or doubtful",g.lu.out.slice(0,8).map(o=>esc(o.n)).join(", ")):"")+
-      cell("Smallest bet Real allows",`<select class="fcmb" data-gid="${esc(g.id)}"><option value="0"${mb===0?" selected":""}>0</option><option value="10"${mb===10?" selected":""}>10</option></select>`)+`</div>`;
++`</div>`;
     const started=!fin&&new Date(g.dt).getTime()<=Date.now();   // once a match starts the picks leave the screen (they stay saved in History)
     if(fin||started){FCST++;return ""}   // matches that have started leave the list
     return `<tr class="gm" data-gid="${esc(g.id)}"><td>${tm}</td><td><span class="car">${op?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${op?"":" hidden"}><td colspan="2">${det}</td></tr>`});
@@ -1489,24 +1488,11 @@ function fcInit(){
   const cl=document.querySelector('label[for="confs"]');if(cl)cl.hidden=true;
   const sb=document.querySelector(".sub");if(sb)sb.textContent="Soccer picks from Real's odds and the sportsbooks, with a goals model for totals and both-teams-score.";
   const bx=document.createElement("div");bx.id="fcbox";
-  bx.innerHTML=`<details id="fcpaste"${Object.keys(FCG).length?"":" open"} style="margin:8px 0"><summary style="cursor:pointer">Add Real's match list by hand (only a backup; matches normally load by themselves)</summary>
-<p class="hint">Real only gives the match list to a signed-in browser, so you copy it yourself: open <b>web.realapp.com</b>, go to FC, press F12, open the <b>Network</b> tab, reload, click the request named <b>next</b>, open its <b>Response</b> tab, select all, copy, and paste here. It contains no passwords or tokens. One paste covers one day; paste again for another day.</p>
-<textarea id="fctxt" rows="3" style="width:100%" placeholder="Paste the response here"></textarea>
-<div class="btns"><button class="p" id="fcadd" type="button">Add matches</button><button id="fcreload" type="button">Reload polls</button><button id="fcclr" type="button">Clear all matches</button></div><p class="empty" id="fcst"></p></details>
-<details style="margin:8px 0"><summary style="cursor:pointer">Lineups from FotMob (optional, makes the player picks use who is actually starting)</summary>
-<p class="hint">FotMob only lets its own page fetch lineups, so this takes one paste. 1) Press <b>Copy helper script</b>. 2) Open fotmob.com, press F12, open the <b>Console</b> tab, paste the script and press Enter. 3) It copies the lineups. Paste them below. Do it again about an hour before kickoff, when lineups are announced.</p>
-<div class="btns"><button id="fchelp" type="button">Copy helper script</button></div><textarea id="fclutxt" rows="2" style="width:100%" placeholder="Paste the lineups here"></textarea>
-<div class="btns"><button class="p" id="fcluadd" type="button">Add lineups</button></div><p class="empty" id="fclust"></p></details>
-<div class="row"><label>League <select id="fcl"></select></label> <button id="fcpp" type="button">Load player prices</button></div>`;
+  bx.innerHTML=`<div class="row"><label>League <select id="fcl"></select></label> <button id="fcpp" type="button">Load player prices</button></div>`;
   const wrap=document.querySelector("#todaycard .wrap");wrap.parentNode.insertBefore(bx,wrap);
-  $("fcadd").onclick=()=>{$("fcst").textContent=fcAdd($("fctxt").value);$("fctxt").value="";fcRender()};
-  $("fcreload").onclick=()=>{fcLoadFeeds(true)};
-  $("fcclr").onclick=()=>{if(confirm("Remove all saved FC matches and feeds? Your logged picks stay.")){FCG={};FCF={};fcSave();fcRender(true)}};
-  $("fchelp").onclick=async()=>{const t=fcHelperScript();try{await navigator.clipboard.writeText(t);$("fclust").textContent="Script copied. Paste it into the console on fotmob.com."}catch(e){$("fclutxt").value=t;$("fclust").textContent="Could not copy automatically. The script is in the box above: copy it from there."}};
-  $("fcluadd").onclick=()=>{$("fclust").textContent=fcAddLineups($("fclutxt").value);$("fclutxt").value="";fcRender(true)};
   $("fcpp").onclick=fcPlayerPrices;
   $("fcl").onchange=()=>{FCSEL=$("fcl").value;try{localStorage.setItem(LK("hp-fcsel"),FCSEL)}catch(e){}fcRender()};
-  $("today").addEventListener("change",e=>{const s=e.target.closest("select.fcmb");if(!s)return;FCMB[s.dataset.gid]=parseInt(s.value)||0;fcSave();fcRender(true)});
+  const op=document.querySelector("#oddsbox > p");if(op)op.textContent="Get a free key at the-odds-api.com, paste it below and press Save key and load odds. Refresh odds loads each match's win, draw and total prices; Load player prices adds the goal and assist prices. Your key stays in this browser and goes only to the-odds-api.com.";
   const so=document.querySelector("#oddsbox summary");if(so)so.textContent="Sportsbook odds for FC (optional, your own free key; costs about 2 credits per league per refresh)";
   setInterval(()=>{if(!document.hidden&&!$("tab-today").hidden)fcLoadFeeds()},120000);
   fcServer();setInterval(()=>{if(!document.hidden)fcServer()},600000);
