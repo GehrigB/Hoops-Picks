@@ -28,7 +28,7 @@ jobs:
         run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
-          git add data/fc_games.json
+          git add data/fc_games.json data/placements_f.json
           git diff --cached --quiet || git commit -m "Update FC matches"
           for i in 1 2 3 4 5; do
             git pull --rebase && git push && break
