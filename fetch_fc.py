@@ -69,6 +69,16 @@ def pkey(n):
     return re.sub(r"[^a-z]", "", n)
 
 
+def jget(url):
+    """GET json without any login; None when refused."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+            time.sleep(PAUSE)
+            return json.load(r)
+    except Exception:
+        return None
+
+
 def harvest(state, now):
     """After kickoff Real may show how many votes each player got in the anytime goal / assist polls.
     Save each player's place, so the site can project where he usually lands."""
@@ -85,7 +95,7 @@ def harvest(state, now):
         except Exception:
             continue
         age = (now - d).total_seconds()
-        if age < 0 or age > 8 * 3600:
+        if age < 0 or age > 30 * 3600:
             continue
         tried += 1
         st, j = feed(gid)
@@ -97,32 +107,41 @@ def harvest(state, now):
             pid = info.get("pollId")
             if info.get("type") != "player" or not pid or str(pid) in polls:
                 continue
-            kind = "Assist" if "assist" in str(info.get("playType", "")).lower() else "Goal"
-            try:
-                req = urllib.request.Request(f"https://web.realapp.com/polls/{pid}/results", headers=UA)
-                with urllib.request.urlopen(req, timeout=30) as r:
-                    res = json.load(r)
-            except urllib.error.HTTPError as e:
-                denied += 1
-                continue
-            except Exception:
-                continue
-            time.sleep(PAUSE)
-            placed = {}
+            kind = "Assist" if "assist" in (str(info.get("playType", "")) + " " + str(post.get("header", ""))).lower() else "Goal"
+            rows = []     # (name, rank, teamId)
+            res = jget(f"https://mobileweb.realapp.com/polls/{pid}/results")
+            if res is None:
+                res = jget(f"https://web.realapp.com/polls/{pid}/results")
             for row in (res or {}).get("results") or []:
-                pl = row.get("player")
+                pl = row.get("player") or {}
                 try:
                     rank = int(row.get("rank"))
                 except (TypeError, ValueError):
                     continue
-                if not pl:
-                    continue
                 name = row.get("label") or ((pl.get("firstName") or "") + " " + (pl.get("lastName") or "")).strip()
+                if name:
+                    rows.append((name, rank, pl.get("teamId")))
+            if not rows:       # results not open yet: once the poll locks, its options carry how many picked each player
+                pj = jget(f"https://mobileweb.realapp.com/polls/{pid}")
+                opts = [o for o in ((pj or {}).get("poll") or {}).get("options") or [] if isinstance(o.get("count"), (int, float))]
+                opts.sort(key=lambda o: -o["count"])
+                for i, o in enumerate(opts):
+                    nm = o.get("label") or ""
+                    if not nm:
+                        pl = o.get("player") or {}
+                        nm = ((pl.get("firstName") or "") + " " + (pl.get("lastName") or "")).strip()
+                    if nm:
+                        rows.append((nm, i + 1, (o.get("player") or {}).get("teamId")))
+            if not rows:
+                denied += 1
+                continue
+            placed = {}
+            for name, rank, tid in rows:
                 key = pkey(name)
                 if not key:
                     continue
                 rec = players.setdefault(key, {"name": name, "r": {}})
-                rec["tid"] = pl.get("teamId")
+                rec["tid"] = tid
                 rec["r"][kind] = (rec["r"].get(kind, []) + [rank])[-20:]
                 placed[key] = rank
             if placed:
