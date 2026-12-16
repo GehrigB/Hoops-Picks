@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v80 (Real minimum bet read per poll)</p>
+<p class="note" id="ver">Page version: v81 (Real minimum bet: update job plus direct read)</p>
 </main>
 
 <script>
@@ -695,7 +695,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
   shown.sort((x,y)=>x.t-y.t);
   try{const ago=t=>{if(!t)return "not loaded";const m=Math.round((Date.now()-t)/6e4);return m<1?"just now":m<90?m+" min ago":Math.round(m/60)+" h ago"};const rts=Math.max(0,...Object.values(RL||{}).map(r=>r&&r.ts||0));info.textContent+=` Freshness: schedule ${ago(new Date(SCHED.updated).getTime())}, sportsbook odds ${ago(ODDS&&ODDS.fetched)}${OKEY&&OAUTO?" (auto "+OAUTO+" min)":""}, Real lines ${ago(rts)}.`}catch(e){}
   try{realLoad(games);const nR=games.filter(g=>RL[g.id]&&(typeof RL[g.id].spread==="number"||typeof RL[g.id].total==="number")).length;if(!RLOFF){const rs=games.map(g=>({g,r:RL[g.id]})).filter(x=>x.r),bad=rs.filter(x=>x.r.none),ok=rs.filter(x=>!x.r.none),empty=ok.filter(x=>typeof x.r.spread!=="number"&&typeof x.r.total!=="number"&&!x.r.winner);
-    info.textContent+=` Real feeds: ${ok.length} read, ${bad.length} failed.`+(LG==="w"?(RLSPORT?` Women's sport name in Real: ${RLSPORT}.`:RLTRIED.length?` Women's names tried: ${RLTRIED.join(", ")}.`:""):"")+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
+    info.textContent+=` Real minimum bets: ${RLST.srv} from the update job, ${RLST.br} read directly${RLST.bad.length?", "+RLST.bad.length+" failed ("+[...new Set(RLST.bad)].slice(0,2).join("; ")+")":""}.`+` Real feeds: ${ok.length} read, ${bad.length} failed.`+(LG==="w"?(RLSPORT?` Women's sport name in Real: ${RLSPORT}.`:RLTRIED.length?` Women's names tried: ${RLTRIED.join(", ")}.`:""):"")+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
   if(!RLOFF)info.textContent+=` Lines marked in color come straight from Real's own polls (${nR} of ${games.length} games so far); type a number in a box to replace one.`}catch(e){}
   let slateHtml=null;
   if(shown.length>10){   // a big slate: split into an early and a late box, only the open one is drawn
@@ -963,14 +963,18 @@ function parseRealFeed(j,g){
   return out}
 /* minimum bet and prices of each Real poll, read from Real's public poll address (no login) */
 let RLMW={};try{RLMW=JSON.parse(localStorage.getItem(LK("hp-rlmw"))||"{}")||{}}catch(e){RLMW={}}
+let RLST={srv:0,br:0,bad:[]};
 async function realMins(games){let ch=0;
+  try{const r=await fetch("data/realpolls"+SF+".json?t="+Date.now(),{cache:"no-store"});
+    if(r.ok){const j=await r.json();RLST.srv=0;Object.keys(j||{}).forEach(id=>{const v=j[id];if(!v||v.mw==null)return;RLST.srv++;const o=RLMW[id];if(!o||o.mw==null||(v.ts||0)>(o.ts||0)){const chg=!o||o.mw!==v.mw;RLMW[id]={ts:v.ts||Date.now(),mw:v.mw,o:v.o||[]};if(chg)ch++}})}}catch(e){}
+  RLST.bad=[];
   for(const g of games){const r=RL[g.id];if(!r||g.state!=="pre")continue;
-    for(const id of [r.pidS,r.pidT]){if(!id)continue;const o=RLMW[id];if(o&&Date.now()-o.ts<2*36e5)continue;
+    for(const id of [r.pidS,r.pidT]){if(!id)continue;const o=RLMW[id];if(o&&o.mw!=null&&Date.now()-o.ts<2*36e5)continue;
       try{const x=await fetch("https://mobileweb.realapp.com/polls/"+encodeURIComponent(id),{credentials:"omit"});
-        if(!x.ok){RLMW[id]={ts:Date.now(),st:x.status};continue}
+        if(!x.ok){RLMW[id]=Object.assign({},o,{st:x.status});RLST.bad.push(x.status);continue}
         const P=(await x.json()).poll;if(!P)continue;
-        RLMW[id]={ts:Date.now(),mw:typeof P.minWager==="number"?P.minWager:null,o:(P.options||[]).map(q=>({l:String(q.label||""),o:parseFloat(q.odds)}))};ch++}
-      catch(e){RLMW[id]={ts:Date.now(),st:"blocked"}}
+        {const nm=typeof P.minWager==="number"?P.minWager:null,chg=!o||o.mw!==nm;RLMW[id]={ts:Date.now(),mw:nm,o:(P.options||[]).map(q=>({l:String(q.label||""),o:parseFloat(q.odds)}))};if(chg)ch++;RLST.br++}}
+      catch(e){RLST.bad.push("browser blocked");}
       await new Promise(r=>setTimeout(r,120))}}
   try{localStorage.setItem(LK("hp-rlmw"),JSON.stringify(RLMW))}catch(e){}return ch}
 async function realLoad(games,force){
