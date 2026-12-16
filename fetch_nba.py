@@ -129,6 +129,7 @@ def harvest(games, now):
         db = {}
     polls, players = db.setdefault("polls", {}), db.setdefault("players", {})
     new = tried = denied = 0
+    probe = []
     for g in games:
         try:
             age = (now - when(g["start"])).total_seconds()
@@ -174,6 +175,9 @@ def harvest(games, now):
                         rows.append((nm, i + 1, pl.get("teamId")))
             if not rows:
                 denied += 1
+                if len(probe) < 6:      # what the public feed offers about this poll, to work out another source
+                    probe.append({"pid": pid, "post_keys": sorted(post.keys()), "info": info,
+                                  "results_seen": bool(res), "poll_seen": bool(pj)})
                 continue
             placed = {}
             for nm, rank, tid in rows:
@@ -199,6 +203,8 @@ def harvest(games, now):
             del polls[old]
     db["updated"] = now.isoformat()
     fp.write_text(json.dumps(db, separators=(",", ":")))
+    if probe:
+        (DATA / "nba_probe.json").write_text(json.dumps(probe, indent=1))
     print(f"PLACEMENTS games checked {tried}, new polls {new}, no results yet {denied}, players {len(players)}")
 
 
@@ -244,6 +250,77 @@ def poll_info(games, now):
             del db[k]
     fp.write_text(json.dumps(db, separators=(",", ":")))
     print(f"REALPOLLS read {got}, failed {failed}, kept {len(db)}")
+
+
+ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
+
+
+def norm_team(n):
+    return re.sub(r"[^a-z]", "", (n or "").lower())
+
+
+def espn_box(games, now):
+    """Final box scores from ESPN, so History can tell whether each player pick hit.
+    Real's game is matched to ESPN's by the two team names and the date."""
+    fp = DATA / "nba_box_n.json"
+    try:
+        db = json.loads(fp.read_text()) if fp.exists() else {}
+    except Exception:
+        db = {}
+    bg = db.setdefault("games", {})
+    new = missing = 0
+    scoreboards = {}
+    for g in games:
+        if g["state"] != "post" or g["id"] in bg:
+            continue
+        try:
+            d = when(g["start"])
+        except Exception:
+            continue
+        ev = None
+        for off in (0, -1):      # a late game starts on the next UTC day
+            day = (d + datetime.timedelta(days=off)).strftime("%Y%m%d")
+            if day not in scoreboards:
+                _, sj = jget(f"{ESPN}/scoreboard?dates={day}")
+                scoreboards[day] = sj or {}
+                time.sleep(PAUSE)
+            for e in scoreboards[day].get("events") or []:
+                names = {norm_team(c.get("team", {}).get("displayName")) for c in (e.get("competitions") or [{}])[0].get("competitors") or []}
+                if {norm_team(g["home"]["name"]), norm_team(g["away"]["name"])} <= names:
+                    ev = e
+                    break
+            if ev:
+                break
+        if not ev:
+            missing += 1
+            continue
+        _, sj = jget(f"{ESPN}/summary?event={ev['id']}")
+        time.sleep(PAUSE)
+        players = {}
+        for team in ((sj or {}).get("boxscore") or {}).get("players") or []:
+            for grp in team.get("statistics") or []:
+                labels = [str(x).upper() for x in grp.get("labels") or []]
+                for a in grp.get("athletes") or []:
+                    nm = (a.get("athlete") or {}).get("displayName")
+                    st = a.get("stats") or []
+                    if not nm or len(st) < len(labels) or not labels:
+                        continue
+                    row = dict(zip(labels, st))
+
+                    def iv(k):
+                        try:
+                            return int(float(str(row.get(k, "0")).split("-")[0]))
+                        except ValueError:
+                            return 0
+                    players[pkey(nm)] = {"pts": iv("PTS"), "reb": iv("REB"), "ast": iv("AST"), "tpm": iv("3PT")}
+        if players:
+            bg[g["id"]] = players
+            new += 1
+    for k in list(bg)[:max(0, len(bg) - 400)]:
+        del bg[k]
+    db["updated"] = now.isoformat()
+    fp.write_text(json.dumps(db, separators=(",", ":")))
+    print(f"BOXSCORES new {new}, no ESPN match {missing}, kept {len(bg)}")
 
 
 def main():
@@ -322,7 +399,7 @@ def main():
             hg[g["id"]] = {"final": {"away": a, "home": h}}
     hist["updated"] = now.isoformat()
     hp.write_text(json.dumps(hist, separators=(",", ":")))
-    for fn, label in ((harvest, "harvest"), (poll_info, "poll_info")):
+    for fn, label in ((espn_box, "espn_box"), (harvest, "harvest"), (poll_info, "poll_info")):
         try:
             fn(games, now)
         except Exception as e:
