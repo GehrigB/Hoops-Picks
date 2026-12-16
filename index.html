@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v74 (only Real's own odds change a payout)</p>
+<p class="note" id="ver">Page version: v77 (FC poll prices read from mobileweb.realapp.com)</p>
 </main>
 
 <script>
@@ -1289,9 +1289,24 @@ async function fcLoadFeeds(force){
       else{const f=fcParseFeed(await r.json());FCF[g.id]=f||{ts:Date.now(),none:true,st:"no game data"};
         if(f){if(f.ou!=null)g.ou=f.ou;if(f.ml.every(x=>x!=null))g.ml=f.ml;if(f.hs!=null&&fcIsFinal(f.st))FCFIN[g.id]={h:f.hs,a:f.as}}}}
     catch(e){FCF[g.id]={ts:Date.now(),none:true,st:"blocked or offline"}}
+    try{await fcPollPrices(FCF[g.id])}catch(e){}
     if(++n%5===0){fcSave();fcRender(true)}
     await new Promise(r=>setTimeout(r,150))}
   fcSave();FCBUSY=false;fcRender(true);fcAuto()}
+/* poll prices straight from Real's public poll address (no login, nothing sent but the poll id) */
+let FCPST={};
+async function fcPollPrices(f){
+  if(!f||!f.polls)return;
+  for(const k of ["win","tot","btts"]){const id=f.polls[k];if(!id||id===1)continue;const key=String(id),old=FCPO[key];
+    if(old&&Date.now()-old.ts<3*36e5)continue;
+    try{const r=await fetch("https://mobileweb.realapp.com/polls/"+encodeURIComponent(id),{credentials:"omit"});
+      if(!r.ok){FCPST[key]=r.status;continue}
+      const P=(await r.json()).poll;
+      if(P&&Array.isArray(P.options)&&P.options.length){FCPO[key]={mw:P.minWager,opts:P.options.map(o=>({l:String(o.label||""),o:parseFloat(o.odds),m:o.multiplier})),ts:Date.now()};FCPST[key]=200}
+      else FCPST[key]="no options"}
+    catch(e){FCPST[key]="blocked: "+(e&&e.message||e)}
+    await new Promise(r=>setTimeout(r,120))}
+  try{localStorage.setItem(LK("hp-fcpo"),JSON.stringify(FCPO))}catch(e){}}
 /* Poisson helpers */
 const fcP=(k,l)=>{let p=Math.exp(-l);for(let i=1;i<=k;i++)p*=l/i;return p};
 function fcMat(lh,la){const m=[];for(let h=0;h<=10;h++){m.push([]);for(let a=0;a<=10;a++)m[h].push(fcP(h,lh)*fcP(a,la))}return m}
@@ -1329,12 +1344,29 @@ function fcModel(g){
   const btts=(1-Math.exp(-lam[0]))*(1-Math.exp(-lam[1]));
   const out={p,src,mean,bookTotal:T!=null,L,pOver:L!=null?fcOver(mean,L):null,btts,lam};
   fcMemo[g.id+key]=out;return out}
+let FCPO={};
+try{FCPO=JSON.parse(localStorage.getItem(LK("hp-fcpo"))||"{}")||{}}catch(e){}
+const fcPollHelper=()=>{const now=Date.now(),ids=[];
+  Object.values(FCG).forEach(g=>{const t=new Date(g.dt).getTime(),f=FCF[g.id];if(t>now-36e5&&t<now+40*36e5&&f&&f.polls)["win","tot","btts"].forEach(k=>{if(f.polls[k]&&f.polls[k]!==1)ids.push(f.polls[k])})});
+  return `(async()=>{const ids=${JSON.stringify([...new Set(ids)])},out={};
+for(const id of ids){try{const r=await fetch("https://web.realapp.com/polls/"+id,{credentials:"include"});if(!r.ok){console.log("poll",id,r.status);continue}
+const p=(await r.json()).poll;out[id]={minWager:p.minWager,maxWager:p.maxWager,options:(p.options||[]).map(o=>({label:o.label,odds:o.odds,multiplier:o.multiplier}))}}catch(e){console.log("poll",id,String(e))}
+await new Promise(r=>setTimeout(r,200))}
+copy(JSON.stringify(out));console.log("Copied prices for",Object.keys(out).length,"of",ids.length,"polls. Paste them into the site.")})()`};
+function fcAddPollOdds(txt){let j;try{j=JSON.parse(txt)}catch(e){return "That is not valid JSON. Run the helper again and paste what it copied."}
+  let n=0;Object.keys(j||{}).forEach(k=>{const P=j[k];if(P&&Array.isArray(P.options)&&P.options.length){FCPO[k]={mw:P.minWager,opts:P.options.map(o=>({l:String(o.label||""),o:parseFloat(o.odds),m:o.multiplier})),ts:Date.now()};n++}});
+  try{localStorage.setItem(LK("hp-fcpo"),JSON.stringify(FCPO))}catch(e){}return n?`Prices added for ${n} polls.`:"No poll prices found in that text."}
+const fcPollOdd=(f,k,test)=>{const id=f&&f.polls&&f.polls[k],P=id&&id!==1?FCPO[String(id)]:null;if(!P)return null;const o=P.opts.find(test);return o&&isFinite(o.o)?o.o:null};
 const fcPicks=(g,m)=>{if(!m)return {};const thr=impl(betThr()),f=FCF[g.id]||{},has=k=>!!(f.polls&&f.polls[k]),r={};
   if(has("win")){const i=m.p.indexOf(Math.max(...m.p));r.win={side:"HDA"[i],p:m.p[i],lab:i===1?"Draw":(i===0?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" win"}}
   if(has("tot")&&m.pOver!=null){const o=m.pOver>=.5;r.tot={side:o?"O":"U",p:o?m.pOver:1-m.pOver,line:m.L,lab:(o?"Over ":"Under ")+m.L}}
   if(has("btts")){const y=m.btts>=.5;r.btts={side:y?"Y":"N",p:y?m.btts:1-m.btts,lab:y?"Both score: Yes":"Both score: No"}}
   const ml=(f.ml&&f.ml.every(x=>x!=null))?f.ml:g.ml;
-  if(r.win)r.win.ao=ml&&ml[r.win.side==="H"?0:r.win.side==="D"?1:2]!=null?ml[r.win.side==="H"?0:r.win.side==="D"?1:2]:null;   // Real's price on that outcome; Real gives no price on totals or both-score, so those count as -110
+  // Real's own price on the option picked: from the poll when you added the day's prices, else the match's moneyline; no price shown means even money
+  if(r.win){const sd=r.win.side,k=String(sd==="H"?g.hk:g.ak).toUpperCase(),pp=fcPollOdd(f,"win",o=>sd==="D"?/draw/i.test(o.l):String(o.l).toUpperCase()===k);
+    r.win.ao=pp!=null?pp:(ml&&ml[sd==="H"?0:sd==="D"?1:2]!=null?ml[sd==="H"?0:sd==="D"?1:2]:null)}
+  if(r.tot)r.tot.ao=fcPollOdd(f,"tot",o=>r.tot.side==="O"?/over/i.test(o.l):/under/i.test(o.l));
+  if(r.btts)r.btts.ao=fcPollOdd(f,"btts",o=>r.btts.side==="Y"?/^yes/i.test(o.l):/^no/i.test(o.l));
   Object.values(r).forEach(x=>{x.bet=goBet(x.p,x.ao)});
   ["goal","assist"].forEach(k=>{if(!has(k))return;const rs=fcPlayers(g,m,k);if(rs.length){const t=rs[0];r["p"+k]={player:true,name:t.n,p:t.p,ev:t.ev,pts:t.pts,rows:rs.slice(0,4),pollId:f.polls[k]===1?null:f.polls[k],lab:(k==="goal"?"Goal: ":"Assist: ")+t.n}}});
   return r};
@@ -1383,9 +1415,10 @@ function fcRender(quiet){
   const games=all.filter(g=>dayKey(new Date(g.dt))===key&&(FCSEL==="ALL"||g.conf===FCSEL)).sort((x,y)=>new Date(x.dt)-new Date(y.dt));
   const days=[...new Set(all.map(g=>dayKey(new Date(g.dt))))].sort();
   info.textContent=all.length?`${games.length} matches ${DAYOFF?"tomorrow":"today"}. Match lists loaded for: ${days.join(", ")||"nothing"}. Winner chances come from Real's own odds${FCODDS?" blended with the sportsbooks where loaded":""}; total goals and both-teams-score are worked out from them with a goals model. A pick only shows when Real has that poll up.`:"No matches yet. The scheduled job (Actions, Update FC matches) finds them automatically; the first runs take a while to scan Real's match ids.";
+  {const ks=Object.keys(FCPST);if(ks.length){const ok=ks.filter(x=>FCPST[x]===200).length;const bad=ks.filter(x=>FCPST[x]!==200).map(x=>FCPST[x]);info.textContent+=` Poll prices from Real: ${ok} read`+(bad.length?`, ${bad.length} failed (${[...new Set(bad)].slice(0,3).join("; ")})`:"")+"."}}
   if(!games.length){body.innerHTML="";if(!quiet)try{fcLoadFeeds()}catch(e){}return}
   const pillP=x=>x?`<span class="pill pos" title="Pick one player; a miss costs nothing. Expected karma ${x.ev.toFixed(1)}">${esc(x.lab)}</span>`:"";
-  const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(FCMB[x.g]||0)}">${esc(x.lab)} · ${x.bet?"100":(FCMB[x.g]||0)}</span>`:"";
+  const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(FCMB[x.g]||0)}">${esc(x.lab)}${x.ao!=null?" ("+fmtO(x.ao)+")":""} · ${x.bet?"100":0}</span>`:"";
   let FCST=0;
   const rows=games.map(g=>{
     const m=fcModel(g),pk=fcPicks(g,m),f=FCF[g.id]||{},mb=FCMB[g.id]||0;Object.values(pk).forEach(x=>x.g=g.id);
@@ -1516,8 +1549,14 @@ function fcInit(){
   const cl=document.querySelector('label[for="confs"]');if(cl)cl.hidden=true;
   const sb=document.querySelector(".sub");if(sb)sb.textContent="Soccer picks from Real's odds and the sportsbooks, with a goals model for totals and both-teams-score.";
   const bx=document.createElement("div");bx.id="fcbox";
-  bx.innerHTML=`<div class="row"><label>League <select id="fcl"></select></label></div>`;
+  bx.innerHTML=`<details style="margin:8px 0"><summary style="cursor:pointer">Poll prices from Real (total goals and both-teams-score odds)</summary>
+<p class="hint">Real only shows these prices to its signed-in app, so the site can't fetch them. Until you add them, those polls count as even money and only the winner shows Real's moneyline. To add them: 1) Press <b>Copy helper script</b>. 2) On web.realapp.com (signed in), press F12, open the <b>Console</b> tab, paste the script and press Enter. 3) It copies the prices for today's and tomorrow's polls. Paste them below. The script only asks Real for the polls you can already see, and nothing leaves your browser except this paste.</p>
+<div class="btns"><button id="fcphelp" type="button">Copy helper script</button></div><textarea id="fcpotxt" rows="2" style="width:100%" placeholder="Paste the prices here"></textarea>
+<div class="btns"><button class="p" id="fcpoadd" type="button">Add prices</button></div><p class="empty" id="fcpost"></p></details>
+<div class="row"><label>League <select id="fcl"></select></label></div>`;
   const wrap=document.querySelector("#todaycard .wrap");wrap.parentNode.insertBefore(bx,wrap);
+  $("fcphelp").onclick=async()=>{const t=fcPollHelper();try{await navigator.clipboard.writeText(t);$("fcpost").textContent="Script copied. Paste it into the console on web.realapp.com."}catch(e){$("fcpotxt").value=t;$("fcpost").textContent="Could not copy automatically. The script is in the box above: copy it from there."}};
+  $("fcpoadd").onclick=()=>{$("fcpost").textContent=fcAddPollOdds($("fcpotxt").value);$("fcpotxt").value="";fcRender(true)};
   $("fcl").onchange=()=>{FCSEL=$("fcl").value;try{localStorage.setItem(LK("hp-fcsel"),FCSEL)}catch(e){}fcRender()};
   const op=document.querySelector("#oddsbox > p");if(op)op.textContent="Get a free key at the-odds-api.com, paste it below and press Save key and load odds. Win, draw, total and player goal and assist prices load by themselves while the page is open (set how often below). Your key stays in this browser and goes only to the-odds-api.com.";
   const so=document.querySelector("#oddsbox summary");if(so)so.textContent="Sportsbook odds for FC (optional, your own free key; costs about 2 credits per league per refresh)";
