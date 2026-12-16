@@ -275,6 +275,62 @@ def harvest_placements(games):
     print(f"PLACEMENTS games checked: {tried}, new polls saved: {new_polls}, polls kept: {len(polls)}, players: {len(players)}")
 
 
+def poll_info(games):
+    """Real's minimum bet and option prices for each game's spread / total poll (public poll address, no login).
+    The page reads data/realpolls.json, so it does not depend on the browser being allowed to ask Real itself."""
+    fp = DATA / f"realpolls{SFX}.json"
+    try:
+        db = json.loads(fp.read_text()) if fp.exists() else {}
+    except Exception:
+        db = {}
+    now = datetime.datetime.now(datetime.timezone.utc)
+    got = failed = 0
+    for g in games:
+        if g.get("state") != "pre":
+            continue
+        try:
+            st = datetime.datetime.fromisoformat(g["start"].replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if not (0 < (st - now).total_seconds() < 36 * 3600):
+            continue
+        feed = get(f"{REAL}/games/{g['id']}/sport/{REAL_SPORT}/feed?version=2&view=recent&viewFrame=default")
+        time.sleep(0.3)
+        for post in (feed or {}).get("posts") or []:
+            ai = post.get("additionalInfo") or {}
+            t = str(ai.get("type") or "").lower()
+            pid = ai.get("pollId")
+            if not pid:
+                continue
+            if not (t == "totaloverunder" or ai.get("isOverUnder") or t == "gamewinner" or "spread" in t
+                    or "spread" in str(post.get("header") or "").lower()):
+                continue
+            old = db.get(str(pid))
+            if old and (now.timestamp() - old.get("ts", 0) / 1000) < 3600 and old.get("mw") is not None:
+                continue
+            pj = get(f"{REAL_M}/polls/{pid}")
+            time.sleep(0.3)
+            P = (pj or {}).get("poll")
+            if not P:
+                failed += 1
+                continue
+            opts = []
+            for o in P.get("options") or []:
+                try:
+                    od = float(o.get("odds"))
+                except (TypeError, ValueError):
+                    od = None
+                opts.append({"l": str(o.get("label") or ""), "o": od})
+            db[str(pid)] = {"ts": int(now.timestamp() * 1000), "gid": g["id"], "mw": P.get("minWager"), "o": opts}
+            got += 1
+    if len(db) > 1500:
+        for k in list(db)[:len(db) - 1500]:
+            del db[k]
+    db_out = {str(k): v for k, v in db.items()}
+    fp.write_text(json.dumps(db_out, separators=(",", ":")))
+    print(f"REALPOLLS read {got}, failed {failed}, kept {len(db_out)}")
+
+
 def league_avg(ratings):
     """Men's keeps the fixed 107.1; women's uses the average adjusted offense of the loaded teams."""
     if WOMEN and len(ratings) >= 50:
@@ -356,6 +412,10 @@ def main():
         harvest_placements(games)
     except Exception as e:   # never let this stop the schedule and history from saving
         print(f"PLACEMENTS skipped: {e}")
+    try:
+        poll_info(games)
+    except Exception as e:
+        print(f"REALPOLLS skipped: {e}")
     if not games:
         msg = "No games found. See the log above."
         if WOMEN:
