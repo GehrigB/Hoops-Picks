@@ -28,7 +28,7 @@ jobs:
         run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
-          git add data/schedule_n.json data/history_n.json data/placements_n.json data/realpolls_n.json data/nba_state.json
+          for f in data/schedule_n.json data/history_n.json data/placements_n.json data/realpolls_n.json data/nba_state.json data/nba_box_n.json data/nba_probe.json; do [ -e "$f" ] && git add "$f"; done
           git diff --cached --quiet || git commit -m "Update NBA games"
           for i in 1 2 3 4 5; do
             git pull --rebase && git push && break
