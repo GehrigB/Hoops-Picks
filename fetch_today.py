@@ -163,6 +163,8 @@ def load_games(today):
 
 # ---------- Real player polls: where each player placed ----------
 REAL = "https://web.realapp.com"
+REAL_M = "https://mobileweb.realapp.com"     # poll results and prices answer here without a login
+NO_ONE = re.compile(r"^(no ?one|nobody|none|no )", re.I)
 REAL_SPORT = "ncaaw" if WOMEN else "ncaam"
 STAT_RE = re.compile(r"(\d+)\s*\+?\s*(points?|pts|rebounds?|reb|assists?|ast|3-?pointers?|three-?pointers?|threes|3s)\b", re.I)
 
@@ -208,17 +210,36 @@ def harvest_placements(games):
             pid = info.get("pollId")
             if info.get("type") != "player" or not pid or str(pid) in polls:
                 continue
-            text = " ".join(c.get("text", "") for n in (post.get("content") or {}).get("nodes", [])
-                            for c in (n.get("children") or []))
-            m = STAT_RE.search(text)
-            if not m:
-                continue
-            res = get(f"{REAL}/polls/{pid}/results")
+            stat = k = None
+            st_raw = str(info.get("stat") or "").lower()       # the post usually carries the stat and the line itself
+            if st_raw and info.get("threshold") is not None:
+                try:
+                    stat, k = stat_of(st_raw), int(float(info["threshold"]))
+                except (TypeError, ValueError):
+                    stat = k = None
+            if stat is None:
+                text = " ".join(c.get("text", "") for n in (post.get("content") or {}).get("nodes", [])
+                                for c in (n.get("children") or []))
+                m = STAT_RE.search(text)
+                if not m:
+                    continue
+                stat, k = stat_of(m.group(2)), int(m.group(1))
+            res = get(f"{REAL_M}/polls/{pid}/results") or get(f"{REAL}/polls/{pid}/results")
             time.sleep(0.4)
             rows = (res or {}).get("results") or []
+            if not rows:     # results not open yet: after the poll locks, each option carries how many picked that player
+                pj = get(f"{REAL_M}/polls/{pid}")
+                time.sleep(0.4)
+                opts = [o for o in (((pj or {}).get("poll") or {}).get("options") or [])
+                        if isinstance(o.get("count"), (int, float)) and not NO_ONE.match(str(o.get("label") or ""))]
+                opts.sort(key=lambda o: -o["count"])
+                rows = []
+                for i, o in enumerate(opts):
+                    pl = o.get("player") or {}
+                    nm = o.get("label") or ((pl.get("firstName") or "") + " " + (pl.get("lastName") or "")).strip()
+                    rows.append({"rank": i + 1, "label": nm, "player": pl or {"teamId": None}})
             if not rows:
                 continue
-            stat, k = stat_of(m.group(2)), int(m.group(1))
             placed = {}
             for r in rows:
                 pl = r.get("player")
@@ -232,7 +253,7 @@ def harvest_placements(games):
                 key = pkey(name)
                 if not key:
                     continue
-                rec = players.setdefault(key, {"name": name, "n": 0, "sum": 0, "s": {}, "last": []})
+                rec = players.setdefault(key, {"name": name, "n": 0, "sum": 0, "s": {}, "last": [], "r": {}})
                 rec["tid"] = pl.get("teamId")
                 rec["n"] += 1
                 rec["sum"] += rank
@@ -240,7 +261,8 @@ def harvest_placements(games):
                 st[0] += 1
                 st[1] += rank
                 rec["last"] = (rec["last"] + [rank])[-10:]
-                rec.setdefault("r", {})[stat] = (rec["r"].get(stat, []) + [rank])[-20:]   # recent places in this stat's polls
+                rr = rec.setdefault("r", {})
+                rr[stat] = (rr.get(stat, []) + [rank])[-20:]   # recent places in this stat's polls
                 placed[key] = rank
             polls[str(pid)] = {"gid": g["id"], "stat": stat, "k": k, "n": len(rows),
                                "r": {kk: v for kk, v in placed.items() if v <= 25}}
