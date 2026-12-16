@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v84 (NBA added)</p>
+<p class="note" id="ver">Page version: v85 (NBA player props)</p>
 </main>
 
 <script>
@@ -568,6 +568,7 @@ function logPP(g,po,rs,ac,hc,proj){try{
   if(old){const f=x=>JSON.stringify([x.pid,x.rank,x.p,x.pts,x.ev,x.bet,x.loss,x.n,!!x.proj,x.mn||0]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
 function ppBlock(g,ac,hc,ol){try{
+  if(LG==='n')return nbBlock(g,ac,hc,ol);
   if(LG==='w')return {html:"",pills:"",cell:"",none:true};
   const polls=pollsFor(g);if(!polls.length)return {html:"",pills:"",cell:"",none:true};const env=gameEnv(g,ol);
   const dl="dl"+String(g.id).replace(/\W/g,""),gp=gamePlayers(g);
@@ -584,6 +585,66 @@ function ppBlock(g,ac,hc,ol){try{
       (bad.length?`<div class="empty">${bad.map(c=>esc(c.name)).join(", ")}: no player data yet <button class="x" data-px="${esc(bad[0].pid)}" type="button">✕</button></div>`:"")+
       `<div style="margin-top:4px"><input class="ppn" list="${dl}" placeholder="Player" autocomplete="off" style="width:11em"> <input class="ppr" type="number" min="1" step="1" value="${list.length+1}" style="width:4.5em" title="Place in Real's poll (1 = most picked)"> <button data-pa type="button">Add</button> <small class="ppmsg empty"></small></div></div>`});
   return {html:html+"</div>",pills,cell:cell||'<small class="empty">no player data yet</small>'}}catch(e){return {html:"",pills:"",cell:'<small class="empty">no player data yet</small>'}}}
+
+/* ---------- NBA player polls: hit chances from sportsbook player props, karma from where players usually place ---------- */
+let NBP={},NBBOX={};try{NBP=JSON.parse(localStorage.getItem(LK("hp-nbp"))||"{}")||{}}catch(e){}
+if(LG==="n")fetch("data/nba_box_n.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j){NBBOX=j.games||{};try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}}).catch(()=>{});
+const NBMK={"Points":"player_points","Rebounds":"player_rebounds","Assists":"player_assists","3-pointers made":"player_threes"};
+const NBKIND=Object.fromEntries(Object.entries(NBMK).map(([k,v])=>[v,k]));
+const nbSave=()=>{try{localStorage.setItem(LK("hp-nbp"),JSON.stringify(NBP))}catch(e){}};
+const nbEvent=g=>{try{return ODDS&&ODDS.events&&ODDS.events.find(e=>(teamMatch(g.home.name,e.home_team)||teamMatch(e.home_team,g.home.name))&&(teamMatch(g.away.name,e.away_team)||teamMatch(e.away_team,g.away.name)))||null}catch(x){return null}};
+// spread of a player's stat around his average: wider for points, close to Poisson for the counting stats
+const nbSd=(stat,mu)=>stat==="Points"?Math.max(2.5,0.3*mu+0.7):Math.sqrt(Math.max(.4,(stat==="Rebounds"?1.4:stat==="Assists"?1.6:1.15)*mu+.1));
+function nbHit(stat,k,rows){   // rows: [{w,L,po}] one per book: chance of k or more, books weighted like the rest of the site
+  let s=0,w=0;rows.forEach(r=>{let mu=r.L;for(let i=0;i<4;i++){const sd=nbSd(stat,mu);mu=r.L-sd*invcdf(1-Math.min(.97,Math.max(.03,r.po)))}
+    const sd=nbSd(stat,mu),p=1-cdf((k-0.5-mu)/sd);s+=r.w*p;w+=r.w});return w?Math.min(.97,Math.max(.01,s/w)):null}
+async function nbProps(){
+  if(LG!=="n"||!OKEY||!ODDS||!SCHED||!SCHED.games)return;
+  const now=Date.now(),W=getW();
+  if(ODDS.left!=null&&parseFloat(ODDS.left)<40)return;   // keep a reserve of credits
+  const todo=SCHED.games.filter(g=>g.state==="pre"&&new Date(g.start).getTime()>now&&new Date(g.start).getTime()-now<30*36e5&&nbEvent(g)&&RL[g.id]&&RL[g.id].pp&&RL[g.id].pp.length&&(!NBP[g.id]||now-NBP[g.id].ts>3*36e5));
+  if(!todo.length)return;
+  $("ostat").textContent=`Loading player prices for ${todo.length} games…`;let got=0,fail=0,left=null,cost=0;
+  for(const g of todo){const e=nbEvent(g),stats=[...new Set(RL[g.id].pp.map(x=>x.stat))].filter(s=>NBMK[s]);if(!stats.length)continue;
+    try{const r=await fetch(`https://api.the-odds-api.com/v4/sports/basketball_nba/events/${e.id}/odds?apiKey=${encodeURIComponent(OKEY)}&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=${stats.map(s=>NBMK[s]).join(",")}&oddsFormat=american`);
+      if(r.status===401||r.status===429){$("ostat").textContent=r.status===401?"The service rejected that key.":"Out of credits or refreshing too fast.";break}
+      if(!r.ok){fail++;continue}
+      left=r.headers.get("x-requests-remaining");cost+=parseFloat(r.headers.get("x-requests-last")||0);
+      const j=await r.json(),acc={};
+      (j.bookmakers||[]).forEach(b=>{const w=W[b.key]||0;if(!w)return;(b.markets||[]).forEach(mk=>{const st=NBKIND[mk.key];if(!st)return;
+        const by={};(mk.outcomes||[]).forEach(o=>{const nm=o.description;if(!nm||typeof o.point!=="number")return;const k=pkey(nm),q=by[k]=by[k]||{n:nm,L:o.point};if(/^over$/i.test(o.name))q.o=o.price;else if(/^under$/i.test(o.name))q.u=o.price});
+        Object.keys(by).forEach(k=>{const q=by[k];if(typeof q.o!=="number"||typeof q.u!=="number")return;const io=impl(q.o),iu=impl(q.u);
+          const a=(acc[st]=acc[st]||{})[k]=(acc[st]||{})[k]||{n:q.n,rows:[]};a.rows.push({w,L:q.L,po:io/(io+iu)})})})});
+      NBP[g.id]={ts:Date.now(),stats:acc};got++}
+    catch(x){fail++}
+    await new Promise(r=>setTimeout(r,200))}
+  nbSave();$("ostat").textContent=`Player prices loaded for ${got} games`+(fail?` (${fail} had none)`:"")+(left?`, ${left} credits left`:"")+(cost?` (this cost ${cost})`:"")+".";try{renderToday()}catch(x){}}
+function nbCands(g,po){
+  const d=NBP[g.id],st=d&&d.stats&&d.stats[po.stat];if(!st)return null;
+  const P=(PLACE&&PLACE.players)||{},ros=(RL[g.id]&&RL[g.id].roster)||[];
+  let rows=Object.keys(st).map(k=>{const a=st[k],p=nbHit(po.stat,po.k,a.rows);return p==null?null:{key:k,n:a.n,p,books:a.rows.length,L:a.rows[0].L}}).filter(Boolean);
+  rows=rows.filter(r=>{const x=ros.find(y=>pkey(y.n)===r.key);return !(x&&x.inj==="O")});
+  rows.sort((a,b)=>b.p-a.p);
+  rows.forEach((r,i)=>{const e=expPts(P[r.key],po.stat,ptsFor(i+2));r.pts=e.pts;r.hist=e.n;r.avg=e.avg;r.ev=r.p*r.pts});
+  return rows.sort((a,b)=>b.ev-a.ev)}
+function nbLog(g,po,rs,ac,hc){try{
+  if(g.state!=="pre"||typeof PLOG==="undefined")return;const k=g.id+"|player|"+po.key,old=PLOG[k];
+  if(!rs.length){if(old){delete PLOG[k];savePLOG()}return}
+  const t=rs[0],r3=x=>Math.round(x*1000)/1000;
+  const e={gid:g.id,kind:"player",stat:po.stat,k:po.k,start:g.start,a:{name:g.away.name,abbr:g.away.abbr,conf:ac},h:{name:g.home.name,abbr:g.home.abbr,conf:hc},
+    name:t.n,team:"",proj:false,rank:null,p:r3(t.p),pts:Math.round(t.pts*10)/10,ev:Math.round(t.ev*10)/10,bet:true,mn:0,loss:0,pollId:po.pid||null,n:rs.length,ts:Date.now()};
+  if(old){const f=x=>JSON.stringify([x.name,x.p,x.pts,x.ev,x.n,x.pollId]);if(f(old)===f(e))return}
+  PLOG[k]=e;savePLOG()}catch(x){}}
+function nbBlock(g,ac,hc,ol){try{
+  const polls=pollsFor(g);if(!polls.length)return {html:"",pills:"",cell:"",none:true};
+  let pills="",cell="",best=-1e9,html='<div style="grid-column:1/-1">';
+  polls.forEach(po=>{const rs=nbCands(g,po);
+    if(rs&&rs.length){nbLog(g,po,rs,ac,hc);const t=rs[0];
+      if(t.ev>best){best=t.ev;cell=`<b class="pos">${esc(t.n)}</b><br><small>${esc(po.stat)} ${po.k}+ · ${(t.p*100).toFixed(0)}% to hit · ~${t.pts.toFixed(0)} karma if he hits<br>Expected karma ${t.ev.toFixed(1)}</small>`}
+      pills+=`<span class="pill pos" title="${esc(po.stat)} ${po.k}+ poll: pick ${esc(t.n)}, expected karma ${t.ev.toFixed(1)}">${STSHORT[po.stat]||po.stat} ${po.k}+: ${esc(t.n)}</span>`}
+    html+=`<div style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ (a pick, not a bet: a miss costs nothing; places pay 10 karma each from the most popular)</span>`+
+      (rs&&rs.length?`<div>${rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.n)}</b> <small>${r.hist?`usually places ${r.avg.toFixed(1)} (${r.hist} polls)`:"no poll history yet, estimated place"} · ${(r.p*100).toFixed(0)}% to hit (${r.books} book${r.books>1?"s":""}, line ${r.L}) · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")}</div>`:`<div class="empty"><small>${NBP[g.id]?"The sportsbooks have no price for this stat in this game yet.":OKEY?"Player prices load by themselves with the picks. They are on the way.":"Add your Odds API key (Sportsbook odds box) to load player prices."}</small></div>`)+`</div>`});
+  return {html:html+"</div>",pills,cell:cell||'<small class="empty">waiting on player prices</small>'}}catch(e){return {html:"",pills:"",cell:'<small class="empty">no player prices yet</small>'}}}
 function ppFindPlayer(g,name){const q=name.trim().toLowerCase();if(!q)return null;
   const gp=gamePlayers(g),pick=a=>a.length===1?a[0]:null;
   let m=gp.filter(p=>p.lname===q);if(m.length===1)return m[0];
@@ -814,7 +875,8 @@ function gradeSide(kind,side,line,f){
   if(!side)return null;
   if(kind==="spread"){const m=f.home-f.away+line;if(m===0)return "P";return ((m>0)===(side==="H"))?"W":"L"}
   const d=f.home+f.away-line;if(d===0)return "P";return ((d>0)===(side==="O"))?"W":"L"}
-function ppResult(e){const g=byPlayer.get(e.pid);if(!g||!f_ok(e))return null;
+function ppResult(e){if(LG==="n"){const b=NBBOX&&NBBOX[e.gid];if(!b||!f_ok(e))return null;const row=b[pkey(e.name)];if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}return {v:0,res:"L",dnp:true}}
+  const g=byPlayer.get(e.pid);if(!g||!f_ok(e))return null;
   const row=g.find(r=>String(r.game)===String(e.gid));
   if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}
   return BOXG.has(String(e.gid))?{v:0,res:"L",dnp:true}:null}
@@ -963,6 +1025,7 @@ function parseRealFeed(j,g){
     const w=mm[2].toLowerCase(),stat=/^(point|pts)/.test(w)?"Points":/^reb/.test(w)?"Rebounds":/^ass|^ast/.test(w)?"Assists":"3-pointers made";
     if(!pps.some(x=>x.stat===stat&&x.k===+mm[1]))pps.push({stat,k:+mm[1],pid:p.additionalInfo.pollId||null})});
   if(pps.length)out.pp=pps;
+  if(LG==="n")out.roster=(j.players||[]).map(p=>({n:((p.firstName||"")+" "+(p.lastName||"")).trim(),inj:/out/i.test(p.injuryStatus||"")?"O":/quest|doubt/i.test(p.injuryStatus||"")?"Q":""}));
   posts.forEach(p=>{const ai=p.additionalInfo||{},t=String(ai.type||"").toLowerCase();if(!ai.pollId)return;
     if(t==="totaloverunder"||ai.isOverUnder)out.pidT=ai.pollId;else if(t==="gamewinner"||/spread/.test(t)||/spread/i.test(p.header||""))out.pidS=ai.pollId});
   return out}
@@ -994,7 +1057,7 @@ async function realLoad(games,force){
     await new Promise(r=>setTimeout(r,150))}
   try{localStorage.setItem(LK("hp-real"),JSON.stringify(RL))}catch(e){}
   try{await realMins(games)}catch(e){}
-  RLBUSY=false;renderToday();try{loadFields()}catch(e){}}
+  RLBUSY=false;renderToday();if(LG==="n")setTimeout(nbProps,300);try{loadFields()}catch(e){}}
 /* ---------- polls entered for the day: saved per game for 24 hours ---------- */
 const MFIELDS=["sppoll","spo1","spo2","topoll","topo1","topo2"];
 let DP={};try{DP=JSON.parse(localStorage.getItem(LK("hp-dpolls"))||"{}")||{}}catch(e){DP={}}
@@ -1602,6 +1665,7 @@ async function fcServer(){   // matches found automatically by the scheduled job
 if(LG==="n"){document.title="NBA "+document.title;$("dstat").textContent="NBA: Real's basketball section. Picks come from the blended sportsbook odds (no Torvik ratings).";
   ["tb-psp","tb-data","confs"].forEach(i=>{const e=$(i);if(e)e.hidden=true});const cl=document.querySelector('label[for="confs"]');if(cl)cl.hidden=true;$("confs").value="";
   const sb=document.querySelector(".sub");if(sb)sb.textContent="NBA picks for Real's spread, total and player polls, from the sportsbook blend.";
+  setInterval(()=>{if(!document.hidden)nbProps()},300000);setTimeout(nbProps,5000);
   document.querySelectorAll('#hsub button[data-hs="model"],#hsub button[data-hs="both"]').forEach(b=>b.hidden=true);try{if(HSEC==="model"||HSEC==="both")HSEC="blend"}catch(e){}}
 if(LG==="f")try{fcInit()}catch(e){console.error(e)}
 showTab((location.hash||"").slice(1));
