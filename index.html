@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v78 (short pick pills like O 2.5 100)</p>
+<p class="note" id="ver">Page version: v79 (pick labels fixed: O 140.5 100)</p>
 </main>
 
 <script>
@@ -651,7 +651,7 @@ function renderToday(){
       const pa=blendAt("spread",ol,spread,sd);
       if(pa===null)sp='<small class="empty">needs odds</small>';
       else{const homeSide=pa<0.5,p=homeSide?1-pa:pa;best=Math.max(best,p);
-        const ao=null;mkS=goBet(p,ao);   // Real shows no odds on spread pollslbS=homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread);
+        const ao=null;mkS=goBet(p,ao);lbS=homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread);
         sp=blendCell(esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread)),p,mkS,ao);
         lg.sp={bs:homeSide?"H":"A",bp:p,bb:mkS,ao}}
     }else{const rw=!RLOFF&&RL[g.id];
@@ -671,7 +671,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
       const po=blendAt("total",ol,total,sd);
       if(po===null)tp='<small class="empty">needs odds</small>';
       else{const over=po>=0.5,p=over?po:1-po;best=Math.max(best,p);
-        const ao=null;mkT=goBet(p,ao);   // Real shows no odds on total pollslbT=(over?"Over ":"Under ")+total;
+        const ao=null;mkT=goBet(p,ao);lbT=(over?"Over ":"Under ")+total;
         tp=blendCell(`${over?"Over":"Under"} ${total}`,p,mkT,ao);
         lg.to={bs:over?"O":"U",bp:p,bb:mkT,ao}}
     }else tp='<small class="empty">type the poll line</small>';
