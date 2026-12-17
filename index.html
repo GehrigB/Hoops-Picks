@@ -140,6 +140,16 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 </div>
 <div id="tab-psp" hidden>
 <h2 style="margin:0 0 12px">Player Stat Pick</h2>
+<section class="card" id="dailycard" hidden>
+<h3 style="margin:0 0 4px">Daily player polls</h3>
+<p class="sub" style="font-size:13px;margin:0 0 8px">Real's daily polls (for example 16+ points, 5+ rebounds, 5+ assists) cover every game that day, so the pick can be any player in any game that has not started. The pick is the highest expected karma: chance to hit (our model, scaled by the sportsbook total and spread) times the karma at the place he usually gets. It is a pick, not a bet: a miss costs nothing.</p>
+<div id="dailybody"></div>
+<details style="margin-top:8px"><summary>Change a poll's line</summary>
+<p class="sub" style="font-size:13px">Not needed normally: the page builds each day's polls itself with the usual lines (16+ points, 5+ rebounds, 5+ assists) and the update job looks for the real poll ids. Paste a poll here only if its line differs.</p>
+<textarea id="dlpaste" placeholder="Paste the poll text (the one that starts with {&quot;poll&quot;: …)" style="min-height:5em"></textarea>
+<div style="margin-top:6px"><button type="button" id="dladd">Add polls</button> <small id="dlmsg" class="empty"></small></div>
+</details>
+</section>
 <div class="grid" style="margin-top:14px">
 <section class="card">
 <div class="row">
@@ -195,7 +205,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v88 (History periods, placement tracker)</p>
+<p class="note" id="ver">Page version: v90 (daily polls build themselves)</p>
 </main>
 
 <script>
@@ -509,7 +519,7 @@ function logPoll(g,kind,v,ac,hc){try{
 const TOPEN=new Set(),SLOPEN={};let MB=0;
 /* average place of each player in Real's player polls (data/placements.json, filled by the update script once games tip off) */
 let PLACE={players:{}};const pkey=n=>String(n||"").toLowerCase().replace(/[^a-z]/g,"");
-fetch("data/placements"+SF+".json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{PLACE=j||{players:{}};try{renderToday()}catch(e){}}).catch(()=>{});
+fetch("data/placements"+SF+".json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{PLACE=j||{players:{}};try{renderToday()}catch(e){}try{dailyRender()}catch(e){}}).catch(()=>{});
 const PRIORW=2;
 // expected karma points for a player in a poll: his past places in this stat's polls (recent ones count more),
 // pulled toward a prior from how much he produces compared with the rest of the game
@@ -646,6 +656,84 @@ function nbBlock(g,ac,hc,ol){try{
     html+=`<div style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ (a pick, not a bet: a miss costs nothing; places pay 10 karma each from the most popular)</span>`+
       (rs&&rs.length?`<div>${rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.n)}</b> <small>${r.hist?`usually places ${r.avg.toFixed(1)} (${r.hist} polls)`:"no poll history yet, estimated place"} · ${(r.p*100).toFixed(0)}% to hit (${r.books} book${r.books>1?"s":""}, line ${r.L}) · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")}</div>`:`<div class="empty"><small>${NBP[g.id]?"The sportsbooks have no price for this stat in this game yet.":OKEY?"Player prices load by themselves with the picks. They are on the way.":"Add your Odds API key (Sportsbook odds box) to load player prices."}</small></div>`)+`</div>`});
   return {html:html+"</div>",pills,cell:cell||'<small class="empty">waiting on player prices</small>'}}catch(e){return {html:"",pills:"",cell:'<small class="empty">no player prices yet</small>'}}}
+
+/* ---------- daily player polls (college): one poll per stat for the whole day, any player in any game ---------- */
+let DAILY={};try{DAILY=JSON.parse(localStorage.getItem("hp-daily")||"{}")||{}}catch(e){}
+const DSTAT=s=>/point/i.test(s)?"Points":/reb/i.test(s)?"Rebounds":/assist/i.test(s)?"Assists":/three|3/i.test(s)?"3-pointers made":null;
+function dailyAdopt(z,q){const o=PLOG["daily|"+z];if(o){o.pollId=q.id;o.ts=Date.now();PLOG["daily|"+q.id]=o;delete PLOG["daily|"+z];savePLOG()}delete DAILY[z]}
+function dailyStore(){Object.keys(DAILY).forEach(k=>{if(!DAILY[k]||Date.now()-DAILY[k].ts>25*864e5)delete DAILY[k]});try{localStorage.setItem("hp-daily",JSON.stringify(DAILY))}catch(e){}}
+let dailyBusy=false;
+async function dailySync(push){if(!GH.repo||dailyBusy)return;dailyBusy=true;
+  try{const r=await ghGet("data/daily.json");let ch=false;Object.keys(r.data).forEach(k=>{if(!DAILY[k]){const q=r.data[k];Object.keys(DAILY).forEach(z=>{if(DAILY[z].assumed&&DAILY[z].day===q.day&&DAILY[z].stat===q.stat)dailyAdopt(z,q)});DAILY[k]=q;ch=true}});
+    if(ch)dailyStore();
+    if(push&&GH.token&&Object.keys(DAILY).some(k=>!DAILY[k].assumed&&!r.data[k])){const real={...r.data};Object.keys(DAILY).forEach(k=>{if(!DAILY[k].assumed)real[k]=DAILY[k]});await fetch(ghUrl("data/daily.json"),{method:"PUT",headers:{...ghHead(),"Content-Type":"application/json"},body:JSON.stringify({message:"Save daily polls",content:b64e(JSON.stringify(real)),...(r.sha?{sha:r.sha}:{})})})}
+    if(ch)dailyRender()}catch(e){}
+  dailyBusy=false}
+function dailyParse(txt){const out=[];let d=0,s=-1,q=false,x=false;
+  for(let i=0;i<txt.length;i++){const c=txt[i];
+    if(q){if(x)x=false;else if(c==="\\")x=true;else if(c==='"')q=false;continue}
+    if(c==='"'){q=true;continue}
+    if(c==="{"){if(d===0)s=i;d++}else if(c==="}"&&d>0){d--;if(d===0&&s>=0){try{out.push(JSON.parse(txt.slice(s,i+1)))}catch(e){}s=-1}}}
+  return out}
+function dailyAdd(txt){let ok=0,skip=0;
+  dailyParse(txt).forEach(o=>{const p=o&&(o.poll||o),ai=p&&p.additionalInfo||{};
+    const stat=DSTAT(String(ai.stat||"")),k=parseFloat(ai.threshold);
+    if(!p||!p.id||ai.entityType!=="player"||!stat||!k||/nba|soccer/i.test(String(p.sport||ai.sport||"")))return void skip++;
+    Object.keys(DAILY).forEach(k=>{const q=DAILY[k];if(q.assumed&&q.day===(ai.day||q.day)&&q.stat===stat)dailyAdopt(k,{id:p.id})});
+    DAILY[p.id]={key:String(p.id),id:p.id,day:ai.day||(p.locksAt?dayKey(new Date(new Date(p.locksAt).getTime()-6*36e5)):""),stat,k,locks:p.locksAt||null,mn:p.minWager||0,ts:Date.now()};ok++});
+  if(ok){dailyStore();dailySync(true);dailyRender()}
+  return ok?`Added ${ok} poll${ok>1?"s":""}.`+(skip?` Skipped ${skip} that are not college player polls.`:""):"Found no college player poll in that text."}
+// the polls come every day with the usual lines, so build today's by themselves; a pasted or job-found poll replaces the guess
+function dailyAuto(){const now=new Date(),day=dayKey(now);let ch=false;
+  const lock=new Date(now.getFullYear(),now.getMonth(),now.getDate(),18,30).toISOString();
+  [["Points",16],["Rebounds",5],["Assists",5]].forEach(([stat,k0])=>{
+    if(Object.values(DAILY).some(x=>x.day===day&&x.stat===stat))return;
+    const last=Object.values(DAILY).filter(x=>x.stat===stat&&!x.assumed).sort((a,b)=>a.day<b.day?1:-1)[0];
+    const key="a-"+day+"-"+stat;DAILY[key]={key,id:null,assumed:true,day,stat,k:last?last.k:k0,locks:lock,ts:Date.now()};ch=true});
+  if(ch)try{localStorage.setItem("hp-daily",JSON.stringify(DAILY))}catch(e){}}
+function dailyCands(po){
+  const now=Date.now(),lock=po.locks?new Date(po.locks).getTime():now+864e5,P=(PLACE&&PLACE.players)||{},f=STATF[po.stat],pool=[];
+  ((SCHED&&SCHED.games)||[]).forEach(g=>{const t=new Date(g.start).getTime();if(g.state!=="pre"||t<=now||t>=lock||t<lock-30*36e5)return;
+    const oe=ODDS?findOdds(g):null,env=gameEnv(g,oe?bookLines(oe):null);
+    gamePlayers(g).forEach(pl=>{const rows=byPlayer.get(pl.pid);if(!rows||rows.length<3)return;const v=avg(rows.slice(-8).map(f));if(v<po.k*0.6)return;pool.push({g,env,pl,v})})});
+  pool.sort((a,b)=>b.v-a.v);
+  const rows=[];
+  pool.slice(0,150).forEach(c=>{const pr=byPlayer.get(c.pl.pid),tm=pr.length?pr[pr.length-1].team:null,sd=tm?sideOf(c.g,tm):null,fac=c.env&&sd?c.env.fac(sd,po.stat):1,m=playerModel(c.pl.pid,po.stat,po.k,fac);
+    if(m.err)return;rows.push({g:c.g,pid:c.pl.pid,name:c.pl.name,team:tm||"",p:m.p,env:!!c.env})});
+  rows.sort((a,b)=>b.p-a.p);
+  rows.forEach((r,i)=>{const e=expPts(P[pkey(r.name)],po.stat,ptsFor(i+2));r.pts=e.pts;r.hist=e.n;r.avg=e.avg;r.ev=r.p*r.pts});
+  return rows.sort((a,b)=>b.ev-a.ev)}
+function dailyLog(po,t,n){try{const k="daily|"+(po.key||po.id),old=PLOG[k],g=t.g,r3=x=>Math.round(x*1000)/1000;
+  if(old&&new Date(old.start).getTime()<=Date.now())return;   // his game has started: keep the pick you saw
+  const e={gid:g.id,kind:"player",daily:true,stat:po.stat,k:po.k,start:g.start,a:{name:g.away.name,abbr:g.away.abbr,conf:null},h:{name:g.home.name,abbr:g.home.abbr,conf:null},
+    pid:t.pid,name:t.name,team:t.team,proj:false,rank:null,p:r3(t.p),pts:Math.round(t.pts*10)/10,ev:Math.round(t.ev*10)/10,bet:true,mn:0,loss:0,pollId:po.id||null,n,ts:Date.now()};
+  if(old){const f=x=>JSON.stringify([x.gid,x.pid,x.p,x.pts,x.ev,x.n]);if(f(old)===f(e))return}
+  PLOG[k]=e;savePLOG()}catch(x){}}
+const dlLeft=ms=>{const m=Math.max(0,Math.round(ms/6e4));return m>=60?Math.floor(m/60)+"h "+(m%60)+"m":m+"m"};
+function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
+  if(LG!=="m"){c.hidden=true;return}c.hidden=false;dailyAuto();
+  const all=Object.values(DAILY).sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:x.stat<y.stat?-1:x.k-y.k),now=Date.now();
+  const open=all.filter(x=>!x.locks||new Date(x.locks).getTime()>now),past=all.filter(x=>!open.includes(x)).slice(0,12);
+  let html="";
+  if(!all.length)html+='<p class="empty">Building today\'s polls…</p>';
+  open.forEach(po=>{const rs=dailyCands(po);if(rs.length)dailyLog(po,rs[0],rs.length);
+    html+=`<div style="margin:10px 0"><span class="gl"><b>${esc(po.stat)} ${po.k}+</b> · ${esc(po.day)} · ${po.assumed?"usual line, the real poll is not read yet":"poll "+po.id}${po.locks?` · locks in ${dlLeft(new Date(po.locks).getTime()-now)}`:""}</span>`+
+      (rs.length?rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.g.away.abbr)} @ ${esc(r.g.home.abbr)} ${new Date(r.g.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · ${(r.p*100).toFixed(0)}% to hit${r.env?"":" (no lines for his game)"} · ${r.hist?`usually places ${r.avg.toFixed(1)} (${r.hist} polls)`:"no poll history, estimated place"} · ~${r.pts.toFixed(0)} karma · EV ${r.ev.toFixed(1)}</small></div>`).join(""):'<div class="empty"><small>No players found: the player data or schedule is still loading, or every game before the lock has started.</small></div>')+`</div>`});
+  if(past.length){
+    html+=`<h4 style="margin:14px 0 4px">Results <button type="button" id="dlchk" style="margin-left:6px">Check results</button> <small id="dlchkmsg" class="empty"></small></h4>`+
+    `<div class="wrap"><table><thead><tr><th>Day</th><th>Poll</th><th>Our pick</th><th>Result</th><th>Place</th><th>Top of the poll</th></tr></thead><tbody>`+
+    past.map(po=>{const e=PLOG["daily|"+(po.key||po.id)],pl=po.id&&PLACE&&PLACE.polls&&PLACE.polls[String(po.id)],P=(PLACE&&PLACE.players)||{};
+      let res="–",place="–";
+      if(e){const r=ppResult(e);res=r?(r.dnp?"did not play":`${r.v} (${r.res==="W"?"hit":"miss"})`):"waiting on the game";const a=plActual(e);if(a.place)place=a.place;else if(pl)place="outside the top 25"}
+      const top=pl&&pl.r?Object.entries(pl.r).sort((x,y)=>x[1]-y[1]).slice(0,5).map(([k,v])=>v+" "+esc((P[k]&&P[k].name)||k)).join(", "):'<span class="empty">not recorded yet</span>';
+      return `<tr><td>${esc(po.day)}</td><td>${esc(STSHORT[po.stat]||po.stat)} ${po.k}+${po.assumed?" (usual)":""}</td><td>${e?`<b>${esc(e.name)}</b>`:"<span class=\"empty\">no pick logged</span>"}</td><td>${res}</td><td>${place}</td><td><small>${top}</small></td></tr>`}).join("")+`</tbody></table></div>`+
+    `<p class="sub" style="font-size:12px">Places are recorded by the update job after the poll locks (log line <b>PLACEMENTS</b>). Run the workflow, then press Check results.</p>`}
+  b.innerHTML=html;const cb=$("dlchk");
+  if(cb)cb.onclick=async()=>{const m=$("dlchkmsg");m.textContent="Checking…";
+    try{const r=await fetch("data/placements"+SF+".json?t="+Date.now(),{cache:"no-store"});if(r.ok){PLACE=await r.json()||{players:{}}}}catch(e){}
+    await dailySync(false);dailyRender();const n=past.filter(x=>x.id&&PLACE&&PLACE.polls&&PLACE.polls[String(x.id)]).length;const m2=$("dlchkmsg");if(m2)m2.textContent=`${n} of ${past.length} locked polls have results recorded.`}}
+$("dladd").onclick=()=>{$("dlmsg").textContent=dailyAdd($("dlpaste").value);$("dlpaste").value=""};
+setInterval(()=>{try{if(!$("tab-psp").hidden)dailyRender()}catch(e){}},60000);
 function ppFindPlayer(g,name){const q=name.trim().toLowerCase();if(!q)return null;
   const gp=gamePlayers(g),pick=a=>a.length===1?a[0]:null;
   let m=gp.filter(p=>p.lname===q);if(m.length===1)return m[0];
@@ -875,6 +963,7 @@ function showTab(t){
   TABS.forEach(k=>{$("tab-"+k).hidden=k!==t;$("tb-"+k).classList.toggle("on",k===t)});
   try{history.replaceState(null,"","#"+t)}catch(e){}
   if(t==="hist")renderHist();
+  if(t==="psp")try{dailyRender()}catch(e){}
   if(t==="ev")renderEV();
 }
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
@@ -1215,6 +1304,7 @@ $("ghnow").onclick=()=>ghSync(false);
 $("ghoff").onclick=()=>{GH.token="";$("ghtok").value="";try{localStorage.setItem("hp-gh",JSON.stringify(GH))}catch(e){}syncMsg("token removed (read only)")};
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)ghSync(false)});
 ghSync(false);
+try{dailySync(false);dailyRender()}catch(e){}
 /* ---------- EV calculator: sportsbook lines ---------- */
 function findOddsLoose(av,hv){
   if(!ODDS)return null;let best=null,bd=1e18;const now=Date.now();
