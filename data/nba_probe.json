@@ -1,0 +1,101 @@
+[
+ {
+  "pid": 416200,
+  "post_keys": [
+   "additionalInfo",
+   "avatarSource",
+   "commentCount",
+   "content",
+   "createdAt",
+   "deletedAt",
+   "emojis",
+   "flaggedAt",
+   "gameId",
+   "header",
+   "host",
+   "id",
+   "isRealProOnly",
+   "playId",
+   "pollsLockAt",
+   "sport",
+   "userId"
+  ],
+  "info": {
+   "stat": "threePointersMade",
+   "type": "player",
+   "period": 2,
+   "pollId": 416200,
+   "isOverUnder": true,
+   "overUnderAmount": 4.5,
+   "commentsDisabled": false
+  },
+  "results_seen": false,
+  "poll_seen": false
+ },
+ {
+  "pid": 416202,
+  "post_keys": [
+   "additionalInfo",
+   "avatarSource",
+   "commentCount",
+   "content",
+   "createdAt",
+   "deletedAt",
+   "emojis",
+   "flaggedAt",
+   "gameId",
+   "header",
+   "host",
+   "id",
+   "isRealProOnly",
+   "playId",
+   "pollsLockAt",
+   "sport",
+   "userId"
+  ],
+  "info": {
+   "stat": "rebounds",
+   "type": "player",
+   "period": 2,
+   "pollId": 416202,
+   "isOverUnder": true,
+   "overUnderAmount": 11.5,
+   "commentsDisabled": false
+  },
+  "results_seen": false,
+  "poll_seen": false
+ },
+ {
+  "pid": 416203,
+  "post_keys": [
+   "additionalInfo",
+   "avatarSource",
+   "commentCount",
+   "content",
+   "createdAt",
+   "deletedAt",
+   "emojis",
+   "flaggedAt",
+   "gameId",
+   "header",
+   "host",
+   "id",
+   "isRealProOnly",
+   "playId",
+   "pollsLockAt",
+   "sport",
+   "userId"
+  ],
+  "info": {
+   "stat": "rebounds",
+   "type": "player",
+   "period": 1,
+   "pollId": 416203,
+   "isOverUnder": true,
+   "overUnderAmount": 13.5,
+   "commentsDisabled": false
+  },
+  "results_seen": false,
+  "poll_seen": false
+ }
+]
