@@ -194,7 +194,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v86 (NBA team-name matching)</p>
+<p class="note" id="ver">Page version: v87 (NBA team nicknames)</p>
 </main>
 
 <script>
@@ -757,7 +757,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
   try{const ago=t=>{if(!t)return "not loaded";const m=Math.round((Date.now()-t)/6e4);return m<1?"just now":m<90?m+" min ago":Math.round(m/60)+" h ago"};const rts=Math.max(0,...Object.values(RL||{}).map(r=>r&&r.ts||0));info.textContent+=` Freshness: schedule ${ago(new Date(SCHED.updated).getTime())}, sportsbook odds ${ago(ODDS&&ODDS.fetched)}${OKEY&&OAUTO?" (auto "+OAUTO+" min)":""}, Real lines ${ago(rts)}.`}catch(e){}
   try{realLoad(games);const nR=games.filter(g=>RL[g.id]&&(typeof RL[g.id].spread==="number"||typeof RL[g.id].total==="number")).length;if(!RLOFF){const rs=games.map(g=>({g,r:RL[g.id]})).filter(x=>x.r),bad=rs.filter(x=>x.r.none),ok=rs.filter(x=>!x.r.none),empty=ok.filter(x=>typeof x.r.spread!=="number"&&typeof x.r.total!=="number"&&!x.r.winner);
     if(LG==="n"){const pre=games.filter(g=>g.state==="pre"),mt=pre.filter(g=>findOdds(g)),un=pre.filter(g=>!findOdds(g));
-      info.textContent+=` Sportsbook odds: ${ODDS?ODDS.events.length+" games loaded":(OKEY?"not loaded yet (press Refresh odds)":"no key saved")}${ODDS?`, ${mt.length} of ${pre.length} upcoming games matched`:""}${ODDS&&un.length?`. No match for: ${un.slice(0,4).map(g=>g.away.name+" @ "+g.home.name).join("; ")}${ODDS.events.length?` (the service lists e.g. ${ODDS.events.slice(0,2).map(e=>e.away_team+" @ "+e.home_team).join("; ")})`:""}`:""}.`}
+      info.textContent+=` Sportsbook odds: ${ODDS?ODDS.events.length+" games loaded ("+Math.max(0,Math.round((Date.now()-ODDS.fetched)/60000))+" min ago)":(OKEY?"not loaded yet (press Refresh odds)":"no key saved")}${ODDS?`, ${mt.length} of ${pre.length} upcoming games matched`:""}${ODDS&&un.length?`. No match for: ${un.slice(0,4).map(g=>g.away.name+" @ "+g.home.name).join("; ")}${ODDS.events.length?` (the service lists e.g. ${ODDS.events.slice(0,2).map(e=>e.away_team+" @ "+e.home_team).join("; ")})`:""}`:""}.`}
     info.textContent+=` Real minimum bets: ${RLST.srv} from the update job, ${RLST.br} read directly (${RLST.np==null?"…":RLST.np} games with polls found)${RLST.bad.length?", "+RLST.bad.length+" failed ("+[...new Set(RLST.bad)].slice(0,2).join("; ")+")":""}.`+` Real feeds: ${ok.length} read, ${bad.length} failed.`+(LG==="w"?(RLSPORT?` Women's sport name in Real: ${RLSPORT}.`:RLTRIED.length?` Women's names tried: ${RLTRIED.join(", ")}.`:""):"")+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
   if(!RLOFF)info.textContent+=` Lines marked in color come straight from Real's own polls (${nR} of ${games.length} games so far); type a number in a box to replace one.`}catch(e){}
   let slateHtml=null;
@@ -784,7 +784,9 @@ const canon=x=>{let n=nm(x);for(const [r,c] of OALIAS)if(r.test(n)){n=n.replace(
 const NBAT=["atlanta hawks","boston celtics","brooklyn nets","charlotte hornets","chicago bulls","cleveland cavaliers","dallas mavericks","denver nuggets","detroit pistons","golden state warriors","houston rockets","indiana pacers","la clippers","la lakers","memphis grizzlies","miami heat","milwaukee bucks","minnesota timberwolves","new orleans pelicans","new york knicks","oklahoma city thunder","orlando magic","philadelphia 76ers","phoenix suns","portland trail blazers","sacramento kings","san antonio spurs","toronto raptors","utah jazz","washington wizards"];
 const NBAA={ATL:0,BOS:1,BKN:2,BRK:2,CHA:3,CHO:3,CHI:4,CLE:5,DAL:6,DEN:7,DET:8,GS:9,GSW:9,HOU:10,IND:11,LAC:12,LAL:13,MEM:14,MIA:15,MIL:16,MIN:17,NO:18,NOP:18,NY:19,NYK:19,OKC:20,ORL:21,PHI:22,PHX:23,PHO:23,POR:24,SAC:25,SA:26,SAS:26,TOR:27,UTA:28,UTAH:28,WAS:29,WSH:29};
 // NBA names reach us as "Celtics", "Boston" or "Boston Celtics" (and "LA"/"Los Angeles"): bring them all to one form
+const NBAL={sixers:"philadelphia 76ers","76ers":"philadelphia 76ers",blazers:"portland trail blazers","trail blazers":"portland trail blazers",wolves:"minnesota timberwolves",cavs:"cleveland cavaliers",mavs:"dallas mavericks",pels:"new orleans pelicans",nuggs:"denver nuggets",dubs:"golden state warriors",warriors:"golden state warriors","la clips":"la clippers",clips:"la clippers",lakers:"la lakers",clippers:"la clippers"};
 function nbCanon(n){let s=String(n||"").trim();if(!s)return "";const up=s.toUpperCase();if(NBAA[up]!==undefined)return NBAT[NBAA[up]];
+  {const l=s.toLowerCase().replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();if(NBAL[l])return NBAL[l]}
   s=s.toLowerCase().replace(/\./g,"").replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim().replace(/^los angeles /,"la ");
   const m=NBAT.filter(e=>e===s||e.endsWith(" "+s)||e.startsWith(s+" "));return m.length===1?m[0]:s}
 function teamMatch(espn,oddsName){if(LG==="n"){const a=nbCanon(espn),o=nbCanon(oddsName);return !!a&&a===o}
