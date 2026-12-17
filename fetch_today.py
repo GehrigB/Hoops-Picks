@@ -184,6 +184,134 @@ def pkey(name):
     return re.sub(r"[^a-z]", "", (name or "").lower())
 
 
+def read_rows(pid):
+    """Each player's place in a closed poll: Real's results when open, else the option counts."""
+    res = get(f"{REAL_M}/polls/{pid}/results") or get(f"{REAL}/polls/{pid}/results")
+    time.sleep(0.4)
+    rows = (res or {}).get("results") or []
+    if not rows:     # results not open yet: after the poll locks, each option carries how many picked that player
+        pj = get(f"{REAL_M}/polls/{pid}")
+        time.sleep(0.4)
+        opts = [o for o in (((pj or {}).get("poll") or {}).get("options") or [])
+                if isinstance(o.get("count"), (int, float)) and not NO_ONE.match(str(o.get("label") or ""))]
+        opts.sort(key=lambda o: -o["count"])
+        for i, o in enumerate(opts):
+            pl = o.get("player") or {}
+            nm = o.get("label") or ((pl.get("firstName") or "") + " " + (pl.get("lastName") or "")).strip()
+            rows.append({"rank": i + 1, "label": nm, "player": pl or {"teamId": None}})
+    return rows
+
+
+def record_poll(pid, stat, k, gid, polls, players):
+    rows = read_rows(pid)
+    if not rows:
+        return False
+    placed = {}
+    for r in rows:
+        pl = r.get("player")
+        try:
+            rank = int(r.get("rank"))
+        except (TypeError, ValueError):
+            continue
+        if not pl:
+            continue   # the "No one" row
+        name = r.get("label") or ((pl.get("firstName") or "") + " " + (pl.get("lastName") or "")).strip()
+        key = pkey(name)
+        if not key:
+            continue
+        rec = players.setdefault(key, {"name": name, "n": 0, "sum": 0, "s": {}, "last": [], "r": {}})
+        rec["tid"] = pl.get("teamId")
+        rec["n"] += 1
+        rec["sum"] += rank
+        st = rec["s"].setdefault(stat, [0, 0])
+        st[0] += 1
+        st[1] += rank
+        rec["last"] = (rec["last"] + [rank])[-10:]
+        rr = rec.setdefault("r", {})
+        rr[stat] = (rr.get(stat, []) + [rank])[-20:]   # recent places in this stat's polls
+        placed[key] = rank
+    polls[str(pid)] = {"gid": gid, "stat": stat, "k": k, "n": len(rows),
+                       "r": {kk: v for kk, v in placed.items() if v <= 25}}
+    return True
+
+
+def discover_daily():
+    """Daily player polls have no game, so they are not in any game feed. Their ids sit just after the ones seen before:
+    probe the next ids and keep any college daily player poll. Stops quietly if Real refuses the reads."""
+    fp, cp = DATA / "daily.json", DATA / "daily_probe.json"
+    try:
+        lst = json.loads(fp.read_text()) if fp.exists() else {}
+    except Exception:
+        lst = {}
+    try:
+        cur = int(json.loads(cp.read_text()).get("next", 0)) if cp.exists() else 0
+    except Exception:
+        cur = 0
+    top = max([int(k) for k in lst if str(k).isdigit()] + [415890])
+    start = max(cur, top + 1)
+    found = tried = refused = 0
+    for pid in range(start, start + 120):
+        tried += 1
+        j = get(f"{REAL}/polls/{pid}") or get(f"{REAL_M}/polls/{pid}")
+        time.sleep(0.3)
+        if not j:
+            refused += 1
+            if refused >= 12 and found == 0 and refused == tried:
+                break
+            continue
+        p = j.get("poll") or j
+        ai = p.get("additionalInfo") or {}
+        if ai.get("entityType") != "player" or ai.get("type") != "daily" or p.get("gameId") or str(p.get("sport") or ai.get("sport")) != "ncaam":
+            continue
+        try:
+            lst[str(p["id"])] = {"id": p["id"], "key": str(p["id"]), "day": ai.get("day"), "stat": stat_of(str(ai.get("stat") or "")),
+                                 "k": float(ai.get("threshold")), "locks": p.get("locksAt"), "mn": p.get("minWager") or 0,
+                                 "ts": int(time.time() * 1000)}
+            found += 1
+        except (TypeError, ValueError, KeyError):
+            pass
+    if refused == tried:
+        print(f"DAILY discovery: Real answered none of {tried} ids, so the page keeps using the usual lines (not an error)")
+    else:
+        cp.write_text(json.dumps({"next": start + tried}))
+        fp.write_text(json.dumps(lst, separators=(",", ":")))
+        print(f"DAILY discovery: probed {tried} ids from {start}, found {found} daily polls, {refused} unreadable")
+
+
+def harvest_daily(db):
+    """Daily player polls (one per stat for the whole day) are saved by the page in data/daily.json."""
+    if SFX == "":
+        discover_daily()
+    fp = DATA / "daily.json"
+    if not fp.exists():
+        print("DAILY no data/daily.json yet (paste the daily polls on the Player Stat Pick tab)")
+        return
+    try:
+        lst = json.loads(fp.read_text())
+    except Exception:
+        print("DAILY could not read data/daily.json")
+        return
+    polls, players = db.setdefault("polls", {}), db.setdefault("players", {})
+    now = datetime.datetime.now(datetime.timezone.utc)
+    new = waiting = 0
+    for pid, d in lst.items():
+        if str(pid) in polls or not isinstance(d, dict):
+            continue
+        try:
+            locks = datetime.datetime.fromisoformat(str(d.get("locks")).replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if now < locks + datetime.timedelta(hours=3):   # the games are still being played
+            waiting += 1
+            continue
+        stat = stat_of(str(d.get("stat") or ""))
+        if record_poll(pid, stat, d.get("k"), "daily", polls, players):
+            new += 1
+        else:
+            waiting += 1
+    print(f"DAILY polls listed: {len(lst)}, new results saved: {new}, not ready or unreadable: {waiting}")
+
+
 def harvest_placements(games):
     """Once a game has tipped off, Real shows how many votes each player got in its player polls.
     Save each player's place so the site can use the average place before the next poll locks."""
@@ -224,49 +352,10 @@ def harvest_placements(games):
                 if not m:
                     continue
                 stat, k = stat_of(m.group(2)), int(m.group(1))
-            res = get(f"{REAL_M}/polls/{pid}/results") or get(f"{REAL}/polls/{pid}/results")
-            time.sleep(0.4)
-            rows = (res or {}).get("results") or []
-            if not rows:     # results not open yet: after the poll locks, each option carries how many picked that player
-                pj = get(f"{REAL_M}/polls/{pid}")
-                time.sleep(0.4)
-                opts = [o for o in (((pj or {}).get("poll") or {}).get("options") or [])
-                        if isinstance(o.get("count"), (int, float)) and not NO_ONE.match(str(o.get("label") or ""))]
-                opts.sort(key=lambda o: -o["count"])
-                rows = []
-                for i, o in enumerate(opts):
-                    pl = o.get("player") or {}
-                    nm = o.get("label") or ((pl.get("firstName") or "") + " " + (pl.get("lastName") or "")).strip()
-                    rows.append({"rank": i + 1, "label": nm, "player": pl or {"teamId": None}})
-            if not rows:
-                continue
-            placed = {}
-            for r in rows:
-                pl = r.get("player")
-                try:
-                    rank = int(r.get("rank"))
-                except (TypeError, ValueError):
-                    continue
-                if not pl:
-                    continue   # the "No one" row
-                name = r.get("label") or ((pl.get("firstName") or "") + " " + (pl.get("lastName") or "")).strip()
-                key = pkey(name)
-                if not key:
-                    continue
-                rec = players.setdefault(key, {"name": name, "n": 0, "sum": 0, "s": {}, "last": [], "r": {}})
-                rec["tid"] = pl.get("teamId")
-                rec["n"] += 1
-                rec["sum"] += rank
-                st = rec["s"].setdefault(stat, [0, 0])
-                st[0] += 1
-                st[1] += rank
-                rec["last"] = (rec["last"] + [rank])[-10:]
-                rr = rec.setdefault("r", {})
-                rr[stat] = (rr.get(stat, []) + [rank])[-20:]   # recent places in this stat's polls
-                placed[key] = rank
-            polls[str(pid)] = {"gid": g["id"], "stat": stat, "k": k, "n": len(rows),
-                               "r": {kk: v for kk, v in placed.items() if v <= 25}}
-            new_polls += 1
+            if record_poll(pid, stat, k, g["id"], polls, players):
+                new_polls += 1
+    if SFX == "":
+        harvest_daily(db)
     if len(polls) > 2500:
         for old in list(polls)[:len(polls) - 2500]:
             del polls[old]
