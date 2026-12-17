@@ -1,6 +1,6 @@
 [
  {
-  "pid": 416247,
+  "pid": 416287,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -21,111 +21,11 @@
    "userId"
   ],
   "info": {
-   "stat": "rebounds",
    "type": "player",
-   "period": 3,
-   "pollId": 416247,
-   "isOverUnder": true,
-   "overUnderAmount": 12.5,
-   "commentsDisabled": false
-  },
-  "results_seen": false,
-  "poll_seen": false
- },
- {
-  "pid": 416243,
-  "post_keys": [
-   "additionalInfo",
-   "avatarSource",
-   "commentCount",
-   "content",
-   "createdAt",
-   "deletedAt",
-   "emojis",
-   "flaggedAt",
-   "gameId",
-   "header",
-   "host",
-   "id",
-   "isRealProOnly",
-   "playId",
-   "pollsLockAt",
-   "sport",
-   "userId"
-  ],
-  "info": {
-   "stat": "points",
-   "type": "player",
-   "period": 3,
-   "pollId": 416243,
-   "isOverUnder": true,
-   "overUnderAmount": 28.5,
-   "commentsDisabled": false
-  },
-  "results_seen": false,
-  "poll_seen": false
- },
- {
-  "pid": 416248,
-  "post_keys": [
-   "additionalInfo",
-   "avatarSource",
-   "commentCount",
-   "content",
-   "createdAt",
-   "deletedAt",
-   "emojis",
-   "flaggedAt",
-   "gameId",
-   "header",
-   "host",
-   "id",
-   "isRealProOnly",
-   "playId",
-   "pollsLockAt",
-   "sport",
-   "userId"
-  ],
-  "info": {
-   "stat": "threePointersMade",
-   "type": "player",
-   "period": 3,
-   "pollId": 416248,
-   "isOverUnder": true,
-   "overUnderAmount": 5.5,
-   "commentsDisabled": false
-  },
-  "results_seen": false,
-  "poll_seen": false
- },
- {
-  "pid": 416238,
-  "post_keys": [
-   "additionalInfo",
-   "avatarSource",
-   "commentCount",
-   "content",
-   "createdAt",
-   "deletedAt",
-   "emojis",
-   "flaggedAt",
-   "gameId",
-   "header",
-   "host",
-   "id",
-   "isRealProOnly",
-   "playId",
-   "pollsLockAt",
-   "sport",
-   "userId"
-  ],
-  "info": {
-   "stat": "assists",
-   "type": "player",
-   "period": 2,
-   "pollId": 416238,
-   "isOverUnder": true,
-   "overUnderAmount": 4.5,
+   "sport": "nba",
+   "gameId": 24257,
+   "pollId": 416287,
+   "isAnytimePlay": true,
    "commentsDisabled": false
   },
   "results_seen": false,
