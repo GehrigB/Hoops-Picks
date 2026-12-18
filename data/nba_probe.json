@@ -1,6 +1,6 @@
 [
  {
-  "pid": 416287,
+  "pid": 416544,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -21,11 +21,77 @@
    "userId"
   ],
   "info": {
+   "stat": "points",
    "type": "player",
-   "sport": "nba",
-   "gameId": 24257,
-   "pollId": 416287,
-   "isAnytimePlay": true,
+   "period": 2,
+   "pollId": 416544,
+   "isOverUnder": true,
+   "overUnderAmount": 24.5,
+   "commentsDisabled": false
+  },
+  "results_seen": false,
+  "poll_seen": false
+ },
+ {
+  "pid": 416543,
+  "post_keys": [
+   "additionalInfo",
+   "avatarSource",
+   "commentCount",
+   "content",
+   "createdAt",
+   "deletedAt",
+   "emojis",
+   "flaggedAt",
+   "gameId",
+   "header",
+   "host",
+   "id",
+   "isRealProOnly",
+   "playId",
+   "pollsLockAt",
+   "sport",
+   "userId"
+  ],
+  "info": {
+   "stat": "assists",
+   "type": "player",
+   "period": 2,
+   "pollId": 416543,
+   "isOverUnder": true,
+   "overUnderAmount": 4.5,
+   "commentsDisabled": false
+  },
+  "results_seen": false,
+  "poll_seen": false
+ },
+ {
+  "pid": 416542,
+  "post_keys": [
+   "additionalInfo",
+   "avatarSource",
+   "commentCount",
+   "content",
+   "createdAt",
+   "deletedAt",
+   "emojis",
+   "flaggedAt",
+   "gameId",
+   "header",
+   "host",
+   "id",
+   "isRealProOnly",
+   "playId",
+   "pollsLockAt",
+   "sport",
+   "userId"
+  ],
+  "info": {
+   "stat": "points",
+   "type": "player",
+   "period": 2,
+   "pollId": 416542,
+   "isHeadToHead": true,
    "commentsDisabled": false
   },
   "results_seen": false,
