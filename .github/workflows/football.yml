@@ -1,4 +1,4 @@
-name: Update football games
+name: Update football and hockey games
 
 on:
   schedule:
@@ -27,13 +27,16 @@ jobs:
       - name: Find college football games
         continue-on-error: true
         run: python fetch_nba.py ncaaf
+      - name: Find NHL games
+        continue-on-error: true
+        run: python fetch_nba.py nhl
       - name: Save changes
         if: ${{ always() }}
         run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
-          for f in data/schedule_l.json data/history_l.json data/realpolls_l.json data/nfl_state.json data/schedule_c.json data/history_c.json data/realpolls_c.json data/ncaaf_state.json; do [ -e "$f" ] && git add "$f"; done
-          git diff --cached --quiet || git commit -m "Update football games"
+          for f in data/schedule_l.json data/history_l.json data/realpolls_l.json data/nfl_state.json data/schedule_c.json data/history_c.json data/realpolls_c.json data/ncaaf_state.json data/schedule_h.json data/history_h.json data/realpolls_h.json data/nhl_state.json; do [ -e "$f" ] && git add "$f"; done
+          git diff --cached --quiet || git commit -m "Update football and hockey games"
           for i in 1 2 3 4 5; do
             git pull --rebase && git push && break
             sleep 5

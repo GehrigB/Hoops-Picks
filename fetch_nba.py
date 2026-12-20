@@ -4,6 +4,7 @@
     python fetch_nba.py          NBA   (files end in _n)
     python fetch_nba.py nfl      NFL   (files end in _l)
     python fetch_nba.py ncaaf    CFB   (files end in _c)
+    python fetch_nba.py nhl      NHL   (files end in _h)
 
   data/schedule_X.json   the games to show (Real's own game ids, spread / total / moneylines from Real)
   data/history_X.json    final scores, so the History tab can grade the picks
@@ -29,12 +30,14 @@ SPORTS = {
     "nba": ("_n", "nba_state.json", [[24000, 24700]], True),
     "nfl": ("_l", "nfl_state.json", [[19600, 19800]], False),      # 2026 season: ~19400-19730 (Week 11 = 19600)
     "ncaaf": ("_c", "ncaaf_state.json", [[48200, 48700]], False),  # bowls and playoff: ~48280 and up
+    # NHL ids are the NHL's own game ids: 2026 season, 02 = regular season, then the game number (Dec 20 = 0576)
+    "nhl": ("_h", "nhl_state.json", [[2026020560, 2026020760]], False),
 }
 SPORT = (sys.argv[1] if len(sys.argv) > 1 else "nba").lower()
 if SPORT not in SPORTS:
     sys.exit(f"Unknown sport {SPORT!r}; use one of {', '.join(SPORTS)}")
 SUF, STATE_NAME, BLOCKS, EXTRAS = SPORTS[SPORT]
-LABEL = {"nba": "NBA", "nfl": "NFL", "ncaaf": "CFB"}[SPORT]
+LABEL = {"nba": "NBA", "nfl": "NFL", "ncaaf": "CFB", "nhl": "NHL"}[SPORT]
 
 DATA = pathlib.Path("data")
 STATE = DATA / STATE_NAME

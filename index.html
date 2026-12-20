@@ -67,7 +67,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <body>
 <main>
 <h1>Hardwood <span>Picks</span></h1>
-<div class="tabs" id="lgbar" style="margin-bottom:10px"><button id="lg-m" type="button">CBB</button><button id="lg-w" type="button">WCBB</button><button id="lg-f" type="button">FC</button><button id="lg-n" type="button">NBA</button><button id="lg-l" type="button">NFL</button><button id="lg-c" type="button">CFB</button></div>
+<div class="tabs" id="lgbar" style="margin-bottom:10px"><button id="lg-m" type="button">CBB</button><button id="lg-w" type="button">WCBB</button><button id="lg-f" type="button">FC</button><button id="lg-n" type="button">NBA</button><button id="lg-l" type="button">NFL</button><button id="lg-c" type="button">CFB</button><button id="lg-h" type="button">NHL</button></div>
 <p class="sub">College basketball picks from the Bart Torvik model, compared with the sportsbook lines.</p>
 <p class="sub" id="dstat" style="margin-top:-10px;font-size:13px">Loading player data…</p>
 
@@ -205,17 +205,19 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v91 (NFL and CFB game picks)</p>
+<p class="note" id="ver">Page version: v92 (NHL winner and over/under picks)</p>
 </main>
 
 <script>
 /* ---------- league: men's or women's (separate data files and saved settings) ---------- */
-let LG="m";try{const _l=localStorage.getItem("hp-league");if(["w","f","n","l","c"].includes(_l))LG=_l}catch(e){}
+let LG="m";try{const _l=localStorage.getItem("hp-league");if(["w","f","n","l","c","h"].includes(_l))LG=_l}catch(e){}
 const SF=LG==="m"?"":"_"+LG;                 // data file suffix
 const LK=n=>n+(LG==="m"?"":"-"+LG);         // per-league localStorage key
 // leagues whose games come from Real's feed and whose picks come from the sportsbook blend (no Torvik ratings)
 // sdS / sdT: spread of the final margin / total around the line, in points (used to move the books' chance to Real's line)
-const PRO={n:{sport:"nba",odds:"basketball_nba",sdS:12,sdT:18,name:"NBA"},l:{sport:"nfl",odds:"americanfootball_nfl",sdS:13.5,sdT:13.5,name:"NFL"},c:{sport:"ncaaf",odds:"americanfootball_ncaaf",sdS:16,sdT:16,name:"CFB"}}[LG]||null;
+const PRO={n:{sport:"nba",odds:"basketball_nba",sdS:12,sdT:18,name:"NBA"},l:{sport:"nfl",odds:"americanfootball_nfl",sdS:13.5,sdT:13.5,name:"NFL"},c:{sport:"ncaaf",odds:"americanfootball_ncaaf",sdS:16,sdT:16,name:"CFB"},
+  // NHL: Real posts Winner and Over/Under polls (no spread), so the books' moneylines are loaded too; goals vary about 2.4 around the total
+  h:{sport:"nhl",odds:"icehockey_nhl",sdS:2.4,sdT:2.4,name:"NHL",mkts:"h2h,totals"}}[LG]||null;
 let D1_EFF=107.1;
 const BKN={fanduel:"FanDuel",draftkings:"DraftKings",pinnacle:"Pinnacle",betmgm:"BetMGM",bovada:"Bovada",hand:"Your numbers",wtd:"Weighted books"};
 const BOOKKEYS=["pinnacle","fanduel","bovada","betmgm","draftkings"];
@@ -490,6 +492,13 @@ const fairP=(mine,other)=>{const a=impl(typeof mine==="number"?mine:-110),b=impl
 const evCell=(label,p,price,other,e)=>{const bp=fairP(price,other);
   return `<b class="${e>0?"pos":"neg"}">${label}</b><br><small>Model ${(p*100).toFixed(0)}% · Book ${(bp*100).toFixed(0)}%${typeof price==="number"?" · "+fmtO(price):""}<br>Edge ${((p-bp)*100>=0?"+":"")}${((p-bp)*100).toFixed(1)}% · EV ${e>=0?"+":""}${(e*100).toFixed(1)}%</small>`};
 // chance of side 1 (Over / away team) at line Lp from the weighted, vig-free sportsbook blend; null if no book has the market
+// home team's chance to win from the weighted, vig-free sportsbook moneylines (NHL loads these); null if no book has them
+function blendML(ol){
+  if(!ol)return null;const W=getW(),rows=[];
+  BOOKKEYS.forEach(b=>{const x=ol[b]&&ol[b].ml;if(!x||typeof x.hp!=="number"||typeof x.ap!=="number")return;
+    const ih=1/dec(x.hp),ia=1/dec(x.ap);rows.push({w:W[b]||0,p:ih/(ih+ia)})});
+  if(!rows.length)return null;if(!rows.some(r=>r.w>0))rows.forEach(r=>r.w=1);
+  const tw=rows.reduce((a,r)=>a+r.w,0);return rows.reduce((a,r)=>a+r.w*r.p,0)/tw}
 function blendAt(kind,ol,Lp,sd){
   if(!ol)return null;const W=getW(),rows=[];
   BOOKKEYS.forEach(b=>{const x=ol[b]&&ol[b][kind];if(!x)return;
@@ -583,7 +592,7 @@ function logPP(g,po,rs,ac,hc,proj){try{
   PLOG[k]=e;savePLOG()}catch(x){}}
 function ppBlock(g,ac,hc,ol){try{
   if(LG==='n')return nbBlock(g,ac,hc,ol);
-  if(LG==='w'||LG==='l'||LG==='c')return {html:"",pills:"",cell:"",none:true};   // football: game picks only for now
+  if(LG==='w'||LG==='l'||LG==='c'||LG==='h')return {html:"",pills:"",cell:"",none:true};   // football and hockey: game picks only for now
   const polls=pollsFor(g);if(!polls.length)return {html:"",pills:"",cell:"",none:true};const env=gameEnv(g,ol);
   const dl="dl"+String(g.id).replace(/\W/g,""),gp=gamePlayers(g);
   let pills="",cell="",bestEv=-1e9,html='<div style="grid-column:1/-1">'+(gp.length?`<datalist id="${dl}">${gp.map(p=>`<option value="${esc(p.name)}">`).join("")}</datalist>`:"");
@@ -811,10 +820,15 @@ function renderToday(){
         lg.sp={bs:homeSide?"H":"A",bp:p,bb:mkS,ao}}
     }else{const rw=!RLOFF&&RL[g.id];
       if(rw&&rw.winner){
-        if(typeof rw.pHome==="number"){const homeF=rw.pHome>=0.5,p=homeF?rw.pHome:1-rw.pHome,ao=homeF?rw.mlHome:rw.mlAway,go=goBet(p,ao,mbS);best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs:homeF?"H":"A",bp:p,bb:go,ao};
-          sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · Real ML ${fmtO(ao)} · ${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet "+MB} · a ${MB} bet wins ${(Math.max(MB,10)*payM(ao)).toFixed(1)}</small>`}
-        else{let pH=null,src="";const S2=wavg(ol,"spread");   // Real has no moneyline yet: use the sportsbook blend, then the model
-          if(S2!==null){pH=cdf(-S2/sd);src="books"}else if(m){pH=cdf(m.margin/sd);src="model"}
+        if(typeof rw.pHome==="number"){
+          // win chance from the sportsbook moneyline blend when loaded (NHL), else Real's own moneylines; Real's prices set the payout
+          const pB=blendML(ol);let homeF,p;
+          if(pB!==null){const gH=goBet(pB,rw.mlHome,mbS),gA=goBet(1-pB,rw.mlAway,mbS),eH=pB*payM(rw.mlHome)-(1-pB),eA=(1-pB)*payM(rw.mlAway)-pB;homeF=gH!==gA?gH:eH>=eA;p=homeF?pB:1-pB}
+          else{homeF=rw.pHome>=0.5;p=homeF?rw.pHome:1-rw.pHome}
+          const ao=homeF?rw.mlHome:rw.mlAway,go=goBet(p,ao,mbS);best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs:homeF?"H":"A",bp:p,bb:go,ao};
+          sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · Real ML ${fmtO(ao)} · ${pB!==null?"books ":""}${(p*100).toFixed(1)}%<br>${go?"Bet 100":"Bet "+MB} · a ${MB} bet wins ${(Math.max(MB,10)*payM(ao)).toFixed(1)}</small>`}
+        else{let pH=null,src="";const S2=wavg(ol,"spread"),M2=blendML(ol);   // Real has no moneyline yet: use the sportsbook blend, then the model
+          if(M2!==null){pH=M2;src="books"}else if(S2!==null){pH=cdf(-S2/sd);src="books"}else if(m){pH=cdf(m.margin/sd);src="model"}
           if(pH===null)sp='<small class="empty">Winner poll (no lines yet)</small>';
           else{const homeF=pH>=0.5,p=homeF?pH:1-pH,ao=null,go=goBet(p,ao,mbS);   // no Real moneyline yet, so no odds
 best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
@@ -887,8 +901,16 @@ const NFLA={ARI:0,ATL:1,BAL:2,BUF:3,CAR:4,CHI:5,CIN:6,CLE:7,DAL:8,DEN:9,DET:10,G
 function nflCanon(n){let s=String(n||"").trim();if(!s)return "";const up=s.toUpperCase();if(NFLA[up]!==undefined)return NFLT[NFLA[up]];
   s=s.toLowerCase().replace(/\./g,"").replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim().replace(/^los angeles /,"la ").replace(/^niners$/,"49ers");
   const m=NFLT.filter(e=>e===s||e.endsWith(" "+s)||e.startsWith(s+" "));return m.length===1?m[0]:s}
+const NHLT=["anaheim ducks","boston bruins","buffalo sabres","calgary flames","carolina hurricanes","chicago blackhawks","colorado avalanche","columbus blue jackets","dallas stars","detroit red wings","edmonton oilers","florida panthers","la kings","minnesota wild","montreal canadiens","nashville predators","new jersey devils","new york islanders","new york rangers","ottawa senators","philadelphia flyers","pittsburgh penguins","san jose sharks","seattle kraken","st louis blues","tampa bay lightning","toronto maple leafs","utah mammoth","vancouver canucks","vegas golden knights","washington capitals","winnipeg jets"];
+const NHLA={ANA:0,BOS:1,BUF:2,CGY:3,CAR:4,CHI:5,COL:6,CBJ:7,DAL:8,DET:9,EDM:10,FLA:11,LA:12,LAK:12,MIN:13,MTL:14,NSH:15,NJ:16,NJD:16,NYI:17,NYR:18,OTT:19,PHI:20,PIT:21,SJ:22,SJS:22,SEA:23,STL:24,TB:25,TBL:25,TOR:26,UTA:27,UTAH:27,VAN:28,VGK:29,VEG:29,WSH:30,WAS:30,WPG:31};
+// NHL names reach us as "Flyers", "PHI" or "Philadelphia Flyers" (and "Montréal", "St. Louis", "Utah Hockey Club"): bring them all to one form
+function nhlCanon(n){let s=String(n||"").trim();if(!s)return "";const up=s.toUpperCase();if(NHLA[up]!==undefined)return NHLT[NHLA[up]];
+  s=s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\./g,"").replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim()
+    .replace(/^los angeles /,"la ").replace(/^saint /,"st ").replace(/^utah( hockey club| hc)?$/,"utah mammoth").replace(/^(habs)$/,"canadiens").replace(/^(knights)$/,"golden knights");
+  const m=NHLT.filter(e=>e===s||e.endsWith(" "+s)||e.startsWith(s+" "));return m.length===1?m[0]:s}
 function teamMatch(espn,oddsName){if(LG==="n"){const a=nbCanon(espn),o=nbCanon(oddsName);return !!a&&a===o}
   if(LG==="l"){const a=nflCanon(espn),o=nflCanon(oddsName);return !!a&&a===o}
+  if(LG==="h"){const a=nhlCanon(espn),o=nhlCanon(oddsName);return !!a&&a===o}
   const o=canon(oddsName),a=canon(espn),k=nk(espn);
   if(o===a||o.startsWith(a+" ")||(k&&(o===k||o.startsWith(k+" "))))return true;
   const at=a.split(" "),ot=o.split(" ");return at.length>=2&&at.every(t=>ot.includes(t))}
@@ -901,7 +923,8 @@ function findOdds(g){
 }
 function bookLines(e){
   const out={};(e.bookmakers||[]).forEach(b=>{
-    const o={},sp=(b.markets||[]).find(m=>m.key==="spreads"),tt=(b.markets||[]).find(m=>m.key==="totals");
+    const o={},sp=(b.markets||[]).find(m=>m.key==="spreads"),tt=(b.markets||[]).find(m=>m.key==="totals"),h2=(b.markets||[]).find(m=>m.key==="h2h");
+    if(h2){const h=h2.outcomes.find(x=>x.name===e.home_team),a=h2.outcomes.find(x=>x.name===e.away_team);if(h&&a)o.ml={hp:h.price,ap:a.price}}
     if(sp){const h=sp.outcomes.find(x=>x.name===e.home_team),a=sp.outcomes.find(x=>x.name===e.away_team);
       if(h&&typeof h.point==="number")o.spread={pt:h.point,hp:h.price,ap:a?a.price:null}}
     if(tt){const ov=tt.outcomes.find(x=>x.name==="Over"),un=tt.outcomes.find(x=>x.name==="Under");
@@ -922,7 +945,7 @@ async function loadOddsRaw(){
   if(!OKEY){oddsStatus("Paste your Odds API key first.");return}
   $("ostat").textContent="Loading odds…";
   try{
-    const r=await fetch("https://api.the-odds-api.com/v4/sports/"+(PRO?PRO.odds:"basketball_"+(LG==="w"?"wncaab":"ncaab"))+"/odds/?apiKey="+encodeURIComponent(OKEY)+"&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=spreads,totals&oddsFormat=american");
+    const r=await fetch("https://api.the-odds-api.com/v4/sports/"+(PRO?PRO.odds:"basketball_"+(LG==="w"?"wncaab":"ncaab"))+"/odds/?apiKey="+encodeURIComponent(OKEY)+"&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets="+(PRO&&PRO.mkts||"spreads,totals")+"&oddsFormat=american");
     if(!r.ok){
       oddsStatus(r.status===401?"The service rejected that key. Check that you copied it fully.":(r.status===429||r.status===422)?"Your monthly credits may be used up, or you're refreshing too fast. Try again later.":`The odds service returned an error (${r.status}).`);
       return}
@@ -1050,7 +1073,7 @@ function renderHistPlayers(body,info,inC){
   body.innerHTML=html+placeTracker();wireTracker()}
 function renderHist(){
   if(LG==="f"){try{fcHist()}catch(e){}return}
-  if(LG==="w"||LG==="l"||LG==="c"){const b=$("hs-player");if(b)b.hidden=true;if(HSEC==="player")HSEC="blend"}
+  if(LG==="w"||LG==="l"||LG==="c"||LG==="h"){const b=$("hs-player");if(b)b.hidden=true;if(HSEC==="player")HSEC="blend"}
   const body=$("histbody"),info=$("hinfo");if(!body)return;
   document.querySelectorAll("#hsub button").forEach(b=>b.classList.toggle("on",b.dataset.hs===HSEC));
   const CONFS=new Set(($("confs").value||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
@@ -1806,15 +1829,15 @@ async function fcServer(){   // matches found automatically by the scheduled job
     FCSRV={updated:j.updated,n,known:Object.keys(j.seen||{}).length,blocked:j.blocked};fcSave();fcRender()}catch(e){}}
 
 if(PRO){document.title=PRO.name+" "+document.title;
-  $("dstat").textContent=LG==="n"?"NBA: Real's basketball section. Picks come from the blended sportsbook odds (no Torvik ratings).":PRO.name+": Real's "+(LG==="l"?"NFL":"college football")+" section. Spread and total picks come from the blended sportsbook odds (no player polls yet).";
+  $("dstat").textContent=LG==="n"?"NBA: Real's basketball section. Picks come from the blended sportsbook odds (no Torvik ratings).":PRO.name+": Real's "+(LG==="l"?"NFL":LG==="h"?"NHL":"college football")+" section. "+(LG==="h"?"Winner and over/under":"Spread and total")+" picks come from the blended sportsbook odds (no player polls yet).";
   ["tb-psp","tb-data","confs"].forEach(i=>{const e=$(i);if(e)e.hidden=true});const cl=document.querySelector('label[for="confs"]');if(cl)cl.hidden=true;$("confs").value="";
-  const sb=document.querySelector(".sub");if(sb)sb.textContent=LG==="n"?"NBA picks for Real's spread, total and player polls, from the sportsbook blend.":PRO.name+" picks for Real's spread and total polls, from the sportsbook blend.";
+  const sb=document.querySelector(".sub");if(sb)sb.textContent=LG==="n"?"NBA picks for Real's spread, total and player polls, from the sportsbook blend.":PRO.name+" picks for Real's "+(LG==="h"?"winner and over/under":"spread and total")+" polls, from the sportsbook blend.";
   if(LG==="n"){setInterval(()=>{if(!document.hidden)nbProps()},300000);setTimeout(nbProps,5000)}
   document.querySelectorAll('#hsub button[data-hs="model"],#hsub button[data-hs="both"]').forEach(b=>b.hidden=true);try{if(HSEC==="model"||HSEC==="both")HSEC="blend"}catch(e){}}
 if(LG==="f")try{fcInit()}catch(e){console.error(e)}
 showTab((location.hash||"").slice(1));
 $("lg-"+LG).classList.add("on");
-["m","w","f","n","l","c"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
+["m","w","f","n","l","c","h"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
 if(LG==="w"){document.title="WCBB "+document.title;$("dstat").textContent+=" (women's)"}
 </script>
 </body>
