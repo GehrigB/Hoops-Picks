@@ -206,7 +206,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v93 (min 10 per poll, better team matching)</p>
+<p class="note" id="ver">Page version: v94 (player stat picks for NFL, CFB and NHL)</p>
 </main>
 
 <script>
@@ -356,7 +356,10 @@ function pickTeam(){const p=lookupTeam($("pteam").value),o=lookupTeam($("oteam")
   if(p)$("tpace").value=p.tempo;if(o){$("odef").value=o.adjde;$("opace").value=o.tempo}}
 $("pteam").oninput=pickTeam;$("oteam").oninput=pickTeam;
 /* ---------- ESPN player data (data/player_games.json) ---------- */
-const STATF={"Points":r=>r.pts,"Rebounds":r=>r.reb,"Assists":r=>r.ast,"3-pointers made":r=>r.tpm,"Pts+Reb+Ast":r=>r.pts+r.reb+r.ast};
+const STATF={"Points":r=>r.pts,"Rebounds":r=>r.reb,"Assists":r=>r.ast,"3-pointers made":r=>r.tpm,"Pts+Reb+Ast":r=>r.pts+r.reb+r.ast,
+  // football and hockey (fields of data/box_X.json; hockey "Points" is goals plus assists)
+  "Receptions":r=>r.rec||0,"Rush+Rec yards":r=>(r.ryd||0)+(r.cyd||0),"Rushing yards":r=>r.ryd||0,"Receiving yards":r=>r.cyd||0,"Passing yards":r=>r.pyd||0,
+  "Anytime TD":r=>r.td||0,"Anytime goal":r=>r.g||0,"Goals":r=>r.g||0,"Shots on goal":r=>r.sog||0};
 let byPlayer=new Map(),roster=[],curPid=null;const BOXG=new Set();
 const avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
 fetch("data/player_games"+SF+".json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(rows=>{
@@ -547,7 +550,9 @@ function projList(g,po){try{const P=(PLACE&&PLACE.players)||{},f=STATF[po.stat],
   q.sort((a,b)=>b.v-a.v);
   return q.slice(0,14).map((x,i)=>{const e=expPts(P[pkey(x.name)],po.stat,ptsFor(i+2));return {pid:x.pid,rank:Math.max(1,Math.round(e.pts/10)),pts:e.pts,name:x.name,avg:e.avg,n:e.n,byAvg:!e.n}})}catch(e){return []}}
 /* ---------- player polls inside each game ---------- */
-const STSHORT={"Points":"Pts","Rebounds":"Reb","Assists":"Ast","3-pointers made":"3PM"};
+const STSHORT={"Points":"Pts","Rebounds":"Reb","Assists":"Ast","3-pointers made":"3PM","Receptions":"Rec","Rush+Rec yards":"Rush+Rec yds","Rushing yards":"Rush yds","Receiving yards":"Rec yds","Passing yards":"Pass yds","Anytime TD":"TD","Anytime goal":"Goal","Goals":"Goals","Shots on goal":"SOG"};
+const ANYTIME=s=>s==="Anytime TD"||s==="Anytime goal";
+const stLabel=(s,k)=>ANYTIME(s)?s:s+" "+k+"+";
 function pollsFor(g){const out=[],seen=new Set();
   const add=(st,k,pid)=>{const key=st+"|"+k;if(!seen.has(key)&&STATF[st]&&!isNaN(+k)){seen.add(key);out.push({stat:st,k:+k,key,pid:pid||null})}};
   const r=!RLOFF&&RL[g.id];if(r&&r.pp)r.pp.forEach(x=>add(x.stat,x.k,x.pid));
@@ -592,8 +597,8 @@ function logPP(g,po,rs,ac,hc,proj){try{
   if(old){const f=x=>JSON.stringify([x.pid,x.rank,x.p,x.pts,x.ev,x.bet,x.loss,x.n,!!x.proj,x.mn||0]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
 function ppBlock(g,ac,hc,ol){try{
-  if(LG==='n')return nbBlock(g,ac,hc,ol);
-  if(LG==='w'||LG==='l'||LG==='c'||LG==='h')return {html:"",pills:"",cell:"",none:true};   // football and hockey: game picks only for now
+  if(PRO)return nbBlock(g,ac,hc,ol);   // NBA, NFL, CFB, NHL: player props from the sportsbooks
+  if(LG==='w')return {html:"",pills:"",cell:"",none:true};
   const polls=pollsFor(g);if(!polls.length)return {html:"",pills:"",cell:"",none:true};const env=gameEnv(g,ol);
   const dl="dl"+String(g.id).replace(/\W/g,""),gp=gamePlayers(g);
   let pills="",cell="",bestEv=-1e9,html='<div style="grid-column:1/-1">'+(gp.length?`<datalist id="${dl}">${gp.map(p=>`<option value="${esc(p.name)}">`).join("")}</datalist>`:"");
@@ -612,34 +617,50 @@ function ppBlock(g,ac,hc,ol){try{
 
 /* ---------- NBA player polls: hit chances from sportsbook player props, karma from where players usually place ---------- */
 let NBP={},NBBOX={};try{NBP=JSON.parse(localStorage.getItem(LK("hp-nbp"))||"{}")||{}}catch(e){}
-if(LG==="n")fetch("data/nba_box_n.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j){NBBOX=j.games||{};try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}}).catch(()=>{});
-const NBMK={"Points":"player_points","Rebounds":"player_rebounds","Assists":"player_assists","3-pointers made":"player_threes"};
+if(PRO)fetch(LG==="n"?"data/nba_box_n.json":"data/box"+SF+".json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j){NBBOX=j.games||{};try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}}).catch(()=>{});
+// sportsbook player-prop market for each of Real's player-poll stats (The Odds API names; same idea in every sport)
+const NBMK=LG==="h"?{"Points":"player_points","Assists":"player_assists","Goals":"player_goals","Anytime goal":"player_goal_scorer_anytime","Shots on goal":"player_shots_on_goal"}
+  :LG==="l"||LG==="c"?{"Anytime TD":"player_anytime_td","Receptions":"player_receptions","Rush+Rec yards":"player_rush_reception_yds","Rushing yards":"player_rush_yds","Receiving yards":"player_reception_yds","Passing yards":"player_pass_yds"}
+  :{"Points":"player_points","Rebounds":"player_rebounds","Assists":"player_assists","3-pointers made":"player_threes"};
 const NBKIND=Object.fromEntries(Object.entries(NBMK).map(([k,v])=>[v,k]));
 const nbSave=()=>{try{localStorage.setItem(LK("hp-nbp"),JSON.stringify(NBP))}catch(e){}};
 const nbEvent=g=>{try{return ODDS&&ODDS.events&&ODDS.events.find(e=>(teamMatch(g.home.name,e.home_team)||teamMatch(e.home_team,g.home.name))&&(teamMatch(g.away.name,e.away_team)||teamMatch(e.away_team,g.away.name)))||null}catch(x){return null}};
 // spread of a player's stat around his average: wider for points, close to Poisson for the counting stats
-const nbSd=(stat,mu)=>stat==="Points"?Math.max(2.5,0.3*mu+0.7):Math.sqrt(Math.max(.4,(stat==="Rebounds"?1.4:stat==="Assists"?1.6:1.15)*mu+.1));
+// football yards swing widely (a long catch or run); receptions and hockey counts are close to Poisson
+const nbSd=(stat,mu)=>stat==="Points"&&LG!=="h"?Math.max(2.5,0.3*mu+0.7):/yards/.test(stat)?Math.max(8,(stat==="Passing yards"?0.22:0.55)*mu+(stat==="Passing yards"?15:6))
+  :Math.sqrt(Math.max(.4,(stat==="Rebounds"?1.4:stat==="Assists"&&LG!=="h"?1.6:stat==="Receptions"?1.2:stat==="Shots on goal"?1.25:1.15)*mu+.1));
 function nbHit(stat,k,rows){   // rows: [{w,L,po}] one per book: chance of k or more, books weighted like the rest of the site
-  let s=0,w=0;rows.forEach(r=>{let mu=r.L;for(let i=0;i<4;i++){const sd=nbSd(stat,mu);mu=r.L-sd*invcdf(1-Math.min(.97,Math.max(.03,r.po)))}
+  if(ANYTIME(stat)||rows.every(r=>r.py!=null)){   // yes / no markets (anytime TD, anytime goal): the books' own chance
+    let s=0,w=0;rows.forEach(r=>{if(r.py!=null){s+=r.w*r.py;w+=r.w}});return w?Math.min(.95,Math.max(.01,s/w)):null}
+  let s=0,w=0;rows.forEach(r=>{if(r.L==null)return;let mu=r.L;for(let i=0;i<4;i++){const sd=nbSd(stat,mu);mu=r.L-sd*invcdf(1-Math.min(.97,Math.max(.03,r.po)))}
     const sd=nbSd(stat,mu),p=1-cdf((k-0.5-mu)/sd);s+=r.w*p;w+=r.w});return w?Math.min(.97,Math.max(.01,s/w)):null}
 async function nbProps(){
-  if(LG!=="n"||!OKEY||!ODDS||!SCHED||!SCHED.games)return;
+  if(!PRO||!OKEY||!ODDS||!SCHED||!SCHED.games)return;
   const now=Date.now(),W=getW();
   if(ODDS.left!=null&&parseFloat(ODDS.left)<40)return;   // keep a reserve of credits
-  const todo=SCHED.games.filter(g=>g.state==="pre"&&new Date(g.start).getTime()>now&&new Date(g.start).getTime()-now<30*36e5&&nbEvent(g)&&RL[g.id]&&RL[g.id].pp&&RL[g.id].pp.length&&(!NBP[g.id]||now-NBP[g.id].ts>3*36e5));
+  const want=g=>[...new Set(RL[g.id].pp.map(x=>x.stat))].filter(s=>NBMK[s]).sort();
+  // load again after 3 hours, or sooner when Real has posted a poll on a stat that was not loaded yet
+  const todo=SCHED.games.filter(g=>g.state==="pre"&&new Date(g.start).getTime()>now&&new Date(g.start).getTime()-now<30*36e5&&nbEvent(g)&&RL[g.id]&&RL[g.id].pp&&want(g).length&&
+    (!NBP[g.id]||now-NBP[g.id].ts>3*36e5||(NBP[g.id].asked&&want(g).some(s=>!NBP[g.id].asked.includes(s)))));
   if(!todo.length)return;
   $("ostat").textContent=`Loading player prices for ${todo.length} games…`;let got=0,fail=0,left=null,cost=0;
-  for(const g of todo){const e=nbEvent(g),stats=[...new Set(RL[g.id].pp.map(x=>x.stat))].filter(s=>NBMK[s]);if(!stats.length)continue;
-    try{const r=await fetch(`https://api.the-odds-api.com/v4/sports/basketball_nba/events/${e.id}/odds?apiKey=${encodeURIComponent(OKEY)}&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=${stats.map(s=>NBMK[s]).join(",")}&oddsFormat=american`);
+  for(const g of todo){const e=nbEvent(g),stats=want(g);if(!stats.length)continue;
+    try{const r=await fetch(`https://api.the-odds-api.com/v4/sports/${PRO.odds}/events/${e.id}/odds?apiKey=${encodeURIComponent(OKEY)}&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=${stats.map(s=>NBMK[s]).join(",")}&oddsFormat=american`);
       if(r.status===401||r.status===429){$("ostat").textContent=r.status===401?"The service rejected that key.":"Out of credits or refreshing too fast.";break}
       if(!r.ok){fail++;continue}
       left=r.headers.get("x-requests-remaining");cost+=parseFloat(r.headers.get("x-requests-last")||0);
       const j=await r.json(),acc={};
       (j.bookmakers||[]).forEach(b=>{const w=W[b.key]||0;if(!w)return;(b.markets||[]).forEach(mk=>{const st=NBKIND[mk.key];if(!st)return;
-        const by={};(mk.outcomes||[]).forEach(o=>{const nm=o.description;if(!nm||typeof o.point!=="number")return;const k=pkey(nm),q=by[k]=by[k]||{n:nm,L:o.point};if(/^over$/i.test(o.name))q.o=o.price;else if(/^under$/i.test(o.name))q.u=o.price});
-        Object.keys(by).forEach(k=>{const q=by[k];if(typeof q.o!=="number"||typeof q.u!=="number")return;const io=impl(q.o),iu=impl(q.u);
-          const a=(acc[st]=acc[st]||{})[k]=(acc[st]||{})[k]||{n:q.n,rows:[]};a.rows.push({w,L:q.L,po:io/(io+iu)})})})});
-      NBP[g.id]={ts:Date.now(),stats:acc};got++}
+        const by={},yn=ANYTIME(st);(mk.outcomes||[]).forEach(o=>{
+          if(yn){   // anytime TD / goal: "Yes" (and sometimes "No") with the player in description; some books put the player in name
+            const nm=o.description&&!/^(yes|no|over|under)$/i.test(o.description)?o.description:o.name;if(!nm||/^(yes|no)$/i.test(nm))return;
+            const k=pkey(nm),q=by[k]=by[k]||{n:nm};if(/^no$/i.test(o.name)||/^under$/i.test(o.name))q.u=o.price;else if(!/^over$/i.test(o.name)||!(o.point>0.5))q.o=o.price;return}
+          const nm=o.description;if(!nm||typeof o.point!=="number")return;const k=pkey(nm),q=by[k]=by[k]||{n:nm,L:o.point};if(/^over$/i.test(o.name))q.o=o.price;else if(/^under$/i.test(o.name))q.u=o.price});
+        Object.keys(by).forEach(k=>{const q=by[k];if(typeof q.o!=="number")return;
+          let row;if(yn){const io=impl(q.o);row={w,py:typeof q.u==="number"?io/(io+impl(q.u)):io*.9}}   // a "Yes" with no "No" price: take about 10% margin off
+          else{if(typeof q.u!=="number")return;const io=impl(q.o),iu=impl(q.u);row={w,L:q.L,po:io/(io+iu)}}
+          const a=(acc[st]=acc[st]||{})[k]=(acc[st]||{})[k]||{n:q.n,rows:[]};a.rows.push(row)})})});
+      NBP[g.id]={ts:Date.now(),stats:acc,asked:stats};got++}
     catch(x){fail++}
     await new Promise(r=>setTimeout(r,200))}
   nbSave();$("ostat").textContent=`Player prices loaded for ${got} games`+(fail?` (${fail} had none)`:"")+(left?`, ${left} credits left`:"")+(cost?` (this cost ${cost})`:"")+".";try{renderToday()}catch(x){}}
@@ -664,10 +685,10 @@ function nbBlock(g,ac,hc,ol){try{
   let pills="",cell="",best=-1e9,html='<div style="grid-column:1/-1">';
   polls.forEach(po=>{const rs=nbCands(g,po);
     if(rs&&rs.length){nbLog(g,po,rs,ac,hc);const t=rs[0];
-      if(t.ev>best){best=t.ev;cell=`<b class="pos">${esc(t.n)}</b><br><small>${esc(po.stat)} ${po.k}+ · ${(t.p*100).toFixed(0)}% to hit · ~${t.pts.toFixed(0)} karma if he hits<br>Expected karma ${t.ev.toFixed(1)}</small>`}
-      pills+=`<span class="pill pos" title="${esc(po.stat)} ${po.k}+ poll: pick ${esc(t.n)}, expected karma ${t.ev.toFixed(1)}">${STSHORT[po.stat]||po.stat} ${po.k}+: ${esc(t.n)}</span>`}
-    html+=`<div style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ (a pick, not a bet: a miss costs nothing; places pay 10 karma each from the most popular)</span>`+
-      (rs&&rs.length?`<div>${rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.n)}</b> <small>${r.hist?`usually places ${r.avg.toFixed(1)} (${r.hist} polls)`:"no poll history yet, estimated place"} · ${(r.p*100).toFixed(0)}% to hit (${r.books} book${r.books>1?"s":""}, line ${r.L}) · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")}</div>`:`<div class="empty"><small>${NBP[g.id]?"The sportsbooks have no price for this stat in this game yet.":OKEY?"Player prices load by themselves with the picks. They are on the way.":"Add your Odds API key (Sportsbook odds box) to load player prices."}</small></div>`)+`</div>`});
+      if(t.ev>best){best=t.ev;cell=`<b class="pos">${esc(t.n)}</b><br><small>${esc(stLabel(po.stat,po.k))} · ${(t.p*100).toFixed(0)}% to hit · ~${t.pts.toFixed(0)} karma if he hits<br>Expected karma ${t.ev.toFixed(1)}</small>`}
+      pills+=`<span class="pill pos" title="${esc(stLabel(po.stat,po.k))} poll: pick ${esc(t.n)}, expected karma ${t.ev.toFixed(1)}">${STSHORT[po.stat]||po.stat}${ANYTIME(po.stat)?"":" "+po.k+"+"}: ${esc(t.n)}</span>`}
+    html+=`<div style="margin-top:8px"><span class="gl">Player poll: ${esc(stLabel(po.stat,po.k))} (a pick, not a bet: a miss costs nothing; places pay 10 karma each from the most popular)</span>`+
+      (rs&&rs.length?`<div>${rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.n)}</b> <small>${r.hist?`usually places ${r.avg.toFixed(1)} (${r.hist} polls)`:"no poll history yet, estimated place"} · ${(r.p*100).toFixed(0)}% to hit (${r.books} book${r.books>1?"s":""}${r.L!=null?", line "+r.L:""}) · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")}</div>`:`<div class="empty"><small>${NBP[g.id]?"The sportsbooks have no price for this stat in this game yet.":OKEY?"Player prices load by themselves with the picks. They are on the way.":"Add your Odds API key (Sportsbook odds box) to load player prices."}</small></div>`)+`</div>`});
   return {html:html+"</div>",pills,cell:cell||'<small class="empty">waiting on player prices</small>'}}catch(e){return {html:"",pills:"",cell:'<small class="empty">no player prices yet</small>'}}}
 
 /* ---------- daily player polls (college): one poll per stat for the whole day, any player in any game ---------- */
@@ -1038,7 +1059,7 @@ function gradeSide(kind,side,line,f){
   if(!side)return null;
   if(kind==="spread"){const m=f.home-f.away+line;if(m===0)return "P";return ((m>0)===(side==="H"))?"W":"L"}
   const d=f.home+f.away-line;if(d===0)return "P";return ((d>0)===(side==="O"))?"W":"L"}
-function ppResult(e){if(LG==="n"){const b=NBBOX&&NBBOX[e.gid];if(!b||!f_ok(e))return null;const row=b[pkey(e.name)];if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}return {v:0,res:"L",dnp:true}}
+function ppResult(e){if(PRO){const b=NBBOX&&NBBOX[e.gid];if(!b||!f_ok(e))return null;const row=b[pkey(e.name)];if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}return {v:0,res:"L",dnp:true}}
   const g=byPlayer.get(e.pid);if(!g||!f_ok(e))return null;
   const row=g.find(r=>String(r.game)===String(e.gid));
   if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}
@@ -1212,14 +1233,20 @@ function parseRealFeed(j,g){
   if(out.spread===undefined&&((!hasSp&&hasWin)||noLine)){out.winner=true;
     const hm=gm.homeMoneyline,am=gm.awayMoneyline,rh=is(gm.homeTeam,g.home),ra=is(gm.homeTeam,g.away);
     if(typeof hm==="number"&&typeof am==="number"&&(rh||ra)){const ih=impl(hm),ia=impl(am),ph=ih/(ih+ia);out.pHome=rh?ph:1-ph;out.mlHome=rh?hm:am;out.mlAway=rh?am:hm}}
-  const pps=[];posts.forEach(p=>{if(!p.additionalInfo||p.additionalInfo.type!=="player")return;
+  const pps=[];posts.forEach(p=>{if(!p.additionalInfo||p.additionalInfo.type!=="player"||p.additionalInfo.isOverUnder)return;   // one player's over/under ("Bryce Young 324.5 passing yards") is not a pick-a-player poll
     {const ai=p.additionalInfo,sw=String(ai.stat||"").toLowerCase(),th=parseFloat(ai.threshold);if(sw&&!isNaN(th)){const stat=/^(point|pts)/.test(sw)?"Points":/^reb/.test(sw)?"Rebounds":/^ass|^ast/.test(sw)?"Assists":/three|^3/.test(sw)?"3-pointers made":null;if(stat){if(!pps.some(x=>x.stat===stat&&x.k===th))pps.push({stat,k:th,pid:ai.pollId||null});return}}}
-    const tx=((p.content&&p.content.nodes)||[]).map(n=>(n.children||[]).map(c=>c.text||"").join("")).join(" ");
-    const mm=tx.match(/(\d+)\s*\+?\s*(points?|pts|rebounds?|reb|assists?|ast|3-?pointers?|three-?pointers?|threes|3s)\b/i);if(!mm)return;
+    const tx=((p.content&&p.content.nodes)||[]).map(n=>(n.children||[]).map(c=>c.text||"").join("")).join(" "),hd=String(p.header||"");
+    const push=(stat,k)=>{if(!pps.some(x=>x.stat===stat&&x.k===k))pps.push({stat,k,pid:p.additionalInfo.pollId||null})};
+    // football and hockey polls say it only in words: "Player to get 3+ receptions", "60+ total yards (rushing + receiving)", "2+ shots", "Player to score a TD"
+    const mf=tx.match(/(\d+)\s*\+\s*(receptions?|total yards|rushing yards|receiving yards|passing yards|shots(?: on goal)?|goals?)\b/i);
+    if(mf){const w=mf[2].toLowerCase(),stat=/^recep/.test(w)?"Receptions":/^total/.test(w)?"Rush+Rec yards":/^rush/.test(w)?"Rushing yards":/^receiv/.test(w)?"Receiving yards":/^pass/.test(w)?"Passing yards":/^shot/.test(w)?"Shots on goal":+mf[1]<=1?"Anytime goal":"Goals";
+      push(stat,ANYTIME(stat)?1:+mf[1]);return}
+    const mm=tx.match(/(\d+)\s*\+?\s*(points?|pts|rebounds?|reb|assists?|ast|3-?pointers?|three-?pointers?|threes|3s)\b/i);
+    if(!mm){if(/\b(TD|touchdown)/i.test(tx+" "+hd))push("Anytime TD",1);else if(LG==="h"&&/\bgoal\b/i.test(tx+" "+hd))push("Anytime goal",1);return}
     const w=mm[2].toLowerCase(),stat=/^(point|pts)/.test(w)?"Points":/^reb/.test(w)?"Rebounds":/^ass|^ast/.test(w)?"Assists":"3-pointers made";
-    if(!pps.some(x=>x.stat===stat&&x.k===+mm[1]))pps.push({stat,k:+mm[1],pid:p.additionalInfo.pollId||null})});
+    push(stat,+mm[1])});
   if(pps.length)out.pp=pps;
-  if(LG==="n")out.roster=(j.players||[]).map(p=>({n:((p.firstName||"")+" "+(p.lastName||"")).trim(),inj:/out/i.test(p.injuryStatus||"")?"O":/quest|doubt/i.test(p.injuryStatus||"")?"Q":""}));
+  if(PRO)out.roster=(j.players||[]).map(p=>({n:((p.firstName||"")+" "+(p.lastName||"")).trim(),inj:/out/i.test(p.injuryStatus||"")?"O":/quest|doubt/i.test(p.injuryStatus||"")?"Q":""}));
   posts.forEach(p=>{const ai=p.additionalInfo||{},t=String(ai.type||"").toLowerCase();if(!ai.pollId)return;
     if(t==="totaloverunder"||ai.isOverUnder)out.pidT=ai.pollId;else if(t==="gamewinner"||/spread/.test(t)||/spread/i.test(p.header||""))out.pidS=ai.pollId});
   return out}
@@ -1251,7 +1278,7 @@ async function realLoad(games,force){
     await new Promise(r=>setTimeout(r,150))}
   try{localStorage.setItem(LK("hp-real"),JSON.stringify(RL))}catch(e){}
   try{await realMins(games)}catch(e){}
-  RLBUSY=false;renderToday();if(LG==="n")setTimeout(nbProps,300);try{loadFields()}catch(e){}}
+  RLBUSY=false;renderToday();if(PRO)setTimeout(nbProps,300);try{loadFields()}catch(e){}}
 /* ---------- polls entered for the day: saved per game for 24 hours ---------- */
 const MFIELDS=["sppoll","spo1","spo2","topoll","topo1","topo2"];
 let DP={};try{DP=JSON.parse(localStorage.getItem(LK("hp-dpolls"))||"{}")||{}}catch(e){DP={}}
@@ -1871,10 +1898,10 @@ async function fcServer(){   // matches found automatically by the scheduled job
     FCSRV={updated:j.updated,n,known:Object.keys(j.seen||{}).length,blocked:j.blocked};fcSave();fcRender()}catch(e){}}
 
 if(PRO){document.title=PRO.name+" "+document.title;
-  $("dstat").textContent=LG==="n"?"NBA: Real's basketball section. Picks come from the blended sportsbook odds (no Torvik ratings).":PRO.name+": Real's "+(LG==="l"?"NFL":LG==="h"?"NHL":"college football")+" section. "+(LG==="h"?"Winner and over/under":"Spread and total")+" picks come from the blended sportsbook odds (no player polls yet).";
+  $("dstat").textContent=LG==="n"?"NBA: Real's basketball section. Picks come from the blended sportsbook odds (no Torvik ratings).":PRO.name+": Real's "+(LG==="l"?"NFL":LG==="h"?"NHL":"college football")+" section. "+(LG==="h"?"Winner and over/under":"Spread and total")+" picks come from the blended sportsbook odds; player polls ("+(LG==="h"?"anytime goal, shots":"anytime TD, receptions, yards")+") from the books' player props.";;
   ["tb-psp","tb-data","confs"].forEach(i=>{const e=$(i);if(e)e.hidden=true});const cl=document.querySelector('label[for="confs"]');if(cl)cl.hidden=true;$("confs").value="";
-  const sb=document.querySelector(".sub");if(sb)sb.textContent=LG==="n"?"NBA picks for Real's spread, total and player polls, from the sportsbook blend.":PRO.name+" picks for Real's "+(LG==="h"?"winner and over/under":"spread and total")+" polls, from the sportsbook blend.";
-  if(LG==="n"){setInterval(()=>{if(!document.hidden)nbProps()},300000);setTimeout(nbProps,5000)}
+  const sb=document.querySelector(".sub");if(sb)sb.textContent=LG==="n"?"NBA picks for Real's spread, total and player polls, from the sportsbook blend.":PRO.name+" picks for Real's "+(LG==="h"?"winner and over/under":"spread and total")+" and player polls, from the sportsbook blend.";
+  if(PRO){setInterval(()=>{if(!document.hidden)nbProps()},300000);setTimeout(nbProps,5000)}
   document.querySelectorAll('#hsub button[data-hs="model"],#hsub button[data-hs="both"]').forEach(b=>b.hidden=true);try{if(HSEC==="model"||HSEC==="both")HSEC="blend"}catch(e){}}
 if(LG==="f")try{fcInit()}catch(e){console.error(e)}
 showTab((location.hash||"").slice(1));

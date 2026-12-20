@@ -9,9 +9,9 @@
   data/schedule_X.json   the games to show (Real's own game ids, spread / total / moneylines from Real)
   data/history_X.json    final scores, so the History tab can grade the picks
   data/realpolls_X.json  minimum bet / option prices of the spread and total polls, when Real shows them
-  NBA only:
-  data/placements_n.json where each player landed in Real's player polls (for the projections)
-  data/nba_box_n.json    ESPN box scores, to grade player picks
+  every sport:
+  data/placements_X.json where each player landed in Real's player polls (for the projections)
+  data/box_X.json        ESPN box scores, to grade player picks (NBA keeps its old name, nba_box_n.json)
 
 Real's game ids are Real's own numbers (one series per sport), so the script walks a range of ids the way
 fetch_fc.py does. The starting ranges below are where each sport's 2026-27 games were found.
@@ -28,10 +28,10 @@ import urllib.request
 SPORTS = {
     # sport: (file suffix, state file, starting id blocks, player-poll extras)
     "nba": ("_n", "nba_state.json", [[24000, 24700]], True),
-    "nfl": ("_l", "nfl_state.json", [[19600, 19800]], False),      # 2026 season: ~19400-19730 (Week 11 = 19600)
-    "ncaaf": ("_c", "ncaaf_state.json", [[48200, 48700]], False),  # bowls and playoff: ~48280 and up
+    "nfl": ("_l", "nfl_state.json", [[19600, 19800]], True),      # 2026 season: ~19400-19730 (Week 11 = 19600)
+    "ncaaf": ("_c", "ncaaf_state.json", [[48200, 48700]], True),  # bowls and playoff: ~48280 and up
     # NHL ids are the NHL's own game ids: 2026 season, 02 = regular season, then the game number (Dec 20 = 0576)
-    "nhl": ("_h", "nhl_state.json", [[2026020560, 2026020760]], False),
+    "nhl": ("_h", "nhl_state.json", [[2026020560, 2026020760]], True),
 }
 SPORT = (sys.argv[1] if len(sys.argv) > 1 else "nba").lower()
 if SPORT not in SPORTS:
@@ -138,12 +138,54 @@ def stat_of(word):
         return "Assists"
     if "three" in w or w.startswith("3") or "3p" in w:
         return "3-pointers made"
+    if w.startswith("recep"):
+        return "Receptions"
+    if "total yard" in w or ("rush" in w and "rec" in w):
+        return "Rush+Rec yards"
+    if "rush" in w:
+        return "Rushing yards"
+    if "receiv" in w:
+        return "Receiving yards"
+    if "pass" in w:
+        return "Passing yards"
+    if w.startswith("shot"):
+        return "Shots on goal"
+    if w.startswith("goal"):
+        return "Goals"
     return w.title() or "Stat"
+
+
+STAT_WORDS = re.compile(r"(\d+)\s*\+\s*(points?|pts|rebounds?|reb|assists?|ast|3-?pointers?|three-?pointers?|threes|3s|"
+                        r"receptions?|total yards|rushing yards|receiving yards|passing yards|shots(?: on goal)?|goals?)\b", re.I)
+
+
+def poll_stat(post):
+    """(stat, threshold) of a player poll. Basketball polls carry them as fields; football and hockey
+    polls only say it in words: "Player to get 3+ receptions", "Player to score a TD in this game"."""
+    info = post.get("additionalInfo") or {}
+    if info.get("isOverUnder"):      # one player's over / under (a bet on a line), not a pick-a-player poll
+        return None, None
+    if info.get("stat"):
+        try:
+            return stat_of(info.get("stat")), int(float(info.get("threshold")))
+        except (TypeError, ValueError):
+            return stat_of(info.get("stat")), None
+    tx = " ".join("".join(c.get("text") or "" for c in n.get("children") or [])
+                  for n in ((post.get("content") or {}).get("nodes") or []))
+    hd = str(post.get("header") or "")
+    m = STAT_WORDS.search(tx)
+    if m:
+        return stat_of(m.group(2)), int(m.group(1))
+    if re.search(r"\b(TD|touchdown)", tx + " " + hd, re.I):
+        return "Anytime TD", 1
+    if re.search(r"\bgoal\b", tx + " " + hd, re.I):
+        return "Anytime goal", 1
+    return None, None
 
 
 def harvest(games, now):
     """After tip-off Real shows how many picked each player in a player poll. Save each player's place."""
-    fp = DATA / "placements_n.json"
+    fp = DATA / f"placements{SUF}.json"
     try:
         db = json.loads(fp.read_text()) if fp.exists() else {}
     except Exception:
@@ -168,11 +210,9 @@ def harvest(games, now):
             pid = info.get("pollId")
             if info.get("type") != "player" or not pid or str(pid) in polls:
                 continue
-            stat, k = stat_of(info.get("stat")), None
-            try:
-                k = int(float(info.get("threshold")))
-            except (TypeError, ValueError):
-                k = None
+            stat, k = poll_stat(post)
+            if not stat:
+                continue
             rows = []
             _, res = jget(f"{REAL_M}/polls/{pid}/results")
             for row in (res or {}).get("results") or []:
@@ -225,7 +265,7 @@ def harvest(games, now):
     db["updated"] = now.isoformat()
     fp.write_text(json.dumps(db, separators=(",", ":")))
     if probe:
-        (DATA / "nba_probe.json").write_text(json.dumps(probe, indent=1))
+        (DATA / f"probe{SUF}.json" if SPORT != "nba" else DATA / "nba_probe.json").write_text(json.dumps(probe, indent=1))
     print(f"PLACEMENTS games checked {tried}, new polls {new}, no results yet {denied}, players {len(players)}")
 
 
@@ -273,17 +313,72 @@ def poll_info(games, now):
     print(f"REALPOLLS read {got}, failed {failed}, kept {len(db)}")
 
 
-ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
+ESPN = "https://site.api.espn.com/apis/site/v2/sports/" + {
+    "nba": "basketball/nba", "nfl": "football/nfl", "ncaaf": "football/college-football", "nhl": "hockey/nhl"}[SPORT]
+BOX = DATA / ("nba_box_n.json" if SPORT == "nba" else f"box{SUF}.json")
+
+
+def box_rows(sj):
+    """ESPN summary -> {player key: stats} with the fields the page grades on."""
+    players = {}
+    for team in ((sj or {}).get("boxscore") or {}).get("players") or []:
+        for grp in team.get("statistics") or []:
+            gname = str(grp.get("name") or "").lower()
+            labels = [str(x).upper() for x in grp.get("labels") or []]
+            for a in grp.get("athletes") or []:
+                nm = (a.get("athlete") or {}).get("displayName")
+                st = a.get("stats") or []
+                if not nm or len(st) < len(labels) or not labels:
+                    continue
+                row = dict(zip(labels, st))
+
+                def iv(k):
+                    try:
+                        return int(float(str(row.get(k, "0")).split("-")[0].split("/")[0]))
+                    except ValueError:
+                        return 0
+                p = players.setdefault(pkey(nm), {})
+                if SPORT == "nba":
+                    p.update({"pts": iv("PTS"), "reb": iv("REB"), "ast": iv("AST"), "tpm": iv("3PT")})
+                elif SPORT == "nhl":
+                    if gname in ("forwards", "defenses", "skaters"):
+                        g_, a_ = iv("G"), iv("A")
+                        p.update({"g": g_, "a": a_, "pts": g_ + a_, "sog": iv("S")})
+                else:      # football: each stat group has its own table
+                    for f in ("rec", "ryd", "cyd", "pyd", "td"):
+                        p.setdefault(f, 0)
+                    if gname == "passing":
+                        p["pyd"] = iv("YDS")
+                    elif gname == "rushing":
+                        p["ryd"] = iv("YDS")
+                        p["td"] += iv("TD")
+                    elif gname == "receiving":
+                        p["rec"] = iv("REC")
+                        p["cyd"] = iv("YDS")
+                        p["td"] += iv("TD")
+                    elif gname in ("kickreturns", "puntreturns"):
+                        p["td"] += iv("TD")
+    return {k: v for k, v in players.items() if v}
 
 
 def norm_team(n):
-    return re.sub(r"[^a-z]", "", (n or "").lower())
+    n = re.sub(r"\bst\.?$", "state", (n or "").lower().strip())
+    return re.sub(r"[^a-z0-9]", "", n)
+
+
+def side_match(side, t):
+    """Real names a team by nickname (NHL), school (CFB), full name (NBA, NFL) or only its code. ESPN has all of them."""
+    mine = {norm_team(side.get("name")), norm_team(side.get("abbr"))} - {""}
+    full = norm_team(t.get("displayName"))
+    theirs = {full, norm_team(t.get("location")), norm_team(t.get("name")), norm_team(t.get("shortDisplayName")),
+              norm_team(t.get("abbreviation"))} - {""}
+    return bool(mine & theirs) or any(len(m) >= 5 and (full.startswith(m) or full.endswith(m)) for m in mine)
 
 
 def espn_box(games, now):
     """Final box scores from ESPN, so History can tell whether each player pick hit.
     Real's game is matched to ESPN's by the two team names and the date."""
-    fp = DATA / "nba_box_n.json"
+    fp = BOX
     try:
         db = json.loads(fp.read_text()) if fp.exists() else {}
     except Exception:
@@ -302,12 +397,13 @@ def espn_box(games, now):
         for off in (0, -1):      # a late game starts on the next UTC day
             day = (d + datetime.timedelta(days=off)).strftime("%Y%m%d")
             if day not in scoreboards:
-                _, sj = jget(f"{ESPN}/scoreboard?dates={day}")
+                extra = "&groups=80&limit=300" if SPORT == "ncaaf" else ""     # every FBS game, not just the ranked ones
+                _, sj = jget(f"{ESPN}/scoreboard?dates={day}{extra}")
                 scoreboards[day] = sj or {}
                 time.sleep(PAUSE)
             for e in scoreboards[day].get("events") or []:
-                names = {norm_team(c.get("team", {}).get("displayName")) for c in (e.get("competitions") or [{}])[0].get("competitors") or []}
-                if {norm_team(g["home"]["name"]), norm_team(g["away"]["name"])} <= names:
+                cs = (e.get("competitions") or [{}])[0].get("competitors") or []
+                if all(any(side_match(g[s], c.get("team") or {}) for c in cs) for s in ("home", "away")):
                     ev = e
                     break
             if ev:
@@ -317,23 +413,7 @@ def espn_box(games, now):
             continue
         _, sj = jget(f"{ESPN}/summary?event={ev['id']}")
         time.sleep(PAUSE)
-        players = {}
-        for team in ((sj or {}).get("boxscore") or {}).get("players") or []:
-            for grp in team.get("statistics") or []:
-                labels = [str(x).upper() for x in grp.get("labels") or []]
-                for a in grp.get("athletes") or []:
-                    nm = (a.get("athlete") or {}).get("displayName")
-                    st = a.get("stats") or []
-                    if not nm or len(st) < len(labels) or not labels:
-                        continue
-                    row = dict(zip(labels, st))
-
-                    def iv(k):
-                        try:
-                            return int(float(str(row.get(k, "0")).split("-")[0]))
-                        except ValueError:
-                            return 0
-                    players[pkey(nm)] = {"pts": iv("PTS"), "reb": iv("REB"), "ast": iv("AST"), "tpm": iv("3PT")}
+        players = box_rows(sj)
         if players:
             bg[g["id"]] = players
             new += 1
