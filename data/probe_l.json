@@ -1,6 +1,6 @@
 [
  {
-  "pid": 417717,
+  "pid": 417829,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -23,40 +23,8 @@
   "info": {
    "type": "player",
    "sport": "nfl",
-   "gameId": 19667,
-   "pollId": 417717,
-   "isAnytimePlay": true,
-   "commentsDisabled": false
-  },
-  "results_seen": false,
-  "poll_seen": false
- },
- {
-  "pid": 417718,
-  "post_keys": [
-   "additionalInfo",
-   "avatarSource",
-   "commentCount",
-   "content",
-   "createdAt",
-   "deletedAt",
-   "emojis",
-   "flaggedAt",
-   "gameId",
-   "header",
-   "host",
-   "id",
-   "isRealProOnly",
-   "playId",
-   "pollsLockAt",
-   "sport",
-   "userId"
-  ],
-  "info": {
-   "type": "player",
-   "sport": "nfl",
-   "gameId": 19673,
-   "pollId": 417718,
+   "gameId": 19676,
+   "pollId": 417829,
    "isAnytimePlay": true,
    "commentsDisabled": false
   },
