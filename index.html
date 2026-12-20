@@ -43,6 +43,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 .x{padding:2px 8px}
 .lnin{width:5.5em;padding:3px 5px}
 .pill{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor;white-space:nowrap}.pill.none{color:var(--mute);font-weight:400;border-style:dashed}
+.mbt{display:inline-block;margin-left:3px;padding:1px 6px;border-radius:999px;font-size:11px;border:1px dashed var(--mute);color:var(--mute);background:none;cursor:pointer;white-space:nowrap;font-family:inherit}.mbt.on{border-style:solid;border-color:#c77d00;color:#c77d00;font-weight:700}
 .sl td{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer;font-size:15px}.sl .car{display:inline-block;width:1em;color:var(--mute)}
 .gm{cursor:pointer}.gm:hover{background:rgba(127,127,127,.08)}.gm .car{display:inline-block;width:1em;color:var(--mute)}
 .gdet{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;padding:6px 2px}.gdet .gl{display:block;font-size:12px;color:var(--mute);margin-bottom:2px}
@@ -205,7 +206,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v92 (NHL winner and over/under picks)</p>
+<p class="note" id="ver">Page version: v93 (min 10 per poll, better team matching)</p>
 </main>
 
 <script>
@@ -805,8 +806,12 @@ function renderToday(){
     const inp=(f,ph)=>{const mv=dpe&&dpe.m&&dpe.m[f],a=autoLine(g.id,kd(f)),au=!mv&&a!==null;
       return `<input class="lnin${au?" auto":""}" data-gid="${esc(g.id)}" data-f="${f}" value="${esc(mv||(au?String(a):""))}" placeholder="${ph}" inputmode="decimal" size="6"${au?' title="Read from Real. Type a number to override it."':""}>`};
     const spread=pv("sppoll"),total=pv("topoll");
+    // smallest bet Real allows on each poll: Real only shows it to signed-in users, so it comes from your Min 10 taps (saved per poll, synced),
+    // then from Real's poll data when an update job could read it, then the old one-per-game setting, then 10 for winner polls / 0 otherwise
     let mbS=0,mbT=0;{const rw0=!RLOFF&&RL[g.id],ov=(dpe&&dpe.mb!=null)?dpe.mb:null,rm=k=>{const x=rw0&&rw0[k]&&RLMW[rw0[k]];return x&&typeof x.mw==="number"?x.mw:null};
-      mbS=rm("pidS")!=null?rm("pidS"):ov!=null?ov:((rw0&&rw0.winner&&spread===null)?10:0);mbT=rm("pidT")!=null?rm("pidT"):ov!=null?ov:0;MB=mbS}
+      const own=k=>(dpe&&dpe[k]!=null)?dpe[k]:null;
+      mbS=own("mbS")!=null?own("mbS"):rm("pidS")!=null?rm("pidS"):ov!=null?ov:((rw0&&rw0.winner&&spread===null)?10:0);
+      mbT=own("mbT")!=null?own("mbT"):rm("pidT")!=null?rm("pidT"):ov!=null?ov:0;MB=mbS}
     const rodd=(k,test)=>{const rw0=!RLOFF&&RL[g.id],x=rw0&&rw0[k]&&RLMW[rw0[k]];const o=x&&x.o&&x.o.find(test);return o&&isFinite(o.o)?o.o:null};
     const lg={sp:null,to:null};
     const ac=a&&a.conf||null,hc=h&&h.conf||null;
@@ -849,9 +854,10 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
     const mm=!m?"—":m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     const isOpen=TOPEN.has(String(g.id));
     const PP=ppBlock(g,ac,hc,ol);
-    const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pill=(n,l,v,mn)=>{if(mn==null)mn=MB;return v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet 100":"Bet "+mn}${mn>0?" (Real minimum bet "+mn+")":""}">${esc(sh(l))} ${v?"100":mn}</span>`};
-    const pills=(mkS===null&&mkT===null&&!PP.pills)?'<span class="pill none">no lines yet</span>':pill("Total",lbT,mkT,mbT)+pill("Spread",lbS,mkS,mbS)+PP.pills;
-    const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div>${PP.none?"":`<div><span class="gl">Player pick</span>${PP.cell}</div>`}<div><span class="gl">Smallest bet Real allows</span><select class="mbsel" data-gid="${esc(g.id)}"><option value="0"${MB===0?" selected":""}>0 (you can skip)</option><option value="10"${MB===10?" selected":""}>10 (cannot skip)</option></select></div>${PP.html}</div>`;
+    const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pill=(n,l,v,mn,k)=>{if(mn==null)mn=MB;return v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet 100":"Bet "+mn}${mn>0?" (Real minimum bet "+mn+")":""}">${esc(sh(l))} ${v?"100":mn}</span>`+
+      (k?`<button type="button" class="mbt${mn>0?" on":""}" data-gid="${esc(g.id)}" data-k="${k}" title="${mn>0?"Real makes you bet at least "+mn+" on this poll. Tap if this poll lets you skip (min 0).":"Tap if Real makes you bet at least 10 on this poll."}">${mn>0?"min "+mn:"min 0"}</button>`:"")};
+    const pills=(mkS===null&&mkT===null&&!PP.pills)?'<span class="pill none">no lines yet</span>':pill("Total",lbT,mkT,mbT,"mbT")+pill(lbS&&/ ML$/.test(lbS)?"Winner":"Spread",lbS,mkS,mbS,"mbS")+PP.pills;
+    const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div>${PP.none?"":`<div><span class="gl">Player pick</span>${PP.cell}</div>`}<div><span class="gl">Smallest bet Real allows</span>${[["mbS",lbS&&/ ML$/.test(lbS)?"Winner":"Spread",mbS],["mbT","Total",mbT]].map(([k,lab,v])=>`<label style="display:block;font-weight:400">${lab} <select class="mbsel" data-gid="${esc(g.id)}" data-k="${k}"><option value="0"${v===0?" selected":""}>0 (you can skip)</option><option value="10"${v===10?" selected":""}>10 (cannot skip)</option></select></label>`).join("")}</div>${PP.html}</div>`;
     const started=g.state!=="pre"||new Date(g.start).getTime()<=Date.now();   // once a game starts the picks leave the screen (they stay saved in History)
     const stTxt=g.state==="post"?`<span class="pill none">Final${g.away.score!=null&&g.home.score!=null&&(g.away.score!==""||g.home.score!=="")?" "+esc(g.away.score)+"–"+esc(g.home.score):""}</span>`:'<span class="pill none">In progress</span>';
     if(started){STARTED++;return null}   // games that have started leave the list
@@ -884,9 +890,21 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";
 let ODDS=null,OKEY="";
 try{OKEY=localStorage.getItem("hp-okey")||"";const c=JSON.parse(localStorage.getItem(LK("hp-odds"))||"null");if(c&&Array.isArray(c.events))ODDS=c;const sb=localStorage.getItem(LK("hp-bk"));if(sb)$("bk").value=sb}catch(e){}
 const BOOKS=[["pinnacle","PIN"],["fanduel","FD"],["bovada","BOV"],["betmgm","MGM"],["draftkings","DK"]];
-const nm=x=>String(x||"").toLowerCase().replace(/[.'’]/g,"").replace(/[()\-]/g," ").replace(/&/g," and ").replace(/\s+/g," ").trim().replace(/\bstate\b/g,"st").replace(/\bsaint\b/g,"st");
+const nm=x=>String(x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[.'’`]/g,"").replace(/[()\-]/g," ").replace(/&/g," and ").replace(/\s+/g," ").trim().replace(/\bstate\b/g,"st").replace(/\bsaint\b/g,"st");
 const OALIAS=[[/^(cal st northridge|csu northridge|northridge)\b/,"csun"],[/^california baptist\b/,"cal baptist"],[/^(purdue fort wayne|fort wayne)\b/,"pfw"],[/^connecticut\b/,"uconn"],[/^mississippi(?! st)\b/,"ole miss"],[/^massachusetts\b/,"umass"],[/^(siu edwardsville|southern illinois edwardsville)\b/,"siue"],[/^appalachian st\b/,"app st"],[/^(louisiana monroe|ul monroe)\b/,"ulm"],[/^nevada las vegas\b/,"unlv"],[/^tennessee martin\b/,"ut martin"],[/^fairleigh dickinson\b/,"fdu"],[/^(illinois chicago|uic)\b/,"uic"],[/^virginia commonwealth\b/,"vcu"],[/^(long island university|liu brooklyn)\b/,"liu"],[/^(texas a and m corpus christi|texas am corpus christi|a and m corpus christi)\b/,"tamucc"],[/^(miami fl|miami florida)\b/,"miami"],[/^(pitt)\b/,"pittsburgh"],[/^(ucsb)\b/,"uc santa barbara"],[/^(umkc)\b/,"kansas city"]];
-const canon=x=>{let n=nm(x);for(const [r,c] of OALIAS)if(r.test(n)){n=n.replace(r,c);break}return n};
+// College football: Real often lists a school only by its code ("CIN", "GASO", "M-OH"). Codes -> school names as the odds feed starts them.
+const CFBA={AFA:"air force",AKR:"akron",ALA:"alabama",APP:"app st",APST:"app st",ARIZ:"arizona",ASU:"arizona st",ARK:"arkansas",ARST:"arkansas st",ARMY:"army",AUB:"auburn",BALL:"ball st",BAY:"baylor",BSU:"boise st",BOIS:"boise st",BC:"boston college",BGSU:"bowling green",BUFF:"buffalo",BYU:"byu",CAL:"california",CMU:"central michigan",CHAR:"charlotte",CIN:"cincinnati",CLEM:"clemson",CCU:"coastal carolina",COLO:"colorado",CSU:"colorado st",CONN:"uconn",UCONN:"uconn",DEL:"delaware",DUKE:"duke",ECU:"east carolina",EMU:"eastern michigan",FAU:"florida atlantic",FIU:"florida international",FLA:"florida",FSU:"florida st",FRES:"fresno st",GASO:"georgia southern",GAST:"georgia st",GSU:"georgia st",UGA:"georgia",GT:"georgia tech",HAW:"hawaii",HOU:"houston",ILL:"illinois",IND:"indiana",IOWA:"iowa",ISU:"iowa st",JVST:"jacksonville st",JXST:"jacksonville st",JMU:"james madison",KU:"kansas",KAN:"kansas",KSU:"kansas st",KENN:"kennesaw st",KENT:"kent st",UK:"kentucky",LIB:"liberty",ULL:"louisiana",UL:"louisiana",ULM:"ulm",LT:"louisiana tech",LATECH:"louisiana tech",LOU:"louisville",LSU:"lsu",MRSH:"marshall",MD:"maryland",MASS:"umass",MEM:"memphis",MIA:"miami","M-OH":"miami oh",MOH:"miami oh",MICH:"michigan",MSU:"michigan st",MTSU:"middle tennessee",MINN:"minnesota",MISS:"ole miss",MSST:"mississippi st",MIZ:"missouri",MOST:"missouri st",NAVY:"navy",NCST:"nc st",NEB:"nebraska",NEV:"nevada",UNM:"new mexico",NMSU:"new mexico st",UNC:"north carolina",UNT:"north texas",NIU:"northern illinois",NU:"northwestern",NW:"northwestern",ND:"notre dame",OHIO:"ohio",OSU:"ohio st",OKLA:"oklahoma",OU:"oklahoma",OKST:"oklahoma st",ODU:"old dominion",ORE:"oregon",ORST:"oregon st",PSU:"penn st",PITT:"pittsburgh",PUR:"purdue",RICE:"rice",RUTG:"rutgers",SHSU:"sam houston",SDSU:"san diego st",SJSU:"san jose st",SMU:"smu",USA:"south alabama",SC:"south carolina",SCAR:"south carolina",USF:"south florida",USM:"southern mississippi",STAN:"stanford",SYR:"syracuse",TCU:"tcu",TEM:"temple",TENN:"tennessee",TEX:"texas",TAMU:"texas a and m","TA&M":"texas a and m",TXST:"texas st",TTU:"texas tech",TOL:"toledo",TROY:"troy",TULN:"tulane",TLSA:"tulsa",TULSA:"tulsa",UAB:"uab",UCF:"ucf",UCLA:"ucla",UNLV:"unlv",USC:"usc",UTAH:"utah",USU:"utah st",UTEP:"utep",UTSA:"utsa",VAN:"vanderbilt",VAND:"vanderbilt",UVA:"virginia",VT:"virginia tech",WAKE:"wake forest",WASH:"washington",WSU:"washington st",WVU:"west virginia",WKU:"western kentucky",WMU:"western michigan",WIS:"wisconsin",WYO:"wyoming",NDSU:"north dakota st",SDST:"south dakota st",MONT:"montana",MTST:"montana st"};
+// Soccer: Real's short club names -> the odds feed's names (only the ones that don't start the same way)
+const FCA={"man city":"manchester city","man utd":"manchester united","man united":"manchester united","forest":"nottingham forest","palace":"crystal palace","spurs":"tottenham hotspur","villa":"aston villa","wolves":"wolverhampton wanderers","west brom":"west bromwich albion","sheff utd":"sheffield united","sheff wed":"sheffield wednesday","bristol c":"bristol city","qpr":"queens park rangers","brighton":"brighton and hove albion","newcastle":"newcastle united","west ham":"west ham united","leeds":"leeds united","hull":"hull city","bayer 04":"bayer leverkusen","leverkusen":"bayer leverkusen","fc bayern":"bayern munich","bayern":"bayern munich","mgladbach":"borussia monchengladbach","gladbach":"borussia monchengladbach","dortmund":"borussia dortmund","bremen":"werder bremen","koln":"fc koln","frankfurt":"eintracht frankfurt","freiburg":"sc freiburg","hamburg":"hamburger sv","hoffenheim":"tsg hoffenheim","leipzig":"rb leipzig","mainz":"fsv mainz 05","stuttgart":"vfb stuttgart","augsburg":"fc augsburg","elversberg":"sv elversberg","paderborn":"sc paderborn","athletic":"athletic bilbao","atletico":"atletico madrid","betis":"real betis","celta":"celta vigo","osasuna":"ca osasuna","rayo":"rayo vallecano","santander":"racing santander","deportivo":"deportivo la coruna","inter":"inter milan","milan":"ac milan","roma":"as roma","psg":"paris saint germain","paris sg":"paris saint germain"};
+const canon=x=>{let n;const up=String(x||"").trim().toUpperCase();
+  if(LG==="c"&&CFBA[up])n=CFBA[up];else n=nm(x);
+  if(LG==="f"){const s=n.replace(/^(fc|afc|cf|ac|as|sc|ssc|1 fc)\s+/,"");if(FCA[n])n=FCA[n];else if(FCA[s])n=FCA[s]}
+  for(const [r,c] of OALIAS)if(r.test(n)){n=n.replace(r,c);break}return n};
+// a looser test for the backup match: one distinctive word in common (a word of 4+ letters, or a code that opens a word)
+const GENW=new Set(["st","state","city","united","university","college","north","south","east","west","central","northern","southern","eastern","western","new","san","real","the","and","of","fc","cf","ac","as","sc","club","town","county","athletic","sporting","de","la","los","las","el","tech"]);
+function teamNear(x,oddsName){const a=canon(x).split(" ").filter(t=>t&&!GENW.has(t)),o=canon(oddsName).split(" ").filter(t=>t&&!GENW.has(t));
+  if(!a.length||!o.length)return false;
+  return a.some(t=>o.some(u=>(t===u&&t.length>=3)||(t.length>=3&&u.length>=5&&u.startsWith(t))||(u.length>=3&&t.length>=5&&t.startsWith(u))))}
 const NBAT=["atlanta hawks","boston celtics","brooklyn nets","charlotte hornets","chicago bulls","cleveland cavaliers","dallas mavericks","denver nuggets","detroit pistons","golden state warriors","houston rockets","indiana pacers","la clippers","la lakers","memphis grizzlies","miami heat","milwaukee bucks","minnesota timberwolves","new orleans pelicans","new york knicks","oklahoma city thunder","orlando magic","philadelphia 76ers","phoenix suns","portland trail blazers","sacramento kings","san antonio spurs","toronto raptors","utah jazz","washington wizards"];
 const NBAA={ATL:0,BOS:1,BKN:2,BRK:2,CHA:3,CHO:3,CHI:4,CLE:5,DAL:6,DEN:7,DET:8,GS:9,GSW:9,HOU:10,IND:11,LAC:12,LAL:13,MEM:14,MIA:15,MIL:16,MIN:17,NO:18,NOP:18,NY:19,NYK:19,OKC:20,ORL:21,PHI:22,PHX:23,PHO:23,POR:24,SAC:25,SA:26,SAS:26,TOR:27,UTA:28,UTAH:28,WAS:29,WSH:29};
 // NBA names reach us as "Celtics", "Boston" or "Boston Celtics" (and "LA"/"Los Angeles"): bring them all to one form
@@ -914,11 +932,22 @@ function teamMatch(espn,oddsName){if(LG==="n"){const a=nbCanon(espn),o=nbCanon(o
   const o=canon(oddsName),a=canon(espn),k=nk(espn);
   if(o===a||o.startsWith(a+" ")||(k&&(o===k||o.startsWith(k+" "))))return true;
   const at=a.split(" "),ot=o.split(" ");return at.length>=2&&at.every(t=>ot.includes(t))}
+// a team matches by name, or by its short code (Real's "KC", "CIN", "BOS")
+const tmT=(t,o)=>teamMatch(t.name,o)||(!!t.abbr&&t.abbr!==t.name&&teamMatch(t.abbr,o));
+const tmN=(t,o)=>teamNear(t.name,o)||(!!t.abbr&&teamNear(t.abbr,o));
+// the event as seen from our side: when the feeds list home and away the other way round (neutral sites), flip it
+const flipEv=e=>Object.assign({},e,{home_team:e.away_team,away_team:e.home_team,flipped:true});
 function findOdds(g){
-  if(!ODDS)return null;let best=null,bd=1e18;const t=new Date(g.start).getTime();
+  if(!ODDS)return null;let best=null,bs=0,bd=1e18;const t=new Date(g.start).getTime();
   ODDS.events.forEach(e=>{
-    if(!teamMatch(g.home.name,e.home_team)||!teamMatch(g.away.name,e.away_team))return;
-    const d=Math.abs(new Date(e.commence_time).getTime()-t);if(d<=3*3600e3&&d<bd){bd=d;best=e}});
+    const d=Math.abs(new Date(e.commence_time).getTime()-t);if(d>3*3600e3)return;
+    const hh=tmT(g.home,e.home_team),aa=tmT(g.away,e.away_team),ha=tmT(g.home,e.away_team),ah=tmT(g.away,e.home_team);
+    let s=0,fl=false;
+    if(hh&&aa)s=4;else if(ha&&ah){s=3;fl=true}   // both teams by name (or swapped)
+    // backup: one team by name and the other close enough (a team plays one game at a time, and the start time must agree)
+    else if((hh&&tmN(g.away,e.away_team))||(aa&&tmN(g.home,e.home_team)))s=2;
+    else if((ha&&tmN(g.away,e.home_team))||(ah&&tmN(g.home,e.away_team))){s=1;fl=true}
+    if(!s)return;if(s>bs||(s===bs&&d<bd)){bs=s;bd=d;best=fl?flipEv(e):e}});
   return best;
 }
 function bookLines(e){
@@ -1263,6 +1292,11 @@ $("dpsum").addEventListener("click",e=>{const b=e.target.closest("button[data-op
   if(en.gid){$("pgame").value=en.gid;$("pgame").dispatchEvent(new Event("change"))}
   else{$("pgame").value="";$("pa").value=en.a;$("ph").value=en.h;$("pa").dispatchEvent(new Event("input"))}});
 $("today").addEventListener("click",e=>{const sl=e.target.closest("tr.sl");if(!sl)return;const k=sl.dataset.sl;SLOPEN[k]=!SLOPEN[k];renderToday()});
+// "min 0 / min 10" chip next to each pick: one tap flips that poll's smallest bet (saved per poll for the day, synced like the lines)
+$("today").addEventListener("click",e=>{const b=e.target.closest("button.mbt");if(!b)return;e.stopPropagation();
+  const id=b.dataset.gid,g=LG==="f"?FCG[id]:(SCHED&&SCHED.games.find(x=>String(x.id)===id));if(!g)return;
+  let en=DP[id];if(!en)en=DP[id]={ts:Date.now(),m:{},pp:{}};en.ts=Date.now();en.m=en.m||{};en.pp=en.pp||{};en.a=LG==="f"?g.a:g.away.name;en.h=LG==="f"?g.h:g.home.name;en.gid=id;
+  en[b.dataset.k]=b.classList.contains("on")?0:10;saveDP();renderToday()},true);
 $("today").addEventListener("click",e=>{const tr=e.target.closest("tr.gm");if(!tr)return;const id=tr.dataset.gid,nx=tr.nextElementSibling,op=!TOPEN.has(id);
   op?TOPEN.add(id):TOPEN.delete(id);if(nx&&nx.classList.contains("gd"))nx.hidden=!op;else if(!nx||!nx.classList.contains("gd")){TOPEN.delete(id);return}const c=tr.querySelector(".car");if(c)c.textContent=op?"▾":"▸"});
 $("today").addEventListener("click",e=>{
@@ -1275,7 +1309,7 @@ $("today").addEventListener("click",e=>{
   const rk=Math.max(1,parseInt(box.querySelector(".ppr").value)||cur.length+1);
   ppSave(g,key,cur.filter(c=>c.pid!==pl.pid).concat([{pid:pl.pid,rank:rk,name:pl.name}]));renderToday()});
 $("today").addEventListener("change",e=>{const sel=e.target.closest("select.mbsel");if(sel){const g=SCHED&&SCHED.games.find(x=>String(x.id)===sel.dataset.gid);if(!g)return;
-  let en=DP[g.id];if(!en)en=DP[g.id]={ts:Date.now(),m:{},pp:{}};en.ts=Date.now();en.m=en.m||{};en.pp=en.pp||{};en.a=g.away.name;en.h=g.home.name;en.gid=g.id;en.mb=parseInt(sel.value)||0;saveDP();renderToday();return}
+  let en=DP[g.id];if(!en)en=DP[g.id]={ts:Date.now(),m:{},pp:{}};en.ts=Date.now();en.m=en.m||{};en.pp=en.pp||{};en.a=g.away.name;en.h=g.home.name;en.gid=g.id;en[sel.dataset.k==="mbT"?"mbT":"mbS"]=parseInt(sel.value)||0;saveDP();renderToday();return}
   const i=e.target.closest("input.lnin");if(!i)return;const g=SCHED&&SCHED.games.find(x=>x.id===i.dataset.gid);if(!g)return;
   const v=i.value.trim().replace(/^\+/,"");setPollLine(g,i.dataset.f,isNaN(parseFloat(v))?"":v);renderToday()});
 $("dpclear").onclick=()=>{DP={};ghForce=true;saveDP();loadFields();loadPC();renderPC();renderDPsum()};
@@ -1576,7 +1610,7 @@ function fcFit(p,T){   // split a total-goals mean between the teams to match th
 const fcDev=a=>{const i=a.map(impl),s=i[0]+i[1]+i[2];return i.map(x=>x/s)};
 function fcBook(g){
   if(!FCODDS||!FCODDS.events)return null;
-  const e=FCODDS.events.find(x=>x.league===g.conf&&teamMatch(g.h,x.home_team)&&teamMatch(g.a,x.away_team));if(!e)return null;
+  const e=fcBookEvent(g);if(!e)return null;
   const W=getW();let sp=[0,0,0],sw=0,tp=0,tw=0,tpt=null;const used=[];
   (e.bookmakers||[]).forEach(b=>{const w=W[b.key]||0;if(!w)return;
     const h=(b.markets||[]).find(m=>m.key==="h2h");
@@ -1612,6 +1646,8 @@ function fcAddPollOdds(txt){let j;try{j=JSON.parse(txt)}catch(e){return "That is
   let n=0;Object.keys(j||{}).forEach(k=>{const P=j[k];if(P&&Array.isArray(P.options)&&P.options.length){FCPO[k]={mw:P.minWager,opts:P.options.map(o=>({l:String(o.label||""),o:parseFloat(o.odds),m:o.multiplier})),ts:Date.now()};n++}});
   try{localStorage.setItem(LK("hp-fcpo"),JSON.stringify(FCPO))}catch(e){}return n?`Prices added for ${n} polls.`:"No poll prices found in that text."}
 const fcPollOdd=(f,k,test)=>{const id=f&&f.polls&&f.polls[k],P=id&&id!==1?FCPO[String(id)]:null;if(!P)return null;const o=P.opts.find(test);return o&&isFinite(o.o)?o.o:null};
+// smallest bet Real allows on an FC poll: your min 10 tap (saved per poll, synced), else the poll's own minimum when its prices were pasted, else 0
+const fcMin=(g,f,k,mk)=>{const d=DP[g.id];if(d&&d[mk]!=null)return d[mk];const id=f&&f.polls&&f.polls[k],P=id&&id!==1?FCPO[String(id)]:null;return P&&typeof P.mw==="number"?P.mw:0};
 const fcPicks=(g,m)=>{if(!m)return {};const thr=impl(betThr()),f=FCF[g.id]||{},has=k=>!!(f.polls&&f.polls[k]),r={};
   if(has("win")){const i=m.p.indexOf(Math.max(...m.p));r.win={side:"HDA"[i],p:m.p[i],lab:i===1?"Draw":(i===0?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" win"}}
   if(has("tot")&&m.pOver!=null){const o=m.pOver>=.5;r.tot={side:o?"O":"U",p:o?m.pOver:1-m.pOver,line:m.L,lab:(o?"Over ":"Under ")+m.L}}
@@ -1622,7 +1658,7 @@ const fcPicks=(g,m)=>{if(!m)return {};const thr=impl(betThr()),f=FCF[g.id]||{},h
     r.win.ao=pp!=null?pp:(ml&&ml[sd==="H"?0:sd==="D"?1:2]!=null?ml[sd==="H"?0:sd==="D"?1:2]:null)}
   if(r.tot)r.tot.ao=fcPollOdd(f,"tot",o=>r.tot.side==="O"?/over/i.test(o.l):/under/i.test(o.l));
   if(r.btts)r.btts.ao=fcPollOdd(f,"btts",o=>r.btts.side==="Y"?/^yes/i.test(o.l):/^no/i.test(o.l));
-  Object.values(r).forEach(x=>{x.bet=goBet(x.p,x.ao)});
+  [["win","mbW"],["tot","mbT"],["btts","mbB"]].forEach(([k,mk])=>{const x=r[k];if(!x)return;x.mk=mk;x.mn=fcMin(g,f,k,mk);x.bet=goBet(x.p,x.ao,x.mn)});
   ["goal","assist"].forEach(k=>{if(!has(k))return;const rs=fcPlayers(g,m,k);if(rs.length){const t=rs[0];r["p"+k]={player:true,name:t.n,p:t.p,ev:t.ev,pts:t.pts,rows:rs.slice(0,4),pollId:f.polls[k]===1?null:f.polls[k],lab:(k==="goal"?"Goal: ":"Assist: ")+t.n}}});
   return r};
 
@@ -1654,7 +1690,7 @@ function fcScored(e,f){const g=FCG[e.gid],sc=g&&g.sc;if(!sc)return null;const k=
   const hit=sc.some(x=>{const q=fcKey(e.kind==="pgoal"?x.n:x.a);return q&&(q===k||(last.length>=5&&q.endsWith(last))||(q.length>=5&&k.endsWith(q.slice(-6))))});return hit?"W":"L"}
 function fcLog(g,m,pk){
   if(new Date(g.dt).getTime()<=Date.now()||!m)return;let ch=false;
-  Object.keys(pk).forEach(k=>{const x=pk[k],id="fc:"+g.id+":"+k,mn=FCMB[g.id]||0;
+  Object.keys(pk).forEach(k=>{const x=pk[k],id="fc:"+g.id+":"+k,mn=x.mn||0;
     if(x.player){const nu={kind:k,gid:g.id,ts:Date.now(),start:g.dt,a:{name:g.a,abbr:fcAb(g.a,g.ak),conf:g.conf},h:{name:g.h,abbr:fcAb(g.h,g.hk),conf:g.conf},name:x.name,p:Math.round(x.p*1000)/1000,pts:Math.round(x.pts*10)/10,ev:Math.round(x.ev*10)/10,pollId:x.pollId};
       const o=PLOG[id];if(!o||o.name!==nu.name||Math.abs((o.ev||0)-nu.ev)>.3||o.start!==nu.start||o.pollId!==nu.pollId){PLOG[id]=nu;ch=true}return}
     const nu={kind:k,gid:g.id,ts:Date.now(),start:g.dt,a:{name:g.a,abbr:fcAb(g.a,g.ak),conf:g.conf},h:{name:g.h,abbr:fcAb(g.h,g.hk),conf:g.conf},bs:x.side,line:x.line==null?null:x.line,bp:x.p,bb:x.bet,mn,ao:x.ao==null?null:x.ao};
@@ -1673,7 +1709,8 @@ function fcRender(quiet){
   {const ks=Object.keys(FCPST);if(ks.length){const ok=ks.filter(x=>FCPST[x]===200).length;const bad=ks.filter(x=>FCPST[x]!==200).map(x=>FCPST[x]);info.textContent+=` Poll prices from Real: ${ok} read`+(bad.length?`, ${bad.length} failed (${[...new Set(bad)].slice(0,3).join("; ")})`:"")+"."}}
   if(!games.length){body.innerHTML="";if(!quiet)try{fcLoadFeeds()}catch(e){}return}
   const pillP=x=>x?`<span class="pill pos" title="Pick one player; a miss costs nothing. Expected karma ${x.ev.toFixed(1)}">${esc(x.lab)}</span>`:"";
-  const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(FCMB[x.g]||0)}">${esc(sh(x.lab))}${x.ao!=null?" ("+fmtO(x.ao)+")":""} ${x.bet?"100":0}</span>`:"";
+  const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(x.mn||0)}${x.mn?" (Real minimum bet "+x.mn+")":""}">${esc(sh(x.lab))}${x.ao!=null?" ("+fmtO(x.ao)+")":""} ${x.bet?"100":(x.mn||0)}</span>`+
+      `<button type="button" class="mbt${x.mn>0?" on":""}" data-gid="${esc(x.g)}" data-k="${x.mk}" title="${x.mn>0?"Real makes you bet at least "+x.mn+" on this poll. Tap if this poll lets you skip (min 0).":"Tap if Real makes you bet at least 10 on this poll."}">${x.mn>0?"min "+x.mn:"min 0"}</button>`:"";
   let FCST=0;
   const rows=games.map(g=>{
     const m=fcModel(g),pk=fcPicks(g,m),f=FCF[g.id]||{},mb=FCMB[g.id]||0;Object.values(pk).forEach(x=>x.g=g.id);
@@ -1685,7 +1722,7 @@ function fcRender(quiet){
     const pc=x=>x==null?"—":(x*100).toFixed(0)+"%";
     const mlT=(f.ml&&f.ml.every(x=>x!=null)?f.ml:g.ml)||[null,null,null];
     const cell=(l,v)=>`<div><span class="gl">${l}</span>${v}</div>`;
-    const pc2=(n,x)=>x?`${esc(x.lab)}, ${pc(x.p)}, ${x.bet?"<b>Bet 100</b>":"Bet "+mb} · ${x.ao==null?"":" · Real odds "+fmtO(x.ao)+", a 0 bet wins "+(10*payM(x.ao)).toFixed(1)}`:"<span class='empty'>no poll</span>";
+    const pc2=(n,x)=>x?`${esc(x.lab)}, ${pc(x.p)}, ${x.bet?"<b>Bet 100</b>":"Bet "+(x.mn||0)}${x.mn?" (Real minimum "+x.mn+")":""} ·${x.ao==null?"":" · Real odds "+fmtO(x.ao)+", a 0 bet wins "+(10*payM(x.ao)).toFixed(1)}`:"<span class='empty'>no poll</span>";
     const det=`<div class="gdet">`+
       cell("Real odds (home / draw / away)",mlT.map(x=>x==null?"—":fmtO(x)).join(" / "))+
       cell("Chances ("+(m?m.src:"—")+")",m?`${esc(fcAb(g.h,g.hk))} ${pc(m.p[0])} · draw ${pc(m.p[1])} · ${esc(fcAb(g.a,g.ak))} ${pc(m.p[2])}`:"—")+
@@ -1768,7 +1805,12 @@ for(const g of G){const m=all.find(x=>Math.abs(new Date(x.t)-new Date(g.t))<=120
 copy(JSON.stringify(out));console.log("Copied lineups for",Object.keys(out).length,"matches. Paste them into the site.")})()`};
 function fcAddLineups(txt){let j;try{j=JSON.parse(txt)}catch(e){return "That is not valid JSON. Run the helper script again and paste what it copied."}
   let n=0;Object.keys(j||{}).forEach(k=>{if(FCG[k]&&j[k]&&j[k].p&&j[k].p.length){FCLU[k]=Object.assign(j[k],{ts:Date.now()});n++}});fcSave2();return n?`Lineups added for ${n} matches.`:"No lineups found in that text."}
-function fcBookEvent(g){if(!FCODDS||!FCODDS.events)return null;return FCODDS.events.find(x=>x.league===g.conf&&teamMatch(g.h,x.home_team)&&teamMatch(g.a,x.away_team))}
+function fcBookEvent(g){if(!FCODDS||!FCODDS.events)return null;
+  const ev=FCODDS.events.filter(x=>x.league===g.conf);
+  const strict=ev.find(x=>teamMatch(g.h,x.home_team)&&teamMatch(g.a,x.away_team));if(strict)return strict;
+  // backup: same league, kickoff within 3 hours, one club by name and the other close enough
+  const t=new Date(g.dt).getTime(),near=x=>!x.commence_time||Math.abs(new Date(x.commence_time).getTime()-t)<=3*3600e3;
+  return ev.find(x=>near(x)&&((teamMatch(g.h,x.home_team)&&teamNear(g.a,x.away_team))||(teamMatch(g.a,x.away_team)&&teamNear(g.h,x.home_team))))||null}
 async function fcPlayerPrices(){
   if(!OKEY)return
   const now=Date.now(),keyD=[0,1].map(n=>dayKey(new Date(now+n*864e5)));
