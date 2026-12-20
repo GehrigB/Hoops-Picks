@@ -1,0 +1,40 @@
+name: Update football games
+
+on:
+  schedule:
+    - cron: "40 */2 * * *"     # every two hours
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-updates
+  cancel-in-progress: false
+
+jobs:
+  football:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Find NFL games
+        continue-on-error: true
+        run: python fetch_nba.py nfl
+      - name: Find college football games
+        continue-on-error: true
+        run: python fetch_nba.py ncaaf
+      - name: Save changes
+        if: ${{ always() }}
+        run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          for f in data/schedule_l.json data/history_l.json data/realpolls_l.json data/nfl_state.json data/schedule_c.json data/history_c.json data/realpolls_c.json data/ncaaf_state.json; do [ -e "$f" ] && git add "$f"; done
+          git diff --cached --quiet || git commit -m "Update football games"
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && break
+            sleep 5
+          done

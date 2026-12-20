@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""NBA games from Real's public match feed (no login), written in the same shape as the CBB schedule.
+"""NBA, NFL and college football games from Real's public match feed (no login), in the same shape as the CBB schedule.
 
-  data/schedule_n.json   the games to show (Real's own game ids, spread / total / moneylines from Real)
-  data/history_n.json    final scores, so the History tab can grade the picks
+    python fetch_nba.py          NBA   (files end in _n)
+    python fetch_nba.py nfl      NFL   (files end in _l)
+    python fetch_nba.py ncaaf    CFB   (files end in _c)
+
+  data/schedule_X.json   the games to show (Real's own game ids, spread / total / moneylines from Real)
+  data/history_X.json    final scores, so the History tab can grade the picks
+  data/realpolls_X.json  minimum bet / option prices of the spread and total polls, when Real shows them
+  NBA only:
   data/placements_n.json where each player landed in Real's player polls (for the projections)
-  data/realpolls_n.json  minimum bet / option prices of the spread and total polls, when Real shows them
+  data/nba_box_n.json    ESPN box scores, to grade player picks
 
-Real's NBA game ids are Real's own numbers, so the script walks a range of ids the way fetch_fc.py does.
+Real's game ids are Real's own numbers (one series per sport), so the script walks a range of ids the way
+fetch_fc.py does. The starting ranges below are where each sport's 2026-27 games were found.
 """
 import datetime
 import json
@@ -17,13 +24,24 @@ import time
 import urllib.error
 import urllib.request
 
+SPORTS = {
+    # sport: (file suffix, state file, starting id blocks, player-poll extras)
+    "nba": ("_n", "nba_state.json", [[24000, 24700]], True),
+    "nfl": ("_l", "nfl_state.json", [[19600, 19800]], False),      # 2026 season: ~19400-19730 (Week 11 = 19600)
+    "ncaaf": ("_c", "ncaaf_state.json", [[48200, 48700]], False),  # bowls and playoff: ~48280 and up
+}
+SPORT = (sys.argv[1] if len(sys.argv) > 1 else "nba").lower()
+if SPORT not in SPORTS:
+    sys.exit(f"Unknown sport {SPORT!r}; use one of {', '.join(SPORTS)}")
+SUF, STATE_NAME, BLOCKS, EXTRAS = SPORTS[SPORT]
+LABEL = {"nba": "NBA", "nfl": "NFL", "ncaaf": "CFB"}[SPORT]
+
 DATA = pathlib.Path("data")
-STATE = DATA / "nba_state.json"
+STATE = DATA / STATE_NAME
 UA = {"User-Agent": "personal-hoops-picks/1.0 (a few requests per day)"}
 REAL = "https://web.realapp.com"
 REAL_M = "https://mobileweb.realapp.com"
-FEED = REAL + "/games/{}/sport/nba/feed?version=2&view=recent&viewFrame=default"
-BLOCKS = [[24000, 24700]]      # where NBA games were seen; extended when matches show up near the end
+FEED = REAL + "/games/{}/sport/" + SPORT + "/feed?version=2&view=recent&viewFrame=default"
 PER_RUN = 400
 PAUSE = 0.15
 NO_ONE = re.compile(r"^(no ?one|nobody|none|no )", re.I)
@@ -210,7 +228,7 @@ def harvest(games, now):
 
 def poll_info(games, now):
     """Minimum bet and option prices of each upcoming game's spread / total poll (public poll address)."""
-    fp = DATA / "realpolls_n.json"
+    fp = DATA / f"realpolls{SUF}.json"
     try:
         db = json.loads(fp.read_text()) if fp.exists() else {}
     except Exception:
@@ -382,9 +400,9 @@ def main():
         time.sleep(PAUSE)
     games.sort(key=lambda g: g["start"])
     STATE.write_text(json.dumps(state, separators=(",", ":")))
-    (DATA / "schedule_n.json").write_text(json.dumps({"updated": now.isoformat(), "games": games}, separators=(",", ":")))
+    (DATA / f"schedule{SUF}.json").write_text(json.dumps({"updated": now.isoformat(), "games": games}, separators=(",", ":")))
     # final scores for the History tab
-    hp = DATA / "history_n.json"
+    hp = DATA / f"history{SUF}.json"
     try:
         hist = json.loads(hp.read_text()) if hp.exists() else {}
     except Exception:
@@ -399,12 +417,13 @@ def main():
             hg[g["id"]] = {"final": {"away": a, "home": h}}
     hist["updated"] = now.isoformat()
     hp.write_text(json.dumps(hist, separators=(",", ":")))
-    for fn, label in ((espn_box, "espn_box"), (harvest, "harvest"), (poll_info, "poll_info")):
+    steps = ((espn_box, "espn_box"), (harvest, "harvest"), (poll_info, "poll_info")) if EXTRAS else ((poll_info, "poll_info"),)
+    for fn, label in steps:
         try:
             fn(games, now)
         except Exception as e:
             print(f"{label} skipped: {e}")
-    print(f"NBA walked {walked} ids, {len(state['seen'])} known games, {len(games)} in the window "
+    print(f"{LABEL} walked {walked} ids, {len(state['seen'])} known games, {len(games)} in the window "
           f"({sum(1 for g in games if g['spread'] is not None)} with a spread), blocked {blocked}")
 
 
