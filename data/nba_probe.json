@@ -1,72 +1,6 @@
 [
  {
-  "pid": 416950,
-  "post_keys": [
-   "additionalInfo",
-   "avatarSource",
-   "commentCount",
-   "content",
-   "createdAt",
-   "deletedAt",
-   "emojis",
-   "flaggedAt",
-   "gameId",
-   "header",
-   "host",
-   "id",
-   "isRealProOnly",
-   "playId",
-   "pollsLockAt",
-   "sport",
-   "userId"
-  ],
-  "info": {
-   "stat": "assists",
-   "type": "player",
-   "period": 3,
-   "pollId": 416950,
-   "isOverUnder": true,
-   "overUnderAmount": 8.5,
-   "commentsDisabled": false
-  },
-  "results_seen": false,
-  "poll_seen": false
- },
- {
-  "pid": 416952,
-  "post_keys": [
-   "additionalInfo",
-   "avatarSource",
-   "commentCount",
-   "content",
-   "createdAt",
-   "deletedAt",
-   "emojis",
-   "flaggedAt",
-   "gameId",
-   "header",
-   "host",
-   "id",
-   "isRealProOnly",
-   "playId",
-   "pollsLockAt",
-   "sport",
-   "userId"
-  ],
-  "info": {
-   "stat": "rebounds",
-   "type": "player",
-   "period": 3,
-   "pollId": 416952,
-   "isOverUnder": true,
-   "overUnderAmount": 4.5,
-   "commentsDisabled": false
-  },
-  "results_seen": false,
-  "poll_seen": false
- },
- {
-  "pid": 416941,
+  "pid": 417389,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -89,76 +23,10 @@
   "info": {
    "stat": "points",
    "type": "player",
-   "period": 3,
-   "pollId": 416941,
+   "period": 2,
+   "pollId": 417389,
    "isOverUnder": true,
-   "overUnderAmount": 21.5,
-   "commentsDisabled": false
-  },
-  "results_seen": false,
-  "poll_seen": false
- },
- {
-  "pid": 416942,
-  "post_keys": [
-   "additionalInfo",
-   "avatarSource",
-   "commentCount",
-   "content",
-   "createdAt",
-   "deletedAt",
-   "emojis",
-   "flaggedAt",
-   "gameId",
-   "header",
-   "host",
-   "id",
-   "isRealProOnly",
-   "playId",
-   "pollsLockAt",
-   "sport",
-   "userId"
-  ],
-  "info": {
-   "stat": "assists",
-   "type": "player",
-   "period": 3,
-   "pollId": 416942,
-   "isOverUnder": true,
-   "overUnderAmount": 9.5,
-   "commentsDisabled": false
-  },
-  "results_seen": false,
-  "poll_seen": false
- },
- {
-  "pid": 416949,
-  "post_keys": [
-   "additionalInfo",
-   "avatarSource",
-   "commentCount",
-   "content",
-   "createdAt",
-   "deletedAt",
-   "emojis",
-   "flaggedAt",
-   "gameId",
-   "header",
-   "host",
-   "id",
-   "isRealProOnly",
-   "playId",
-   "pollsLockAt",
-   "sport",
-   "userId"
-  ],
-  "info": {
-   "stat": "assists",
-   "type": "player",
-   "period": 3,
-   "pollId": 416949,
-   "isOverUnder": true,
-   "overUnderAmount": 10.5,
+   "overUnderAmount": 28.5,
    "commentsDisabled": false
   },
   "results_seen": false,
