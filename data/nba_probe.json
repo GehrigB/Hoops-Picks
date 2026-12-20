@@ -1,6 +1,6 @@
 [
  {
-  "pid": 417431,
+  "pid": 416422,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -21,45 +21,11 @@
    "userId"
   ],
   "info": {
-   "stat": "assists",
    "type": "player",
-   "period": 3,
-   "pollId": 417431,
-   "isOverUnder": true,
-   "overUnderAmount": 7.5,
-   "commentsDisabled": false
-  },
-  "results_seen": false,
-  "poll_seen": false
- },
- {
-  "pid": 417435,
-  "post_keys": [
-   "additionalInfo",
-   "avatarSource",
-   "commentCount",
-   "content",
-   "createdAt",
-   "deletedAt",
-   "emojis",
-   "flaggedAt",
-   "gameId",
-   "header",
-   "host",
-   "id",
-   "isRealProOnly",
-   "playId",
-   "pollsLockAt",
-   "sport",
-   "userId"
-  ],
-  "info": {
-   "stat": "threePointersMade",
-   "type": "player",
-   "period": 2,
-   "pollId": 417435,
-   "isOverUnder": true,
-   "overUnderAmount": 2.5,
+   "sport": "nba",
+   "gameId": 24279,
+   "pollId": 416422,
+   "isMostStat": true,
    "commentsDisabled": false
   },
   "results_seen": false,
