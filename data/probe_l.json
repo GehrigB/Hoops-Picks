@@ -1,0 +1,34 @@
+[
+ {
+  "pid": 417711,
+  "post_keys": [
+   "additionalInfo",
+   "avatarSource",
+   "commentCount",
+   "content",
+   "createdAt",
+   "deletedAt",
+   "emojis",
+   "flaggedAt",
+   "gameId",
+   "header",
+   "host",
+   "id",
+   "isRealProOnly",
+   "playId",
+   "pollsLockAt",
+   "sport",
+   "userId"
+  ],
+  "info": {
+   "type": "player",
+   "sport": "nfl",
+   "gameId": 19670,
+   "pollId": 417711,
+   "isAnytimePlay": true,
+   "commentsDisabled": false
+  },
+  "results_seen": false,
+  "poll_seen": false
+ }
+]
