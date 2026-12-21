@@ -1,0 +1,34 @@
+[
+ {
+  "pid": 418084,
+  "post_keys": [
+   "additionalInfo",
+   "avatarSource",
+   "commentCount",
+   "content",
+   "createdAt",
+   "deletedAt",
+   "emojis",
+   "flaggedAt",
+   "gameId",
+   "header",
+   "host",
+   "id",
+   "isRealProOnly",
+   "playId",
+   "pollsLockAt",
+   "sport",
+   "userId"
+  ],
+  "info": {
+   "type": "player",
+   "sport": "ncaaf",
+   "gameId": 48311,
+   "pollId": 418084,
+   "isAnytimePlay": true,
+   "commentsDisabled": false
+  },
+  "results_seen": false,
+  "poll_seen": false
+ }
+]
