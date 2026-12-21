@@ -1,6 +1,6 @@
 [
  {
-  "pid": 417829,
+  "pid": 417997,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -23,8 +23,8 @@
   "info": {
    "type": "player",
    "sport": "nfl",
-   "gameId": 19676,
-   "pollId": 417829,
+   "gameId": 19677,
+   "pollId": 417997,
    "isAnytimePlay": true,
    "commentsDisabled": false
   },
