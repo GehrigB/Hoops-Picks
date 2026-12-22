@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v109 (daily picks: how often each player hit the line in his last 20 games)</p>
+<p class="note" id="ver">Page version: v110 (daily picks: NFL and college football chances from each player's own recent games)</p>
 </main>
 
 <script>
@@ -1013,12 +1013,17 @@ let CBT=null,CBN=0;
 function cbMiss(rows){if(!CBT||CBN!==byPlayer.size){CBT={};CBN=byPlayer.size;byPlayer.forEach(g=>g.forEach(r=>{(CBT[r.team]=CBT[r.team]||{})[r.game]=r.date}))}
   const l=rows[rows.length-1];return Object.values(CBT[l.team]||{}).filter(d=>d>l.date).length}
 
-/* NBA and NHL: every player's chance from his own recent games (data/form_X.json, from ESPN's box scores), for when the sportsbooks have no price. */
-let FRM=null,FMC={};
-if(LG==="n"||LG==="h")fetch("data/form"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.teams){FRM=j.teams;FMC={};try{dailyRender()}catch(e){}}}).catch(()=>{});
+/* NBA, NHL and football: every player's chance from his own recent games (data/form_X.json, from ESPN's box scores), for when the sportsbooks have no price. */
+let FRM=null,FMC={};const FB=LG==="l"||LG==="c";
+if(LG==="n"||LG==="h"||FB)fetch("data/form"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.teams){FRM=j.teams;FMC={};try{dailyRender()}catch(e){}}}).catch(()=>{});
 // tuned on December 2026 games. K: minutes of an average player mixed into his own record; a, b: spread around his average (variance = a x mean + b x mean squared)
 const FMS=LG==="h"?{"Shots on goal":{f:p=>p[6],K:50,a:1,b:.1},"Points":{f:p=>p[4]+p[5],K:200,a:1,b:.1},"Goals":{f:p=>p[4],K:300,a:1,b:.05},"Assists":{f:p=>p[5],K:200,a:1,b:.05},"Hits":{f:p=>p[7],K:20,a:1,b:.1},"Saves":{f:p=>p[4],K:500,a:2,b:.04,g:1}}
   :{"Points":{f:p=>p[4],K:50,a:2,b:.08,hc:80},"Rebounds":{f:p=>p[5],K:15,a:1,b:.05},"Assists":{f:p=>p[6],K:15,a:1,b:.05},"3-pointers made":{f:p=>p[7],K:30,a:1,b:.05}};
+// football: K games of his recent carries and catches at the league's usual gain each are mixed into his own average. dl, dr: how fast older games fade in his
+// average and in his carries and catches; sw: weight of last season's games; op: how much the opponent's defense counts; hm: home edge.
+// Tuned on the 2025 season and checked on 2026 games it had not seen (about 3,200 NFL and 10,400 college player-games: closer than the plain last-20 hit rate on every line, and mixing that rate in did not help).
+if(FB)Object.assign(FMS,LG==="l"?{"Rush+Rec yards":{f:p=>p[4]+p[5],K:4,dl:.9,dr:.8,sw:.6,op:1,hm:.02,a:20,b:.15},"Receptions":{f:p=>p[3],K:4,dl:.95,dr:.8,sw:.6,op:.75,hm:.01,a:1.2,b:.1},"Anytime TD":{f:p=>p[6],K:20,dl:.95,dr:.8,sw:.6,op:.5,hm:.02,a:1,b:.3,tc:.036,te:.085}}
+  :{"Rush+Rec yards":{f:p=>p[4]+p[5],K:3,dl:.9,dr:.6,sw:.6,op:1,hm:.02,a:30,b:.1},"Receptions":{f:p=>p[3],K:6,dl:.95,dr:.8,sw:.6,op:.4,hm:0,a:1.2,b:.15},"Anytime TD":{f:p=>p[6],K:12,dl:.95,dr:.7,sw:.6,op:1,hm:.04,a:1,b:.1,tc:.045,te:.1}});
 const lgam=x=>{const c=[76.18009172947146,-86.50532032941677,24.01409824083091,-1.231739572450155,.001208650973866179,-.000005395239384953];let y=x,t=x+5.5,s=1.000000000190015;t-=(x+.5)*Math.log(t);c.forEach(q=>s+=q/++y);return -t+Math.log(2.5066282746310005*s/x)};
 // chance of k or more when a count averages mu with variance v (Poisson, or negative binomial when it swings more than that)
 function cntTail(k,mu,v){mu=Math.max(mu,.01);let s=0;if(v<=mu*1.02){let p=Math.exp(-mu);for(let i=0;i<k;i++){s+=p;p*=mu/(i+1)}return Math.max(0,1-s)}
@@ -1031,12 +1036,26 @@ const fmGoalie=p=>LG==="h"&&p[1]==="G";
 function fmLeague(stat,before){const S=FMS[stat],key=stat+"|"+(before||"");if(FMC[key])return FMC[key];let s=0,mn=0,n=0;const al={};
   Object.values(FRM).forEach(t=>t.m.forEach(m=>{if(before&&m.d>=before)return;let x=0;m.p.forEach(p=>{if(fmGoalie(p)!==!!S.g)return;x+=S.f(p);mn+=p[3]});s+=x;n++;(al[m.v]=al[m.v]||[]).push(x)}));
   return FMC[key]={rate:s/mn,team:s/n,al}}
+// football players: [name, quarterback, carries, catches, rushing yards, receiving yards, non-passing touchdowns, targets]
+function ffLeague(before){const key="ff|"+(before||"");if(FMC[key])return FMC[key];const s={n:0,car:0,rec:0,ry:0,cy:0},al={};
+  Object.values(FRM).forEach(t=>t.m.forEach(m=>{if(before&&m.d>=before)return;s.n++;m.p.forEach(p=>{s.car+=p[2];s.rec+=p[3];s.ry+=p[4];s.cy+=p[5]});(al[m.v]=al[m.v]||[]).push(m)}));
+  Object.keys(al).forEach(v=>al[v]=al[v].sort((a,b)=>a.d<b.d?1:-1).slice(0,12));return FMC[key]={s,al,lg:{}}}
+function ffTeamCands(id,opp,home,stat,k,before){const S=FMS[stat],T=FRM[id];if(!T)return [];const M=(before?T.m.filter(m=>m.d<before):T.m).slice(0,20);if(M.length<4)return [];
+  const L=ffLeague(before),s=L.s,tot=m=>m.p.reduce((x,p)=>x+S.f(p),0);if(L.lg[stat]==null)L.lg[stat]=Object.values(L.al).flat().reduce((x,m)=>x+tot(m),0)/Object.values(L.al).flat().length;
+  const lg=L.lg[stat],a=L.al[opp]||[],of=1+S.op*(((a.reduce((x,m)=>x+tot(m),0)+6*lg)/(a.length+6))/lg-1),now=Math.max(...Object.values(FRM).map(t=>(before?t.m.find(m=>m.d<before):t.m[0])||{s:0}).map(m=>m.s)),P={},cur=M.filter(m=>m.s===now).length;
+  // cur: his team's games this season (from the third one on, players with none of them have left the team)
+  M.forEach((m,i)=>m.p.forEach(p=>{const o=P[p[0]]=P[p[0]]||{name:p[0],s:0,w:0,c:0,r:0,v:0,n:0,miss:i,g:[]},e=m.s===now?1:S.sw,w=e*Math.pow(S.dl,o.n),u=e*Math.pow(S.dr,o.n);
+    o.s+=w*S.f(p);o.w+=w;o.c+=u*p[2];o.r+=u*p[3];o.v+=u;o.n++;o.g.push(S.f(p))}));
+  return Object.values(P).filter(o=>o.n>=4&&!(cur>=3&&o.miss>=cur)).map(o=>{const c=o.c/o.v,r=o.r/o.v,pr=stat==="Receptions"?r:stat==="Anytime TD"?c*S.tc+r*S.te:c*s.ry/s.car+r*s.cy/s.rec;
+    const mu=Math.max(.01,(o.s+S.K*pr)/(o.w+S.K)*of*(home?1+S.hm:1-S.hm));return {name:o.name,n:o.n,v:o.g,miss:o.miss,mu,p:Math.max(.003,Math.min(.97,cntTail(k,mu,S.a*mu+S.b*mu*mu)))}})}
 // one team's players against one opponent: [{name, p, n: his games, miss: how many of the team's latest games he has sat out}]
-function fmTeamCands(id,opp,home,stat,k,before){const S=FMS[stat],T=FRM&&FRM[id];if(!S||!T)return [];const L=fmLeague(stat,before),M=before?T.m.filter(m=>m.d<before):T.m;if(M.length<4)return [];
+function fmTeamCands(id,opp,home,stat,k,before){if(FB)return FRM&&FMS[stat]?ffTeamCands(id,opp,home,stat,k,before):[];const S=FMS[stat],T=FRM&&FRM[id];if(!S||!T)return [];const L=fmLeague(stat,before),M=before?T.m.filter(m=>m.d<before):T.m;if(M.length<4)return [];
   const a=L.al[opp]||[],of=1+(S.g?1:.7)*(((a.reduce((x,y)=>x+y,0)+6*L.team)/(a.length+6))/L.team-1),P={};
   M.forEach((m,i)=>m.p.forEach(p=>{if(fmGoalie(p)!==!!S.g)return;const o=P[p[0]]=P[p[0]]||{name:p[0],s:0,mw:0,ms:0,mv:0,n:0,miss:i};const w=Math.pow(.98,o.n),u=Math.pow(S.g?.95:.85,o.n);o.s+=w*S.f(p);o.mw+=w*p[3];o.ms+=u*p[3];o.mv+=u;o.n++;if(S.f(p)>=k)o.h=(o.h||0)+1}));
   return Object.values(P).filter(o=>o.n>=4).map(o=>{const mu=(o.s+L.rate*S.K)/(o.mw+S.K)*(o.ms/o.mv)*of*(S.g?1:home?1.02:.98);return {name:o.name,n:o.n,miss:o.miss,mu,p:hitMix(Math.max(.003,Math.min(.97,cntTail(k,mu,S.a*mu+S.b*mu*mu))),o.h||0,o.n,S.hc)}})}
-const fmId=s=>{if(!FRM)return null;const f=lsTeam(s),L=Object.entries(FRM),e=L.find(([,t])=>t.n===f)||L.find(([,t])=>teamMatch(t.n,s.name)||teamMatch(s.name,t.n));return e?e[0]:null};
+const fmId=s=>{if(!FRM)return null;if(LG==="c"){const E=Object.entries(FRM),cn=t=>canon(t.l).replace(/^southern miss$/,"southern mississippi"),c=cn({l:s.name}),b=canon(s.abbr);   // "Miami" must not find "Miami (OH)": the whole school name first
+    const e=E.find(([,t])=>cn(t)===c)||E.find(([,t])=>cn(t)===b),m=e?[e]:E.filter(([,t])=>teamMatch(s.name,t.n));return m.length===1?m[0][0]:null}
+  const f=lsTeam(s),L=Object.entries(FRM),e=L.find(([,t])=>t.n===f)||L.find(([,t])=>teamMatch(t.n,s.name)||teamMatch(s.name,t.n));return e?e[0]:null};
 // both teams' players for one game, kept to the names on today's rosters (so a traded player shows up only with his new team)
 function fmCands(x,stat,k){const A=fmId(x.a),H=fmId(x.h);if(!A||!H||!FMS[stat])return null;const on=new Set(ROS?dsRoster(x,true).map(dsK):[]);
   const o=[...fmTeamCands(A,H,0,stat,k),...fmTeamCands(H,A,1,stat,k)];return on.size?o.filter(p=>on.has(dsK(p.name))):o}
@@ -1053,7 +1072,7 @@ const plKarma=(l,sd,mx)=>PLZ.reduce((a,z)=>a+plPay(Math.min(mx*1.15,Math.exp(l+z
 const plSig=(v,k,star)=>v.length?{l1:v[0]>=k?1:0,l3:v.slice(0,3).filter(x=>x>=k).length/3,hot:Math.log(1+avg(v.slice(0,2))/Math.max(.3,avg(v))),star:Math.log(1+star)}:null;   // v: his games in this stat, newest first
 // each player's games in one stat: {key: {v, star}}. before: only games before that day
 function plGames(stat,before){const out=new Map(),put=(n,v,star)=>{const k=LG==="f"?fcListed(dsK(n)):dsK(n),o=out.get(k);if(v.length&&(!o||v.length>o.v.length))out.set(k,{v,star})};
-  if((LG==="n"||LG==="h")&&FRM&&FMS[stat]){const f=FMS[stat].f;Object.values(FRM).forEach(t=>{const P={};t.m.forEach(m=>{if(!before||m.d<before)m.p.forEach(p=>{if(fmGoalie(p)===!!FMS[stat].g)(P[p[0]]=P[p[0]]||[]).push(p)})});
+  if((LG==="n"||LG==="h"||FB)&&FRM&&FMS[stat]){const f=FMS[stat].f;Object.values(FRM).forEach(t=>{const P={};t.m.forEach(m=>{if(!before||m.d<before)m.p.forEach(p=>{if(fmGoalie(p)===!!FMS[stat].g)(P[p[0]]=P[p[0]]||[]).push(p)})});
     Object.entries(P).forEach(([n,a])=>put(n,a.map(f),avg(a.map(p=>LG==="n"?p[4]:p[4]+p[5]))))})}
   else if(LG==="f"&&FCT&&FCIX[stat]){const ix=FCIX[stat];Object.values(FCT).forEach(t=>{const P={};t.m.forEach(m=>{if(!before||m.d<before)m.p.forEach(p=>(P[p[0]]=P[p[0]]||[]).push(p))});
     Object.entries(P).forEach(([n,a])=>put(n,a.filter(p=>p[ix]>=0).map(p=>p[ix]),avg(a.map(p=>p[3]+p[4]))))})}
@@ -1129,8 +1148,8 @@ function dsCands(po,games){const out=new Map(),now=Date.now(),nGames=games.lengt
       return}
     const d=DSPR[x.id],has=d&&d.stats&&Object.keys(d.stats).length,st=has&&d.stats[po.stat];
     if(DSMK[po.stat]&&st){Object.values(st).forEach(a=>{const p=nbHit(po.stat,po.k,a.rows);add(x,a.n,p,a.rows.length+" book"+(a.rows.length>1?"s":""))});return}
-    // no sportsbook price for this stat (NBA and NHL): his own recent games
-    const fm=fmCands(x,po.stat,po.k);if(fm){fm.forEach(o=>add(x,o.name,o.p,"his last "+o.n+" games",{fb:!has&&!!DSMK[po.stat],miss:FMS[po.stat].g?0:o.miss}));return}
+    // no sportsbook price for this stat (NBA, NHL and football): his own recent games
+    const fm=fmCands(x,po.stat,po.k);if(fm){fm.forEach(o=>add(x,o.name,o.p,"his last "+o.n+" games",{fb:!has&&!!DSMK[po.stat],miss:FMS[po.stat].g?0:o.miss,v:o.v}));return}
     // no game history either: his hit rate in Real's past daily polls (at least 2 of them), from the players the books list,
     // or with no prices at all (often the day before), from the healthy players on the two teams' rosters
     const names=has?[...new Set(Object.values(d.stats).flatMap(s=>Object.values(s).map(a=>a.n)))]:dsRoster(x);
