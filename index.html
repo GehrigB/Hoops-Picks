@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v108 (daily picks: a placement projection learned from Real's past results)</p>
+<p class="note" id="ver">Page version: v109 (daily picks: how often each player hit the line in his last 20 games)</p>
 </main>
 
 <script>
@@ -918,7 +918,7 @@ async function dsProps(){
 let FCAVG=null,FCTN={};
 function fcfReset(){FCAVG=null;FCTN={}}
 const fcGrp=p=>/^G/.test(p)?"G":/^SUB|^$/.test(p)?null:/^(DM|CM|AM|LM|RM|M)/.test(p)?"M":/^(CD|CB|LB|RB|D|LWB|RWB|SW)/.test(p)?"D":"F";
-const FCIX={"Goals":3,"Assists":4,"Chances created":5,"Saves":6},FCSUBW=.35;   // a sub counts as about a third of a match
+const FCIX={"Goals":3,"Assists":4,"Chances created":5,"Saves":6},FCHC={"Goals":80,"Chances created":40,"Saves":40},FCSUBW=.35;   // a sub counts as about a third of a match
 // how many matches of the average player at his position are mixed into his own record (more = more cautious), tuned on December 2026 matches
 const FCK={"Goals":20,"Assists":14,"Chances created":7,"Saves":12};
 const FCESPN={"internazionale":"inter milan","athletic club":"athletic bilbao","fc cologne":"fc koln","stade rennais":"rennes","1 fc union berlin":"union berlin","afc bournemouth":"bournemouth","hamburg sv":"hamburger sv","mainz":"fsv mainz 05","sporting cp":"sporting lisbon","red bull new york":"new york red bulls"};
@@ -941,10 +941,10 @@ function fcfTeam(T,opp,stat,k,goals){   // [{name,p,n}] for one team against one
   fac=Math.max(.6,Math.min(1.7,fac));if(stat==="Chances created")fac=Math.sqrt(fac);   // chances move less than goals do
   const P={};let sw=0;
   T.m.forEach((m,i)=>{const w=Math.pow(.95,i),v=Math.pow(.75,i);sw+=v;m.p.forEach(p=>{const o=P[p[0]]=P[p[0]]||{name:p[0],u:0,s:0,st:0,sb:0,n:0,g:{}};
-    o.n++;if(p[2])o.st+=v;else o.sb+=v;const q=fcGrp(p[1]);if(q)o.g[q]=(o.g[q]||0)+1;if(p[ix]<0)return;const e=w*(p[2]?1:FCSUBW);o.u+=e;o.s+=w*p[ix]})});
+    o.n++;if(p[2])o.st+=v;else o.sb+=v;const q=fcGrp(p[1]);if(q)o.g[q]=(o.g[q]||0)+1;if(p[ix]<0)return;(o.v=o.v||[]).push(p[ix]);o.c=(o.c||0)+1;if(p[ix]>=k)o.h=(o.h||0)+1;const e=w*(p[2]?1:FCSUBW);o.u+=e;o.s+=w*p[ix]})});
   return Object.values(P).map(o=>{const q=(Object.entries(o.g).sort((a,b)=>b[1]-a[1])[0]||["M"])[0];if((stat==="Saves")!==(q==="G"))return null;
     const a=A.g[q],pr=a?a[ix]/((ix===5?a[7]:a[0])||1):0,K=FCK[stat],l=(o.s+K*pr)/(o.u+K)*fac;
-    return {name:o.name,n:o.n,p:o.st/sw*fcTail(k,l)+o.sb/sw*fcTail(k,l*FCSUBW)}}).filter(o=>o&&o.p>.01)}
+    return {name:o.name,n:o.n,v:o.v,p:hitMix(o.st/sw*fcTail(k,l)+o.sb/sw*fcTail(k,l*FCSUBW),o.h||0,o.c||0,(o.c||0)>=4?FCHC[stat]:0)}}).filter(o=>o&&o.p>.01)}
 // Real and ESPN sometimes spell a player differently: use the one listed player with the same ending and first letter
 function fcListed(key){if(DSPL[key]||key.length<5)return key;const c=Object.keys(DSPL).filter(k=>k[0]===key[0]&&fcSame(k,key));return c.length===1?c[0]:key}
 function fcfCands(x,stat,k){const g=x.g,H=fcTeam(g.h),W=fcTeam(g.a);let m=null;try{m=fcModel(g)}catch(e){}
@@ -1018,11 +1018,15 @@ let FRM=null,FMC={};
 if(LG==="n"||LG==="h")fetch("data/form"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.teams){FRM=j.teams;FMC={};try{dailyRender()}catch(e){}}}).catch(()=>{});
 // tuned on December 2026 games. K: minutes of an average player mixed into his own record; a, b: spread around his average (variance = a x mean + b x mean squared)
 const FMS=LG==="h"?{"Shots on goal":{f:p=>p[6],K:50,a:1,b:.1},"Points":{f:p=>p[4]+p[5],K:200,a:1,b:.1},"Goals":{f:p=>p[4],K:300,a:1,b:.05},"Assists":{f:p=>p[5],K:200,a:1,b:.05},"Hits":{f:p=>p[7],K:20,a:1,b:.1},"Saves":{f:p=>p[4],K:500,a:2,b:.04,g:1}}
-  :{"Points":{f:p=>p[4],K:50,a:2,b:.08},"Rebounds":{f:p=>p[5],K:15,a:1,b:.05},"Assists":{f:p=>p[6],K:15,a:1,b:.05},"3-pointers made":{f:p=>p[7],K:30,a:1,b:.05}};
+  :{"Points":{f:p=>p[4],K:50,a:2,b:.08,hc:80},"Rebounds":{f:p=>p[5],K:15,a:1,b:.05},"Assists":{f:p=>p[6],K:15,a:1,b:.05},"3-pointers made":{f:p=>p[7],K:30,a:1,b:.05}};
 const lgam=x=>{const c=[76.18009172947146,-86.50532032941677,24.01409824083091,-1.231739572450155,.001208650973866179,-.000005395239384953];let y=x,t=x+5.5,s=1.000000000190015;t-=(x+.5)*Math.log(t);c.forEach(q=>s+=q/++y);return -t+Math.log(2.5066282746310005*s/x)};
 // chance of k or more when a count averages mu with variance v (Poisson, or negative binomial when it swings more than that)
 function cntTail(k,mu,v){mu=Math.max(mu,.01);let s=0;if(v<=mu*1.02){let p=Math.exp(-mu);for(let i=0;i<k;i++){s+=p;p*=mu/(i+1)}return Math.max(0,1-s)}
   const r=mu*mu/(v-mu),q=r/(r+mu);for(let i=0;i<k;i++)s+=Math.exp(lgam(i+r)-lgam(r)-lgam(i+1)+r*Math.log(q)+i*Math.log(1-q));return Math.max(0,1-s)}
+// pull a chance toward how often he really reached the line: S = how many games the model's own chance is worth (no S: leave it alone).
+// Tested on about 90,000 December 2026 predictions: it helped soccer goals, chances created and saves, and NBA points a little. In the other NBA stats,
+// NHL and college it made no difference or made things worse (the model already uses the same games), so there the count is only shown on the card.
+const hitMix=(p,h,n,S)=>S?(h+S*p)/(n+S):p;
 const fmGoalie=p=>LG==="h"&&p[1]==="G";
 function fmLeague(stat,before){const S=FMS[stat],key=stat+"|"+(before||"");if(FMC[key])return FMC[key];let s=0,mn=0,n=0;const al={};
   Object.values(FRM).forEach(t=>t.m.forEach(m=>{if(before&&m.d>=before)return;let x=0;m.p.forEach(p=>{if(fmGoalie(p)!==!!S.g)return;x+=S.f(p);mn+=p[3]});s+=x;n++;(al[m.v]=al[m.v]||[]).push(x)}));
@@ -1030,8 +1034,8 @@ function fmLeague(stat,before){const S=FMS[stat],key=stat+"|"+(before||"");if(FM
 // one team's players against one opponent: [{name, p, n: his games, miss: how many of the team's latest games he has sat out}]
 function fmTeamCands(id,opp,home,stat,k,before){const S=FMS[stat],T=FRM&&FRM[id];if(!S||!T)return [];const L=fmLeague(stat,before),M=before?T.m.filter(m=>m.d<before):T.m;if(M.length<4)return [];
   const a=L.al[opp]||[],of=1+(S.g?1:.7)*(((a.reduce((x,y)=>x+y,0)+6*L.team)/(a.length+6))/L.team-1),P={};
-  M.forEach((m,i)=>m.p.forEach(p=>{if(fmGoalie(p)!==!!S.g)return;const o=P[p[0]]=P[p[0]]||{name:p[0],s:0,mw:0,ms:0,mv:0,n:0,miss:i};const w=Math.pow(.98,o.n),u=Math.pow(S.g?.95:.85,o.n);o.s+=w*S.f(p);o.mw+=w*p[3];o.ms+=u*p[3];o.mv+=u;o.n++}));
-  return Object.values(P).filter(o=>o.n>=4).map(o=>{const mu=(o.s+L.rate*S.K)/(o.mw+S.K)*(o.ms/o.mv)*of*(S.g?1:home?1.02:.98);return {name:o.name,n:o.n,miss:o.miss,mu,p:Math.max(.003,Math.min(.97,cntTail(k,mu,S.a*mu+S.b*mu*mu)))}})}
+  M.forEach((m,i)=>m.p.forEach(p=>{if(fmGoalie(p)!==!!S.g)return;const o=P[p[0]]=P[p[0]]||{name:p[0],s:0,mw:0,ms:0,mv:0,n:0,miss:i};const w=Math.pow(.98,o.n),u=Math.pow(S.g?.95:.85,o.n);o.s+=w*S.f(p);o.mw+=w*p[3];o.ms+=u*p[3];o.mv+=u;o.n++;if(S.f(p)>=k)o.h=(o.h||0)+1}));
+  return Object.values(P).filter(o=>o.n>=4).map(o=>{const mu=(o.s+L.rate*S.K)/(o.mw+S.K)*(o.ms/o.mv)*of*(S.g?1:home?1.02:.98);return {name:o.name,n:o.n,miss:o.miss,mu,p:hitMix(Math.max(.003,Math.min(.97,cntTail(k,mu,S.a*mu+S.b*mu*mu))),o.h||0,o.n,S.hc)}})}
 const fmId=s=>{if(!FRM)return null;const f=lsTeam(s),L=Object.entries(FRM),e=L.find(([,t])=>t.n===f)||L.find(([,t])=>teamMatch(t.n,s.name)||teamMatch(s.name,t.n));return e?e[0]:null};
 // both teams' players for one game, kept to the names on today's rosters (so a traded player shows up only with his new team)
 function fmCands(x,stat,k){const A=fmId(x.a),H=fmId(x.h);if(!A||!H||!FMS[stat])return null;const on=new Set(ROS?dsRoster(x,true).map(dsK):[]);
@@ -1052,9 +1056,17 @@ function plGames(stat,before){const out=new Map(),put=(n,v,star)=>{const k=LG===
   if((LG==="n"||LG==="h")&&FRM&&FMS[stat]){const f=FMS[stat].f;Object.values(FRM).forEach(t=>{const P={};t.m.forEach(m=>{if(!before||m.d<before)m.p.forEach(p=>{if(fmGoalie(p)===!!FMS[stat].g)(P[p[0]]=P[p[0]]||[]).push(p)})});
     Object.entries(P).forEach(([n,a])=>put(n,a.map(f),avg(a.map(p=>LG==="n"?p[4]:p[4]+p[5]))))})}
   else if(LG==="f"&&FCT&&FCIX[stat]){const ix=FCIX[stat];Object.values(FCT).forEach(t=>{const P={};t.m.forEach(m=>{if(!before||m.d<before)m.p.forEach(p=>(P[p[0]]=P[p[0]]||[]).push(p))});
-    Object.entries(P).forEach(([n,a])=>put(n,a.map(p=>Math.max(0,p[ix])),avg(a.map(p=>p[3]+p[4]))))})}
+    Object.entries(P).forEach(([n,a])=>put(n,a.filter(p=>p[ix]>=0).map(p=>p[ix]),avg(a.map(p=>p[3]+p[4]))))})}
   else if((LG==="m"||LG==="w")&&STATF[stat]&&!before)byPlayer.forEach(g=>{if(g.length)put(g[g.length-1].player,g.map(STATF[stat]).reverse(),avg(g.map(r=>r.pts)))});
   return out}
+// how often he reached a line in his last 20 games (from ESPN's box scores), and in his last 5: {h, n, h5, n5}
+let L20C={};
+function dsL20(key,stat,k,pid,own){const out=v=>{if(!v||v.length<3)return null;v=v.slice(0,20);const c=a=>a.filter(x=>x>=k).length;return {h:c(v),n:v.length,h5:c(v.slice(0,5)),n5:Math.min(5,v.length)}};
+  if(own)return out(own);   // soccer: the games the model used, from his own team
+  if(pid&&byPlayer.get(pid)&&STATF[stat])return out(byPlayer.get(pid).slice(-20).map(STATF[stat]).reverse());   // college: by his id, since two players can share a name
+  const id=[stat,byPlayer.size,FRM?1:0,FCT?Object.keys(FCT).length:0,Object.keys(DSPL).length].join("|");
+  if(!L20C[stat]||L20C[stat].id!==id||L20C[stat].fct!==FCT)L20C[stat]={id,fct:FCT,m:plGames(stat)};
+  const g=L20C[stat].m.get(key);return out(g&&g.v)}
 // college game logs carry the world-time date (evening games show the next day): find each game's real day from who played when
 function plDays(){const prev=d=>new Date(new Date(d).getTime()-864e5).toISOString().slice(0,10),gp={},out={},first=Object.keys(DST.days).sort()[0];
   byPlayer.forEach(g=>g.forEach(r=>{if(r.date>=first)(gp[r.game]=gp[r.game]||{d:r.date,p:[]}).p.push(dsK(r.player))}));
@@ -1113,7 +1125,7 @@ function dsCands(po,games){const out=new Map(),now=Date.now(),nGames=games.lengt
         if(!m.err)add(x,pl.name,m.p,env?"model":"model, no lines",{pid:pl.pid,team:tm,miss:cbMiss(rows)})});return}
     if(LG==="f"){const pp=FCPP[x.id],kind=po.stat==="Goals"?"goal":po.stat==="Assists"?"assist":null;
       if(pp&&kind&&po.k===1&&pp[kind])Object.values(pp[kind]).forEach(a=>add(x,a.n,a.p,"books"));
-      else fcfCands(x,po.stat,po.k).forEach(o=>add(x,o.name,o.p,"his last "+o.n+" match"+(o.n>1?"es":"")));
+      else fcfCands(x,po.stat,po.k).forEach(o=>add(x,o.name,o.p,"his last "+o.n+" match"+(o.n>1?"es":""),{v:o.v}));
       return}
     const d=DSPR[x.id],has=d&&d.stats&&Object.keys(d.stats).length,st=has&&d.stats[po.stat];
     if(DSMK[po.stat]&&st){Object.values(st).forEach(a=>{const p=nbHit(po.stat,po.k,a.rows);add(x,a.n,p,a.rows.length+" book"+(a.rows.length>1?"s":""))});return}
@@ -1169,7 +1181,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
   if(games.length)polls.forEach(po=>{const rs=closed?[]:dsCands(po,games);rs.slice(0,8).forEach(r=>chk.set(r.gid,games.find(x=>x.id===r.gid)));if(rs.length)dsLog(po,rs[0],rs.length,lock);const logged=PLOG["ds|"+day+"|"+po.stat];
     html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":po.posted?"(Real's line)":po.carried?"(your last line; not posted yet)":`(not posted yet: Real's line from ${po.from?po.from.slice(5).replace("-","/"):"its usual post"})`}</span>`;
     if(closed){html+=logged?`<div><small>Closed. Our pick: <b>${esc(logged.name)}</b> (${(logged.p*100).toFixed(0)}% to hit, ~${logged.pts} karma if he hits). Graded once tonight's results are saved.</small></div>`:'<div class="empty"><small>Closed.</small></div>'}
-    else if(rs.length)html+=(rs[0].fb?`<div><small class="empty">No sportsbook prices for these games yet, so these come from each player's own recent games. They switch to the sportsbooks once you load prices.</small></div>`:"")+rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${new Date(r.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · <span class="${r.live.s==="ok"?"pos":"empty"}">${r.live.s==="ok"?"✓ ":""}${esc(r.live.t)}</span> · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:"not in Real's lists yet, so his popularity is guessed from his hit chance"}${r.sat?` (left out ${r.sat} poll${r.sat>1?"s":""} he sat out)`:""} → ${r.lo?`projected ${dsOrd(Math.round(r.place))} (likely ${dsOrd(Math.round(r.lo))} to ${dsOrd(Math.round(r.hi))})`:`about ${r.place?dsOrd(Math.round(r.place)):"?"}`} · ~${Math.round(r.pts)} karma · EV ${r.ev.toFixed(1)}</small></div>`).join("")+
+    else if(rs.length)html+=(rs[0].fb?`<div><small class="empty">No sportsbook prices for these games yet, so these come from each player's own recent games. They switch to the sportsbooks once you load prices.</small></div>`:"")+rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${new Date(r.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · <span class="${r.live.s==="ok"?"pos":"empty"}">${r.live.s==="ok"?"✓ ":""}${esc(r.live.t)}</span> · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${(x=>x?`<b>${po.k}+ in ${x.h} of his last ${x.n}</b>${x.n>5?` (${x.h5} of last ${x.n5})`:""} · `:"")(dsL20(r.key,po.stat,po.k,r.pid,r.v))}${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:"not in Real's lists yet, so his popularity is guessed from his hit chance"}${r.sat?` (left out ${r.sat} poll${r.sat>1?"s":""} he sat out)`:""} → ${r.lo?`projected ${dsOrd(Math.round(r.place))} (likely ${dsOrd(Math.round(r.lo))} to ${dsOrd(Math.round(r.hi))})`:`about ${r.place?dsOrd(Math.round(r.place)):"?"}`} · ~${Math.round(r.pts)} karma · EV ${r.ev.toFixed(1)}</small></div>`).join("")+
       (rs.left.length&&rs.left[0].p>=rs[0].p*.6?`<div class="empty"><small>Left out for now: ${rs.left.filter(r=>r.p>=rs[0].p*.6).slice(0,5).map(r=>`${esc(r.name)} (${esc(r.live.t)})`).join(", ")}.</small></div>`:"");
     else html+=`<div class="empty"><small>${PRO?(games.some(x=>DSPR[x.id])&&games.every(x=>!DSPR[x.id]||!Object.keys(DSPR[x.id].stats||{}).length)?"The sportsbooks have not posted player prices for these games yet (they usually do the day of the games). Press Load player prices again later.":DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"No recent matches saved for these teams yet.":"No players found yet: the player data or schedule is still loading."}</small></div>`;
     html+=`</div>`});
