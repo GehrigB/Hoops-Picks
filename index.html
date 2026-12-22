@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v98 (daily stat polls: Tomorrow option, history fixes)</p>
+<p class="note" id="ver">Page version: v99 (daily stat polls use the lines Real posted)</p>
 </main>
 
 <script>
@@ -782,6 +782,9 @@ function dsIndex(){DSI={};DSPL={};
     const rows=po.r.map(x=>({key:dsK(x[1]),name:x[1],place:x[0],votes:x[2],hit:!!x[3],share:x[2]/v}));
     (DSI[q.stat]=DSI[q.stat]||[]).push({day:d,t:po.t,stat:q.stat,k:q.k,v,rows,hits:rows.filter(r=>r.hit).length});
     rows.forEach(r=>(DSPL[r.key]=DSPL[r.key]||[]).push({day:d,stat:q.stat,k:q.k,share:r.share,place:r.place,hit:r.hit}))}))}
+let DLN={days:{}};
+const dlnLoad=()=>fetch("data/dlines"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{const ch=j&&j.days&&JSON.stringify(j.days)!==JSON.stringify(DLN.days);if(j&&j.days)DLN=j;if(ch)try{dailyRender()}catch(e){}}).catch(()=>{});
+dlnLoad();setInterval(dlnLoad,15*6e4);   // Real posts the next day's lines in the morning: pick them up without a reload
 fetch("data/dstats"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{DST=j&&j.days?j:{days:{}};dsIndex();
   try{dailyRender()}catch(e){}try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}).catch(()=>{DST={days:{}}});
 // how popular a player will be: his share of the votes in past daily polls (same stat counts most, recent days more),
@@ -806,10 +809,17 @@ const DSDEF={n:[["Points",22],["Assists",6],["Rebounds",5],["3-pointers made",3]
 // today's polls: the stats of Real's last post with its lines (Real changes the lines every day, so each one can be edited)
 let DSOFF=0;   // daily card: 0 = today, 1 = tomorrow
 const dsDay=off=>dayKey(new Date(Date.now()+(off==null?DSOFF:off)*864e5));
-function dsPolls(day){day=day||dsDay();let base=DSDEF[LG]||DSDEF.m;
-  const days=Object.keys((DST&&DST.days)||{}).sort(),last=days[days.length-1];
-  if(last){const ps=(DST.days[last].polls||[]).map(p=>dsParseT(p.t)).filter(Boolean);if(ps.length)base=ps.map(p=>[p.stat,p.k])}
-  const ov=DSL[day]||{};return base.map(([stat,k])=>({stat,k:ov[stat]!=null?ov[stat]:k,edited:ov[stat]!=null,day}))}
+// the day's polls: Real's posted lines (data/dlines_X.json, read as soon as Real posts them, usually a day ahead);
+// before the post is up, the newest lines known (yours if you set newer ones), marked as not posted yet
+function dsPolls(day){day=day||dsDay();let base=DSDEF[LG]||DSDEF.m,from=null,posted=false;
+  const parse=a=>(a||[]).map(t=>dsParseT(typeof t==="string"?t:t.t)).filter(Boolean).map(p=>[p.stat,p.k]);
+  const pd=DLN&&DLN.days&&DLN.days[day];
+  if(pd&&parse(pd.polls).length){base=parse(pd.polls);posted=true;from=day}
+  else{const known=[...Object.keys((DLN&&DLN.days)||{}).map(d=>[d,DLN.days[d].polls]),...Object.keys((DST&&DST.days)||{}).map(d=>[d,DST.days[d].polls])].filter(x=>x[0]<day&&parse(x[1]).length).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+    const last=known[known.length-1];if(last){base=parse(last[1]);from=last[0]}}
+  let ov=DSL[day]||{},carried=false;
+  if(!posted&&!Object.keys(ov).length){const ed=Object.keys(DSL).filter(d=>d<day&&(!from||d>=from)&&Object.keys(DSL[d]||{}).length).sort().pop();if(ed){ov=DSL[ed];carried=true}}
+  return base.map(([stat,k])=>{const e=ov[stat]!=null&&(!carried||!posted);return {stat,k:e?ov[stat]:k,edited:e&&!carried,carried:e&&carried,posted,from,day}})}
 // today's games: [{id,a,h,start}] (a and h are {name,abbr})
 function dsGames(day){day=day||dsDay();
   if(LG==="f")return Object.values(FCG||{}).filter(g=>dayKey(new Date(g.dt))===day).map(g=>({id:g.id,a:{name:g.a,abbr:g.a},h:{name:g.h,abbr:g.h},start:new Date(g.dt).getTime(),g}));
@@ -895,12 +905,12 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
   const now=Date.now(),day=dsDay(),games=dsGames(day),lock=games.length?Math.min(...games.map(x=>x.start)):null,polls=dsPolls(day),TW=DSOFF?"tomorrow":"today";
   const nd=Object.keys((DST&&DST.days)||{}).length,closed=lock!=null&&lock<=now;
   let html=`<div class="tabs" style="margin:0 0 8px"><button type="button" class="dsday${DSOFF?"":" on"}" data-o="0">Today</button><button type="button" class="dsday${DSOFF?" on":""}" data-o="1">Tomorrow</button></div>`+
-    (DSOFF?`<p class="sub" style="font-size:12px;margin:0 0 6px">Tomorrow's polls are not posted yet: these use Real's last lines (set tomorrow's once Real posts them) and the prices out so far. The picks keep updating until the polls close, and History keeps the last one.</p>`:"")+
+    (DSOFF?`<p class="sub" style="font-size:12px;margin:0 0 6px">${polls.length&&polls[0].posted?"Tomorrow's polls are posted, so these are Real's lines.":"Tomorrow's polls are not posted yet: these use the newest lines known until Real posts them (the page picks them up by itself)."} The picks use the prices out so far and keep updating until the polls close; History keeps the last one.</p>`:"")+
     `<p class="sub" style="font-size:12px;margin:0 0 6px">${nd?`Using Real's results from <b>${nd}</b> day${nd>1?"s":""} of daily polls`+(DST.updated?` (saved ${new Date(DST.updated).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})})`:"")+".":"No daily results from Real saved yet for this sport, so places are rough guesses."} `+
     (games.length?`${games.length} game${games.length>1?"s":""} ${TW}; the polls ${closed?"closed":"close"} at the first one (${new Date(lock).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}${closed?"":", in "+dlLeft(lock-now)}).`:`No games ${TW}`+(DSOFF?" listed yet.":"."))+
     ((PRO||LG==="f")&&OKEY&&!closed&&games.length?` <button type="button" id="dsload">Load player prices</button>`:PRO&&!OKEY?" Add your odds key in Today's games to load the sportsbooks' player prices.":"")+`</p>`;
   if(games.length)polls.forEach(po=>{const rs=closed?[]:dsCands(po,games);if(rs.length)dsLog(po,rs[0],rs.length,lock);const logged=PLOG["ds|"+day+"|"+po.stat];
-    html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":"(Real's last line, check "+(DSOFF?"tomorrow's once posted":"today's")+")"}</span>`;
+    html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":po.posted?"(Real's line)":po.carried?"(your last line; not posted yet)":`(not posted yet: Real's line from ${po.from?po.from.slice(5).replace("-","/"):"its usual post"})`}</span>`;
     if(closed){html+=logged?`<div><small>Closed. Our pick: <b>${esc(logged.name)}</b> (${(logged.p*100).toFixed(0)}% to hit, ~${logged.pts} karma if he hits). Graded once tonight's results are saved.</small></div>`:'<div class="empty"><small>Closed.</small></div>'}
     else if(rs.length)html+=rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${new Date(r.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:"hardly picked in Real's lists"} → about ${r.place?dsOrd(Math.round(r.place)):"?"} · ~${Math.round(r.pts)} karma · EV ${r.ev.toFixed(1)}</small></div>`).join("");
     else html+=`<div class="empty"><small>${PRO?(DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"Needs today's player prices (loaded with the match odds).":"No players found yet: the player data or schedule is still loading."}</small></div>`;
