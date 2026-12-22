@@ -25,12 +25,16 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./tools/fetch_fc_form.ps1
+      - name: Download NBA and NHL players' recent games from ESPN
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/fetch_form.ps1
       - name: Save changes
         if: ${{ always() }}
         run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
-          for f in data/played*.json; do [ -e "$f" ] && git add "$f"; done
+          for f in data/played*.json data/form*.json; do [ -e "$f" ] && git add "$f"; done
           git diff --cached --quiet || git commit -m "Update game history"
           for i in 1 2 3 4 5; do
             git pull --rebase && git push && break
