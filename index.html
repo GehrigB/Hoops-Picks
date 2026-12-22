@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v102 (daily picks without sportsbook prices: Real's past polls and team rosters)</p>
+<p class="note" id="ver">Page version: v103 (daily picks: popularity guessed from hit chance for players Real's lists have not shown yet)</p>
 </main>
 
 <script>
@@ -793,9 +793,13 @@ fetch("data/dstats"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.
 // how popular a player will be: his share of the votes in past daily polls (same stat counts most, recent days more),
 // pulled toward the share of a player hardly anyone picks. Players who never show up in Real's lists get that small share.
 const DSPRIOR=0.0015;
-function dsShare(key,stat){const h=DSPL[key];if(!h||!h.length)return {s:DSPRIOR,n:0,places:[]};const t0=new Date(dayKey(new Date())).getTime();
+function dsShare(key,stat,prior){prior=prior||DSPRIOR;const h=DSPL[key];if(!h||!h.length)return {s:prior,n:0,places:[]};const t0=new Date(dayKey(new Date())).getTime();
   let ws=0,wt=0;h.forEach(x=>{const w=Math.pow(.88,Math.max(0,(t0-new Date(x.day).getTime())/864e5))*(x.stat===stat?1:.35);ws+=w*x.share;wt+=w});
   const same=h.filter(x=>x.stat===stat);return {s:(ws+.4*DSPRIOR)/(wt+.4),n:same.length,places:same.map(x=>x.place)}}
+// the crowd piles onto the likeliest hitters: the share of votes the n-th most picked player usually gets in this stat's polls,
+// used as the starting guess for the player with the n-th best hit chance today (before Real's lists show his own popularity)
+function dsRankShare(stat,n){const L=(DSI[stat]||[]).slice(-10);if(!L.length)return DSPRIOR;
+  const a=L.map(P=>P.rows[n]?P.rows[n].share:DSPRIOR).sort((x,y)=>x-y);return Math.max(DSPRIOR,a[Math.floor(a.length/2)])}
 // karma if he hits: replay his expected share against Real's last polls on this stat (each one's real spread of votes)
 function dsPayAt(s,stat){let L=(DSI[stat]||[]).slice(-10);if(L.length<3)L=Object.values(DSI).flat().slice(-20);
   if(!L.length)return {pay:s>.05?60:s>.02?150:200,place:null};
@@ -893,7 +897,8 @@ function dsCands(po,games){const out=new Map(),now=Date.now();
     const names=has?[...new Set(Object.values(d.stats).flatMap(s=>Object.values(s).map(a=>a.n)))]:dsRoster(x);
     names.forEach(n=>{const e=dsEmp(dsK(n),po.stat,po.k);if(e&&e.n>=2)add(x,n,e.p,"Real's past polls ("+e.n+")"+(has?"":", no sportsbook prices yet"),{fb:!has})})});
   const rows=[...out.values()];
-  rows.forEach(r=>{const sh=dsShare(r.key,po.stat),py=dsPayAt(sh.s,po.stat);r.share=sh.s;r.hist=sh.n;r.places=sh.places;r.place=py.place;r.pts=py.pay;r.ev=r.p*r.pts});
+  rows.sort((a,b)=>b.p-a.p);   // value = hit chance x karma if he hits (a miss costs nothing); his popularity sets the karma
+  rows.forEach((r,i)=>{const sh=dsShare(r.key,po.stat,dsRankShare(po.stat,i)),py=dsPayAt(sh.s,po.stat);r.share=sh.s;r.hist=sh.n;r.places=sh.places;r.place=py.place;r.pts=py.pay;r.ev=r.p*r.pts});
   return rows.sort((a,b)=>b.ev-a.ev)}
 function dsLog(po,t,n,lock){try{const k="ds|"+po.day+"|"+po.stat,old=PLOG[k],r3=x=>Math.round(x*1000)/1000;
   if(old&&lock<=Date.now())return;   // the poll has closed: keep the pick you saw
@@ -933,7 +938,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
   if(games.length)polls.forEach(po=>{const rs=closed?[]:dsCands(po,games);if(rs.length)dsLog(po,rs[0],rs.length,lock);const logged=PLOG["ds|"+day+"|"+po.stat];
     html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":po.posted?"(Real's line)":po.carried?"(your last line; not posted yet)":`(not posted yet: Real's line from ${po.from?po.from.slice(5).replace("-","/"):"its usual post"})`}</span>`;
     if(closed){html+=logged?`<div><small>Closed. Our pick: <b>${esc(logged.name)}</b> (${(logged.p*100).toFixed(0)}% to hit, ~${logged.pts} karma if he hits). Graded once tonight's results are saved.</small></div>`:'<div class="empty"><small>Closed.</small></div>'}
-    else if(rs.length)html+=(rs[0].fb?`<div><small class="empty">No sportsbook prices for these games yet, so these come from each player's hit rate and usual place in Real's past daily polls. They switch to the sportsbooks once you load prices.</small></div>`:"")+rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${new Date(r.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:"hardly picked in Real's lists"} → about ${r.place?dsOrd(Math.round(r.place)):"?"} · ~${Math.round(r.pts)} karma · EV ${r.ev.toFixed(1)}</small></div>`).join("");
+    else if(rs.length)html+=(rs[0].fb?`<div><small class="empty">No sportsbook prices for these games yet, so these come from each player's hit rate and usual place in Real's past daily polls. They switch to the sportsbooks once you load prices.</small></div>`:"")+rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${new Date(r.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:"not in Real's lists yet, so his popularity is guessed from his hit chance"} → about ${r.place?dsOrd(Math.round(r.place)):"?"} · ~${Math.round(r.pts)} karma · EV ${r.ev.toFixed(1)}</small></div>`).join("");
     else html+=`<div class="empty"><small>${PRO?(games.some(x=>DSPR[x.id])&&games.every(x=>!DSPR[x.id]||!Object.keys(DSPR[x.id].stats||{}).length)?"The sportsbooks have not posted player prices for these games yet (they usually do the day of the games). Press Load player prices again later.":DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"Needs today's player prices (loaded with the match odds).":"No players found yet: the player data or schedule is still loading."}</small></div>`;
     html+=`</div>`});
   // recent results straight from Real: how deep the hitters went, and how our logged picks did
