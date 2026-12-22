@@ -21,6 +21,10 @@ jobs:
       - name: Download who played and who sat out from ESPN box scores
         shell: pwsh
         run: ./tools/fetch_played.ps1
+      - name: Download soccer players' recent matches from ESPN
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/fetch_fc_form.ps1
       - name: Save changes
         if: ${{ always() }}
         run: |
