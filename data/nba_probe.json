@@ -1,6 +1,6 @@
 [
  {
-  "pid": 418165,
+  "pid": 416783,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -21,11 +21,11 @@
    "userId"
   ],
   "info": {
-   "stat": "points",
    "type": "player",
-   "period": 2,
-   "pollId": 418165,
-   "isHeadToHead": true,
+   "sport": "nba",
+   "gameId": 24295,
+   "pollId": 416783,
+   "isMostStat": true,
    "commentsDisabled": false
   },
   "results_seen": false,
