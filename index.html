@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v106 (daily picks: sharper value, and a live check that each player is active and playing)</p>
+<p class="note" id="ver">Page version: v107 (daily picks: the number of games that day now shapes the karma guess in every sport)</p>
 </main>
 
 <script>
@@ -825,11 +825,22 @@ function dsShare(key,stat,prior){prior=prior||DSPRIOR;const all=DSPL[key]||[],h=
 function dsRankShare(stat,n){const L=(DSI[stat]||[]).slice(-10);if(!L.length)return DSPRIOR;
   const a=L.map(P=>P.rows[n]?P.rows[n].share:DSPRIOR).sort((x,y)=>x-y);return Math.max(DSPRIOR,a[Math.floor(a.length/2)])}
 // karma if he hits: replay his expected share against Real's last polls on this stat (each one's real spread of votes)
-// a night with fewer games has fewer players to spread the votes, so everyone places higher up the list (how much, tuned per sport on past polls)
-const DSSLATE={n:.5,h:.3,f:.3}[LG]||0;
+// more games = more players to spread the votes over = a longer list, so the same player lands further down it (and pays more); fewer games, the reverse.
+// [strength on a bigger night than the past poll, on a smaller one], tuned on Dec 14-20 polls. College: even a small night has plenty of players, so
+// only bigger nights count. Football and women's college have no poll history to tune on yet: they borrow the NBA's and the men's numbers.
+const DSSLATE={n:[.5,.5],h:[.3,.3],f:[.3,.3],l:[.5,.5],c:[.5,.5],m:[.7,0],w:[.7,0]}[LG]||[0,0];
+// games on a past poll day: from the saved game history, else ESPN's scoreboard (football and women's college; kept in this browser)
+let DSGC={};try{DSGC=JSON.parse(localStorage.getItem(LK("hp-dsgc"))||"{}")||{}}catch(e){}
+const dsGameN=day=>(PLY&&PLY[day]&&PLY[day].g)||DSGC[day]||0;
+let dsGcBusy=false;
+async function dsGameCounts(){const P={l:"football/nfl",c:"football/college-football",w:"basketball/womens-college-basketball"}[LG];if(!P||dsGcBusy)return;
+  const need=Object.keys((DST&&DST.days)||{}).sort().slice(-14).filter(d=>!dsGameN(d));if(!need.length)return;dsGcBusy=true;let ch=false;
+  for(const d of need){try{const r=await fetch(ESPNB+P+"/scoreboard?limit=400"+(LG==="c"?"&groups=80":LG==="w"?"&groups=50":"")+"&dates="+d.replace(/-/g,""));if(r.ok){const n=((await r.json()).events||[]).length;if(n){DSGC[d]=n;ch=true}}}catch(e){}}
+  dsGcBusy=false;if(ch){try{localStorage.setItem(LK("hp-dsgc"),JSON.stringify(DSGC))}catch(e){}try{dailyRender()}catch(e){}}}
+const dsSlate=(games,day)=>{const g=dsGameN(day),R=g&&games?games/g:1;return Math.pow(R,DSSLATE[R>1?0:1])};
 function dsPayAt(s,stat,games){let L=(DSI[stat]||[]).slice(-10);if(L.length<3)L=Object.values(DSI).flat().slice(-20);
   if(!L.length)return {pay:s>.05?60:s>.02?150:200,place:null};
-  let tp=0,tq=0;L.forEach(P=>{const g=PLY&&PLY[P.day]&&PLY[P.day].g,f=DSSLATE&&g&&games?Math.pow(games/g,DSSLATE):1,pl=P.rows.filter(r=>r.share>s+1e-9).length*f+1;tq+=pl;tp+=pl<=20?10*pl:200+(pl-20)});return {pay:tp/L.length,place:tq/L.length}}
+  let tp=0,tq=0;L.forEach(P=>{const f=dsSlate(games,P.day),pl=P.rows.filter(r=>r.share>s+1e-9).length*f+1;tq+=pl;tp+=pl<=20?10*pl:200+(pl-20)});return {pay:tp/L.length,place:tq/L.length}}
 // hit chance from Real's own results, for stats with no sportsbook market (hockey hits, soccer chances created and saves):
 // a hit at a higher line counts as a hit here, a miss at a lower line as a miss, shrunk toward how often listed players hit
 function dsEmp(key,stat,k){const L=DSI[stat]||[];let bh=0,bn=0;L.forEach(P=>{const w=Math.abs(P.k-k)<1?1:.3;bh+=w*P.hits;bn+=w*(P.np==null?P.rows.length:P.np)});
@@ -1027,7 +1038,7 @@ function fmCands(x,stat,k){const A=fmId(x.a),H=fmId(x.h);if(!A||!H||!FMS[stat])r
   const o=[...fmTeamCands(A,H,0,stat,k),...fmTeamCands(H,A,1,stat,k)];return on.size?o.filter(p=>on.has(dsK(p.name))):o}
 
 // every player who could be picked for one poll, with his chance to hit and where he would place
-function dsCands(po,games){const out=new Map(),now=Date.now();
+function dsCands(po,games){const out=new Map(),now=Date.now(),nGames=games.length;   // the whole day's games, also when only some have lines
   // college: once the sportsbooks have lines, keep to games they price (small-school games Real leaves out have none)
   if(!PRO&&LG!=="f"&&ODDS){const lined=games.filter(x=>findOdds(x.g));if(lined.length)games=lined}
   const add=(x,name,p,src,extra)=>{if(p==null||!(p>0))return;const key=LG==="f"?fcListed(dsK(name)):dsK(name),o=out.get(key);if(o&&o.p>=p)return;out.set(key,Object.assign({key,name,p,src,gid:x.id,a:x.a,h:x.h,start:x.start},extra||{}))};
@@ -1053,7 +1064,7 @@ function dsCands(po,games){const out=new Map(),now=Date.now();
   const gx=new Map(games.map(x=>[x.id,x])),all=[...out.values()];all.forEach(r=>r.live=lsStatus(r,gx.get(r.gid),po.stat));
   const rows=all.filter(r=>r.live.s==="ok"||r.live.s==="?"),left=all.filter(r=>r.live.s==="out"||r.live.s==="wait").sort((a,b)=>b.p-a.p);
   rows.sort((a,b)=>b.p-a.p);   // value = hit chance x karma if he hits (a miss costs nothing); his popularity sets the karma
-  rows.forEach((r,i)=>{const sh=dsShare(r.key,po.stat,dsRankShare(po.stat,i)),py=dsPayAt(sh.s,po.stat,games.length);r.share=sh.s;r.hist=sh.n;r.places=sh.places;r.sat=sh.sat;r.place=py.place;r.pts=py.pay;r.ev=r.p*r.pts});
+  rows.forEach((r,i)=>{const sh=dsShare(r.key,po.stat,dsRankShare(po.stat,i)),py=dsPayAt(sh.s,po.stat,nGames);r.share=sh.s;r.hist=sh.n;r.places=sh.places;r.sat=sh.sat;r.place=py.place;r.pts=py.pay;r.ev=r.p*r.pts});
   rows.sort((a,b)=>(a.live.done?1:0)-(b.live.done?1:0)||b.ev-a.ev);rows.left=left;return rows}
 function dsLog(po,t,n,lock){try{const k="ds|"+po.day+"|"+po.stat,old=PLOG[k],r3=x=>Math.round(x*1000)/1000;
   if(old&&lock<=Date.now())return;   // the poll has closed: keep the pick you saw
@@ -1098,7 +1109,9 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
       (rs.left.length&&rs.left[0].p>=rs[0].p*.6?`<div class="empty"><small>Left out for now: ${rs.left.filter(r=>r.p>=rs[0].p*.6).slice(0,5).map(r=>`${esc(r.name)} (${esc(r.live.t)})`).join(", ")}.</small></div>`:"");
     else html+=`<div class="empty"><small>${PRO?(games.some(x=>DSPR[x.id])&&games.every(x=>!DSPR[x.id]||!Object.keys(DSPR[x.id].stats||{}).length)?"The sportsbooks have not posted player prices for these games yet (they usually do the day of the games). Press Load player prices again later.":DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"No recent matches saved for these teams yet.":"No players found yet: the player data or schedule is still loading."}</small></div>`;
     html+=`</div>`});
-  if(!closed&&games.length){setTimeout(()=>lsCheck(day,[...chk.values()].filter(Boolean),lock),50);
+  if(!closed&&games.length){dsGameCounts();const gc=Object.keys((DST&&DST.days)||{}).sort().slice(-10).map(dsGameN).filter(Boolean),ga=gc.length?avg(gc):0,gr=ga?games.length/ga:1;
+    if(ga&&(gr>1.25||gr<.8))html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${gr>1?"Bigger":"Smaller"} day than usual: ${games.length} game${games.length>1?"s":""}, against about ${Math.round(ga)} on recent poll days. ${gr>1?"Votes spread over more players, so the same player usually lands further down the list and pays more.":DSSLATE[1]?"Votes bunch up on fewer players, so everyone usually lands higher on the list and pays less.":"Even small college days have plenty of players, so the places hardly change."} The karma guesses include this.</p>`;
+    setTimeout(()=>lsCheck(day,[...chk.values()].filter(Boolean),lock),50);
     const pt=games.map(x=>DSPR[x.id]&&Object.keys(DSPR[x.id].stats||{}).length?DSPR[x.id].ts:0).filter(Boolean),po=pt.length?Math.min(...pt):0;
     html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Player status is checked live while this page is open: every 5 minutes, every 2 in the last hour. Anyone out, questionable or not on Real's list for the game is left out until that changes, so look again just before the polls close.${po&&now-po>36e5?` Player prices are from ${new Date(po).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}: load them again close to the first game.`:""}</p>`}
   // recent results straight from Real: how deep the hitters went, and how our logged picks did
