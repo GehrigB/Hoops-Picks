@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v97 (daily stat polls in every sport, built on Real's own results)</p>
+<p class="note" id="ver">Page version: v98 (daily stat polls: Tomorrow option, history fixes)</p>
 </main>
 
 <script>
@@ -804,12 +804,14 @@ const DSDEF={n:[["Points",22],["Assists",6],["Rebounds",5],["3-pointers made",3]
   l:[["Rush+Rec yards",80],["Receptions",4],["Anytime TD",1]],c:[["Rush+Rec yards",80],["Receptions",4],["Anytime TD",1]],
   f:[["Goals",1],["Assists",1],["Chances created",2],["Saves",4]],m:[["Points",15],["Assists",6],["Rebounds",5]],w:[["Points",15],["Assists",5],["Rebounds",8]]};
 // today's polls: the stats of Real's last post with its lines (Real changes the lines every day, so each one can be edited)
-function dsPolls(){const day=dayKey(new Date());let base=DSDEF[LG]||DSDEF.m;
+let DSOFF=0;   // daily card: 0 = today, 1 = tomorrow
+const dsDay=off=>dayKey(new Date(Date.now()+(off==null?DSOFF:off)*864e5));
+function dsPolls(day){day=day||dsDay();let base=DSDEF[LG]||DSDEF.m;
   const days=Object.keys((DST&&DST.days)||{}).sort(),last=days[days.length-1];
   if(last){const ps=(DST.days[last].polls||[]).map(p=>dsParseT(p.t)).filter(Boolean);if(ps.length)base=ps.map(p=>[p.stat,p.k])}
   const ov=DSL[day]||{};return base.map(([stat,k])=>({stat,k:ov[stat]!=null?ov[stat]:k,edited:ov[stat]!=null,day}))}
 // today's games: [{id,a,h,start}] (a and h are {name,abbr})
-function dsGames(){const day=dayKey(new Date());
+function dsGames(day){day=day||dsDay();
   if(LG==="f")return Object.values(FCG||{}).filter(g=>dayKey(new Date(g.dt))===day).map(g=>({id:g.id,a:{name:g.a,abbr:g.a},h:{name:g.h,abbr:g.h},start:new Date(g.dt).getTime(),g}));
   return ((SCHED&&SCHED.games)||[]).filter(g=>dayKey(new Date(g.start))===day).map(g=>({id:g.id,a:g.away,h:g.home,start:new Date(g.start).getTime(),g}))}
 // sportsbook player props for the whole day's slate (pro leagues), The Odds API market for each daily stat
@@ -822,10 +824,10 @@ let dsBusy=false;
 async function dsProps(){
   if(LG==="f"){FCDSALL=true;try{await fcPlayerPrices()}catch(e){}return}
   if(!PRO||!OKEY||!ODDS||dsBusy)return;
-  const now=Date.now(),W=getW(),want=[...new Set(dsPolls().map(p=>DSMK[p.stat]).filter(Boolean))].sort();if(!want.length)return;
+  const now=Date.now(),W=getW(),want=[...new Set(dsPolls(dsDay()).map(p=>DSMK[p.stat]).filter(Boolean))].sort();if(!want.length)return;
   if(ODDS.left!=null&&parseFloat(ODDS.left)<40)return;   // keep a reserve of credits
   Object.keys(DSPR).forEach(k=>{if(now-DSPR[k].ts>2*864e5)delete DSPR[k]});
-  const todo=dsGames().filter(x=>x.start>now&&x.g&&nbEvent(x.g)&&(!DSPR[x.id]||now-DSPR[x.id].ts>3*36e5||want.some(m=>!DSPR[x.id].asked.includes(m))));
+  const todo=dsGames(dsDay()).filter(x=>x.start>now&&x.g&&nbEvent(x.g)&&(!DSPR[x.id]||now-DSPR[x.id].ts>3*36e5||want.some(m=>!DSPR[x.id].asked.includes(m))));
   if(!todo.length)return;dsBusy=true;
   $("ostat").textContent=`Loading player prices for ${todo.length} games for the daily polls…`;let got=0,fail=0,left=null,cost=0;
   try{for(const x of todo){const e=nbEvent(x.g);
@@ -869,20 +871,36 @@ function dsLog(po,t,n,lock){try{const k="ds|"+po.day+"|"+po.stat,old=PLOG[k],r3=
   if(old){const f=x=>JSON.stringify([x.key,x.k,x.p,x.pts,x.ev,x.n]);if(f(old)===f(e))return}
   PLOG[k]=e;savePLOG()}catch(x){}}
 // grading from Real's own list: hit or miss and his real place (a player nobody picked is not on the list, so his box score decides)
-function dsResult(e){const day=dayKey(new Date(e.start)),P=(DSI[e.stat]||[]).find(P=>P.day===day&&P.k===e.k);if(!P)return null;
-  const r=P.rows.find(x=>x.key===(e.key||dsK(e.name)));if(r)return {res:r.hit?"W":"L",v:r.hit?"hit":"missed",place:r.place};
-  const b=e.gid&&LG!=="f"?ppResult(e):null;return b?Object.assign(b,{place:P.rows.length+1}):null}
+function dsResult(e){const day=dayKey(new Date(e.start)),L=(DSI[e.stat]||[]).filter(P=>P.day===day),P=L.find(P=>P.k===e.k)||L[0];if(!P)return null;
+  // the poll you voted in is Real's, so if our line was off, Real's line decides
+  const r=P.rows.find(x=>x.key===(e.key||dsK(e.name)));if(r)return {res:r.hit?"W":"L",v:r.hit?"hit":"missed",place:r.place,k:P.k};
+  const b=e.gid&&LG!=="f"?ppResult(P.k===e.k?e:Object.assign({},e,{k:P.k})):null;return b?Object.assign(b,{place:P.rows.length+1,k:P.k}):null}
+// the daily picks on their own, for the FC history (which has no player-poll table of its own)
+function dsHistSection(){const all=Object.values(PLOG||{}).filter(e=>e.ds&&perOk(e)),it=[];let pend=0;if(!all.length)return "";
+  all.forEach(e=>{const r=dsResult(e);if(!r){pend++;return}it.push({e,r,a:dsActual(e,r),date:dayKey(new Date(e.start))})});it.sort((x,y)=>x.date<y.date?-1:1);
+  const kar=i=>i.r.res==="W"?Math.round(i.a.pts):0,line=(n,a)=>{const w=a.filter(x=>x.r.res==="W").length;return `<tr><td><b>${esc(n)}</b></td><td>${a.length}</td><td>${w}</td><td>${a.length?(w/a.length*100).toFixed(1)+"%":"–"}</td><td>${a.length?(a.reduce((s,x)=>s+kar(x),0)/a.length).toFixed(1):"–"}</td><td><span class="pos">+${a.reduce((s,x)=>s+kar(x),0)}</span></td></tr>`};
+  let h=`<h3 style="margin:18px 0 4px">Daily stat polls</h3><p class="note">${all.length} daily picks logged, ${it.length} graded from Real's results list, ${pend} waiting on that night's results.</p>`;
+  if(it.length)h+=`<div class="wrap"><table><thead><tr><th></th><th>Picks</th><th>Hits</th><th>Hit %</th><th>Karma per pick</th><th>Karma</th></tr></thead><tbody>${[...new Set(it.map(i=>i.e.stat))].map(s=>line(s,it.filter(i=>i.e.stat===s))).join("")}${line("All daily",it)}</tbody></table></div>`+
+    `<div class="wrap" style="margin-top:8px"><table><thead><tr><th>Date</th><th>Poll</th><th>Pick</th><th>Hit chance</th><th>Result</th><th>Place</th><th>Karma</th></tr></thead><tbody>`+
+    it.slice(-30).reverse().map(i=>`<tr><td>${i.date}</td><td>${esc(dsLabel(i.e.stat,i.r.k||i.e.k))}</td><td>${esc(i.e.name)}</td><td>${(i.e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'}</td><td>${i.a.place?"#"+i.a.place:"–"}</td><td>${i.r.res==="W"?'<span class="pos">+'+Math.round(i.a.pts)+"</span>":"0"}</td></tr>`).join("")+`</tbody></table></div>`;
+  return h}
 const dsActual=(e,r)=>({pts:r&&r.place?dsPay(r.place):e.pts,place:r&&r.place||null,est:!(r&&r.place)});
 const dsOrd=n=>n+(n%100>=11&&n%100<=13?"th":["th","st","nd","rd"][n%10]||"th");
 const dlLeft=ms=>{const m=Math.max(0,Math.round(ms/6e4));return m>=60?Math.floor(m/60)+"h "+(m%60)+"m":m+"m"};
+// log one day's picks without drawing them (so today keeps being tracked while you look at tomorrow)
+function dsLogDay(day){const games=dsGames(day),now=Date.now();if(!games.length)return;const lock=Math.min(...games.map(x=>x.start));if(lock<=now)return;
+  dsPolls(day).forEach(po=>{const rs=dsCands(po,games);if(rs.length)dsLog(po,rs[0],rs.length,lock)})}
 function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
-  const now=Date.now(),day=dayKey(new Date()),games=dsGames(),lock=games.length?Math.min(...games.map(x=>x.start)):null,polls=dsPolls();
+  if(DSOFF)try{dsLogDay(dsDay(0))}catch(e){}
+  const now=Date.now(),day=dsDay(),games=dsGames(day),lock=games.length?Math.min(...games.map(x=>x.start)):null,polls=dsPolls(day),TW=DSOFF?"tomorrow":"today";
   const nd=Object.keys((DST&&DST.days)||{}).length,closed=lock!=null&&lock<=now;
-  let html=`<p class="sub" style="font-size:12px;margin:0 0 6px">${nd?`Using Real's results from <b>${nd}</b> day${nd>1?"s":""} of daily polls`+(DST.updated?` (saved ${new Date(DST.updated).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})})`:"")+".":"No daily results from Real saved yet for this sport, so places are rough guesses."} `+
-    (games.length?`${games.length} game${games.length>1?"s":""} today; the polls ${closed?"closed":"close"} at the first one (${new Date(lock).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}${closed?"":", in "+dlLeft(lock-now)}).`:"No games today.")+
+  let html=`<div class="tabs" style="margin:0 0 8px"><button type="button" class="dsday${DSOFF?"":" on"}" data-o="0">Today</button><button type="button" class="dsday${DSOFF?" on":""}" data-o="1">Tomorrow</button></div>`+
+    (DSOFF?`<p class="sub" style="font-size:12px;margin:0 0 6px">Tomorrow's polls are not posted yet: these use Real's last lines (set tomorrow's once Real posts them) and the prices out so far. The picks keep updating until the polls close, and History keeps the last one.</p>`:"")+
+    `<p class="sub" style="font-size:12px;margin:0 0 6px">${nd?`Using Real's results from <b>${nd}</b> day${nd>1?"s":""} of daily polls`+(DST.updated?` (saved ${new Date(DST.updated).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})})`:"")+".":"No daily results from Real saved yet for this sport, so places are rough guesses."} `+
+    (games.length?`${games.length} game${games.length>1?"s":""} ${TW}; the polls ${closed?"closed":"close"} at the first one (${new Date(lock).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}${closed?"":", in "+dlLeft(lock-now)}).`:`No games ${TW}`+(DSOFF?" listed yet.":"."))+
     ((PRO||LG==="f")&&OKEY&&!closed&&games.length?` <button type="button" id="dsload">Load player prices</button>`:PRO&&!OKEY?" Add your odds key in Today's games to load the sportsbooks' player prices.":"")+`</p>`;
   if(games.length)polls.forEach(po=>{const rs=closed?[]:dsCands(po,games);if(rs.length)dsLog(po,rs[0],rs.length,lock);const logged=PLOG["ds|"+day+"|"+po.stat];
-    html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":"(Real's last line, check today's)"}</span>`;
+    html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":"(Real's last line, check "+(DSOFF?"tomorrow's once posted":"today's")+")"}</span>`;
     if(closed){html+=logged?`<div><small>Closed. Our pick: <b>${esc(logged.name)}</b> (${(logged.p*100).toFixed(0)}% to hit, ~${logged.pts} karma if he hits). Graded once tonight's results are saved.</small></div>`:'<div class="empty"><small>Closed.</small></div>'}
     else if(rs.length)html+=rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${new Date(r.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:"hardly picked in Real's lists"} → about ${r.place?dsOrd(Math.round(r.place)):"?"} · ~${Math.round(r.pts)} karma · EV ${r.ev.toFixed(1)}</small></div>`).join("");
     else html+=`<div class="empty"><small>${PRO?(DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"Needs today's player prices (loaded with the match odds).":"No players found yet: the player data or schedule is still loading."}</small></div>`;
@@ -896,7 +914,8 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
   b.innerHTML=html;
   b.querySelectorAll(".dsline").forEach(i=>i.onchange=()=>{const v=parseInt(i.value);const o=DSL[day]=DSL[day]||{};if(v>0)o[i.dataset.st]=v;else delete o[i.dataset.st];
     Object.keys(DSL).forEach(d=>{if(d<dayKey(new Date(Date.now()-7*864e5)))delete DSL[d]});try{localStorage.setItem(LK("hp-dsl"),JSON.stringify(DSL))}catch(e){}dailyRender()});
-  const lb=$("dsload");if(lb)lb.onclick=()=>{lb.disabled=true;dsProps()}}
+  const lb=$("dsload");if(lb)lb.onclick=()=>{lb.disabled=true;dsProps()};
+  b.querySelectorAll(".dsday").forEach(x=>x.onclick=()=>{DSOFF=+x.dataset.o;dailyRender()})}
 async function dailySync(){}   // the old college-only poll list is gone: daily polls now come from Real's results files
 setInterval(()=>{try{if(!$("tab-psp").hidden)dailyRender()}catch(e){}},60000);
 function ppFindPlayer(g,name){const q=name.trim().toLowerCase();if(!q)return null;
@@ -1254,14 +1273,14 @@ function renderHistPlayers(body,info,inC){
   const kar=i=>i.r.res==="W"?Math.round(i.a.pts):0;
   const sum=arr=>{const w=arr.filter(x=>x.r.res==="W").length;return {n:arr.length,w,pct:arr.length?(w/arr.length*100).toFixed(1)+"%":"–",k:arr.reduce((a,x)=>a+kar(x),0),ek:arr.reduce((a,x)=>a+(x.e.ev||0),0)}};
   const line=(n,arr)=>{const t=sum(arr);return `<tr><td><b>${esc(n)}</b></td><td>${t.n}</td><td>${t.w}</td><td>${t.pct}</td><td>${t.n?(t.k/t.n).toFixed(1):"–"}</td><td>${t.n?(t.ek/t.n).toFixed(1):"–"}</td><td><span class="pos">+${t.k}</span></td></tr>`};
-  const stats=[...new Set(items.map(i=>i.e.stat))];
-  let html=`<h3 style="margin:8px 0 4px">Player stat picks</h3><div class="wrap"><table><thead><tr><th></th><th>Picks</th><th>Hits</th><th>Hit %</th><th>Karma per pick</th><th>Expected per pick</th><th>Karma</th></tr></thead><tbody>${stats.map(st=>line(st,items.filter(i=>i.e.stat===st))).join("")}${line("All",items)}</tbody></table></div>`;
+  const grp=i=>i.e.ds?"Daily "+dsLabel(i.e.stat,1).replace(/^\d+\+ /,""):"Game poll: "+i.e.stat,stats=[...new Set(items.map(grp))].sort(),dly=items.filter(i=>i.e.ds),gam=items.filter(i=>!i.e.ds);
+  let html=`<h3 style="margin:8px 0 4px">Player stat picks</h3><div class="wrap"><table><thead><tr><th></th><th>Picks</th><th>Hits</th><th>Hit %</th><th>Karma per pick</th><th>Expected per pick</th><th>Karma</th></tr></thead><tbody>${stats.map(st=>line(st,items.filter(i=>grp(i)===st))).join("")}${dly.length&&gam.length?line("All daily polls",dly)+line("All game polls",gam):""}${line("All",items)}</tbody></table></div>`;
   const days={};items.forEach(i=>{const d=days[i.date]=days[i.date]||[];d.push(i)});
   html+=`<h3 style="margin:18px 0 4px">By day</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Picks</th><th>Hits</th><th>Karma</th></tr></thead><tbody>`+
     Object.keys(days).sort().reverse().slice(0,30).map(k=>{const t=sum(days[k]);return `<tr><td>${k}</td><td>${t.n}</td><td>${t.w}</td><td><span class="pos">+${t.k}</span></td></tr>`}).join("")+`</tbody></table></div>`;
   const ab=t=>t.abbr||t.name;
   html+=`<h3 style="margin:18px 0 4px">Recent picks</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Poll</th><th>Pick</th><th>Hit chance</th><th>Result</th><th>Place</th><th>Karma</th></tr></thead><tbody>`+
-    items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${esc((STSHORT[e.stat]||e.stat)+(ANYTIME(e.stat)?"":" "+e.k+"+"))}</td><td>${esc(e.name)}</td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.r.v}</small></td><td>${i.a.place?"#"+i.a.place:"<small>~#"+Math.round(i.a.pts/10)+" est.</small>"}</td><td>${i.r.res==="W"?'<span class="pos">+'+Math.round(i.a.pts)+"</span>":"0"}</td></tr>`}).join("")+`</tbody></table></div>`;
+    items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${e.ds?"whole day":esc(ab(e.a))+" @ "+esc(ab(e.h))}</td><td>${e.ds?"Daily "+esc(dsLabel(e.stat,i.r.k||e.k)):esc((STSHORT[e.stat]||e.stat)+(ANYTIME(e.stat)?"":" "+e.k+"+"))}</td><td>${esc(e.name)}</td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.e.ds?"":i.r.v}</small></td><td>${i.a.place?"#"+i.a.place:"<small>~#"+Math.round(i.a.pts/10)+" est.</small>"}</td><td>${i.r.res==="W"?'<span class="pos">+'+Math.round(i.a.pts)+"</span>":"0"}</td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html+placeTracker();wireTracker()}
 function renderHist(){
   if(LG==="f"){try{fcHist()}catch(e){}return}
@@ -1963,7 +1982,7 @@ function fcHist(){
   all.forEach(e=>{const f=FCFIN[e.gid];if(!f){pend++;return}rows.push({e,f,res:fcGrade(e,f),date:dayKey(new Date(e.start))})});
   rows.sort((x,y)=>new Date(x.e.start)-new Date(y.e.start));
   info.textContent=`Showing ${perLabel()}. ${all.length} FC picks logged, ${rows.length} finished, ${pend} waiting on a final score. Picks are frozen at the last update before kickoff. Karma counts a win as the stake times the odds (Bet 100 wins 100 at even money and loses 100; a 0 bet counts as 10 on a win and loses nothing). Real shows no odds on totals or both-teams-score, so those pay even money. Finals come from Real's match feed, so keep the page open around the end of matches or paste the day's list again.`;
-  if(!rows.length){body.innerHTML='<p class="empty">Nothing for '+perLabel()+' yet. Picks are logged when matches are on screen before kickoff.</p>'+placeTracker();wireTracker();return}
+  if(!rows.length){body.innerHTML='<p class="empty">Nothing for '+perLabel()+' yet. Picks are logged when matches are on screen before kickoff.</p>'+dsHistSection()+placeTracker();wireTracker();return}
   const k=r=>r.res==="W"?Math.round((r.e.bb?100:10)*payM(r.e.ao)*10)/10:r.res==="L"?(r.e.bb?-100:0):0;   // a win pays the stake times the odds; a 0 bet counts as 10 on a win
   const rec=a=>{const w=a.filter(x=>x.res==="W").length,l=a.filter(x=>x.res==="L").length;return `${w}-${l}`+(w+l?` (${(w/(w+l)*100).toFixed(1)}%)`:"")};
   const unit=u=>{u=Math.round(u*10)/10;return `<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`};
@@ -1978,7 +1997,7 @@ function fcHist(){
     html+=`<h3 style="margin:18px 0 4px">Player polls (a pick is not a bet; a miss costs nothing)</h3><div class="wrap"><table><thead><tr><th></th><th>Graded</th><th>Hits</th><th>Hit %</th><th>Karma</th></tr></thead><tbody>${line2("Anytime goal",pi.filter(x=>x.e.kind==="pgoal"))}${line2("Anytime assist",pi.filter(x=>x.e.kind==="passist"))}</tbody></table></div><p class="note">${pl.length} player picks logged, ${pi.length} graded, ${pp} waiting on the final or the scorer list.</p>`}
   html+=`<h3 style="margin:18px 0 4px">Last 40 picks</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Match</th><th>Final</th><th>Poll</th><th>Pick</th><th>Chance</th><th>Bet</th><th>Result</th></tr></thead><tbody>`+
    rows.slice(-40).reverse().map(x=>`<tr><td>${x.date}</td><td>${esc(x.e.a.abbr)} @ ${esc(x.e.h.abbr)}</td><td>${x.f.a}–${x.f.h}</td><td>${N[x.e.kind]}</td><td>${esc(pk(x.e))}</td><td>${(x.e.bp*100).toFixed(1)}%</td><td>${x.e.bb?"Bet 100":"Bet "+(x.e.mn||0)}</td><td>${c(x.res)}</td></tr>`).join("")+`</tbody></table></div>`;
-  body.innerHTML=html+placeTracker();wireTracker()}
+  body.innerHTML=html+dsHistSection()+placeTracker();wireTracker()}
 async function fcOdds(){
   if(!OKEY){$("ostat").textContent="Paste your Odds API key first.";return}
   const keyD=[0,1,2].map(n=>dayKey(new Date(Date.now()+n*864e5)));
