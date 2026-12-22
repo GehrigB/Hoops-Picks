@@ -1,0 +1,35 @@
+name: Update rosters
+
+on:
+  schedule:
+    - cron: "0 15 * * *"   # about 7am Pacific
+    - cron: "0 22 * * *"   # about 2pm Pacific, for late injury news
+  workflow_dispatch:        # run by hand from the Actions tab
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-updates      # one data job at a time, so pushes don't collide
+  cancel-in-progress: false
+
+jobs:
+  rosters:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download NBA, NHL and NFL rosters from ESPN
+        shell: pwsh
+        run: ./tools/fetch_rosters.ps1
+      - name: Save changes
+        if: ${{ always() }}
+        run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          for f in data/rosters*.json; do [ -e "$f" ] && git add "$f"; done
+          git diff --cached --quiet || git commit -m "Update rosters"
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && break
+            sleep 5
+          done
