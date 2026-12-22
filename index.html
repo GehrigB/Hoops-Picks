@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v100 (player estimates: last 20 games, recent ones weighted more)</p>
+<p class="note" id="ver">Page version: v101 (Tomorrow's daily picks: player prices for tomorrow's games)</p>
 </main>
 
 <script>
@@ -833,28 +833,38 @@ const DSMK=LG==="h"?{"Shots on goal":"player_shots_on_goal","Points":"player_poi
   :{"Points":"player_points","Rebounds":"player_rebounds","Assists":"player_assists","3-pointers made":"player_threes"};
 const DSKIND=Object.fromEntries(Object.entries(DSMK).map(([k,v])=>[v,k]));
 let DSPR={};try{DSPR=JSON.parse(localStorage.getItem(LK("hp-dspr"))||"{}")||{}}catch(e){}
-let dsBusy=false;
+let dsBusy=false,DSEV=null;
+// the sportsbook event for a game: from the last odds load, else from the free events list (tomorrow's games are often not in the odds load yet)
+const dsEvent=g=>{if(!g)return null;const m=e=>(teamMatch(g.home.name,e.home_team)||teamMatch(e.home_team,g.home.name))&&(teamMatch(g.away.name,e.away_team)||teamMatch(e.away_team,g.away.name));
+  return nbEvent(g)||(DSEV&&DSEV.events.find(m))||null};
 async function dsProps(){
   if(LG==="f"){FCDSALL=true;try{await fcPlayerPrices()}catch(e){}return}
   if(!PRO||!OKEY||!ODDS||dsBusy)return;
   const now=Date.now(),W=getW(),want=[...new Set(dsPolls(dsDay()).map(p=>DSMK[p.stat]).filter(Boolean))].sort();if(!want.length)return;
   if(ODDS.left!=null&&parseFloat(ODDS.left)<40)return;   // keep a reserve of credits
   Object.keys(DSPR).forEach(k=>{if(now-DSPR[k].ts>2*864e5)delete DSPR[k]});
-  const todo=dsGames(dsDay()).filter(x=>x.start>now&&x.g&&nbEvent(x.g)&&(!DSPR[x.id]||now-DSPR[x.id].ts>3*36e5||want.some(m=>!DSPR[x.id].asked.includes(m))));
-  if(!todo.length)return;dsBusy=true;
-  $("ostat").textContent=`Loading player prices for ${todo.length} games for the daily polls…`;let got=0,fail=0,left=null,cost=0;
-  try{for(const x of todo){const e=nbEvent(x.g);
+  const day=dsGames(dsDay()).filter(x=>x.start>now&&x.g);
+  if(day.some(x=>!dsEvent(x.g))&&(!DSEV||DSEV.sport!==PRO.odds||now-DSEV.ts>36e5)){   // the events list costs no credits
+    try{const r=await fetch(`https://api.the-odds-api.com/v4/sports/${PRO.odds}/events?apiKey=${encodeURIComponent(OKEY)}`);if(r.ok)DSEV={sport:PRO.odds,ts:now,events:await r.json()}}catch(e){}}
+  const fresh=d=>d&&now-d.ts<(Object.keys(d.stats||{}).length?3*36e5:30*6e4);   // reload after 3 hours, or after 30 minutes when the books had no prices yet
+  const todo=day.filter(x=>dsEvent(x.g)&&(!fresh(DSPR[x.id])||want.some(m=>!DSPR[x.id].asked.includes(m))));
+  if(!todo.length){const miss=day.filter(x=>!dsEvent(x.g)).length;
+    $("ostat").textContent=!day.length?"Daily polls: no games left to load prices for.":miss===day.length?"Daily polls: the sportsbooks don't list these games yet, so there are no player prices. Try again later.":(day.every(x=>!DSPR[x.id]||!Object.keys(DSPR[x.id].stats||{}).length)?"Daily polls: the sportsbooks had not posted player prices yet when last checked (under 30 minutes ago). Try again later":"Daily polls: player prices were loaded recently")+(miss?` (${miss} game${miss>1?"s":""} not listed by the sportsbooks yet)`:"")+".";
+    try{dailyRender()}catch(e){}return}
+  dsBusy=true;
+  $("ostat").textContent=`Loading player prices for ${todo.length} games for the daily polls…`;let got=0,fail=0,none=0,left=null,cost=0;
+  try{for(const x of todo){const e=dsEvent(x.g);
     try{const r=await fetch(`https://api.the-odds-api.com/v4/sports/${PRO.odds}/events/${e.id}/odds?apiKey=${encodeURIComponent(OKEY)}&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=${want.join(",")}&oddsFormat=american`);
       if(r.status===401||r.status===429){$("ostat").textContent=r.status===401?"The service rejected that key.":"Out of credits or refreshing too fast.";break}
       if(!r.ok){fail++;continue}
       left=r.headers.get("x-requests-remaining");cost+=parseFloat(r.headers.get("x-requests-last")||0);
-      DSPR[x.id]={ts:Date.now(),asked:want,stats:propAcc(await r.json(),DSKIND,W)};got++}
+      DSPR[x.id]={ts:Date.now(),asked:want,stats:propAcc(await r.json(),DSKIND,W)};if(Object.keys(DSPR[x.id].stats).length)got++;else none++}
     catch(z){fail++}
     if(left!=null&&parseFloat(left)<40)break;
     await new Promise(r=>setTimeout(r,200))}}
   finally{dsBusy=false}
   try{localStorage.setItem(LK("hp-dspr"),JSON.stringify(DSPR))}catch(e){}
-  $("ostat").textContent=`Daily polls: player prices loaded for ${got} games`+(fail?` (${fail} had none)`:"")+(left?`, ${left} credits left`:"")+(cost?` (this cost ${cost})`:"")+".";
+  $("ostat").textContent=`Daily polls: player prices loaded for ${got} game${got===1?"":"s"}`+(none?`; the sportsbooks have not posted player prices for ${none} yet (try again later)`:"")+(fail?` (${fail} failed)`:"")+(left?`, ${left} credits left`:"")+(cost?` (this cost ${cost})`:"")+".";
   try{dailyRender()}catch(e){}}
 // every player who could be picked for one poll, with his chance to hit and where he would place
 function dsCands(po,games){const out=new Map(),now=Date.now();
@@ -916,7 +926,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
     html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":po.posted?"(Real's line)":po.carried?"(your last line; not posted yet)":`(not posted yet: Real's line from ${po.from?po.from.slice(5).replace("-","/"):"its usual post"})`}</span>`;
     if(closed){html+=logged?`<div><small>Closed. Our pick: <b>${esc(logged.name)}</b> (${(logged.p*100).toFixed(0)}% to hit, ~${logged.pts} karma if he hits). Graded once tonight's results are saved.</small></div>`:'<div class="empty"><small>Closed.</small></div>'}
     else if(rs.length)html+=rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${new Date(r.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:"hardly picked in Real's lists"} → about ${r.place?dsOrd(Math.round(r.place)):"?"} · ~${Math.round(r.pts)} karma · EV ${r.ev.toFixed(1)}</small></div>`).join("");
-    else html+=`<div class="empty"><small>${PRO?(DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"Needs today's player prices (loaded with the match odds).":"No players found yet: the player data or schedule is still loading."}</small></div>`;
+    else html+=`<div class="empty"><small>${PRO?(games.some(x=>DSPR[x.id])&&games.every(x=>!DSPR[x.id]||!Object.keys(DSPR[x.id].stats||{}).length)?"The sportsbooks have not posted player prices for these games yet (they usually do the day of the games). Press Load player prices again later.":DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"Needs today's player prices (loaded with the match odds).":"No players found yet: the player data or schedule is still loading."}</small></div>`;
     html+=`</div>`});
   // recent results straight from Real: how deep the hitters went, and how our logged picks did
   const recent=Object.values(DSI).flat().sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:0).slice(0,24);
