@@ -1,0 +1,34 @@
+name: Update game history
+
+on:
+  schedule:
+    - cron: "0 12 * * *"   # about 4am Pacific, after the late games and Real's nightly results
+  workflow_dispatch:        # run by hand from the Actions tab
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-updates      # one data job at a time, so pushes don't collide
+  cancel-in-progress: false
+
+jobs:
+  played:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download who played and who sat out from ESPN box scores
+        shell: pwsh
+        run: ./tools/fetch_played.ps1
+      - name: Save changes
+        if: ${{ always() }}
+        run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          for f in data/played*.json; do [ -e "$f" ] && git add "$f"; done
+          git diff --cached --quiet || git commit -m "Update game history"
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && break
+            sleep 5
+          done
