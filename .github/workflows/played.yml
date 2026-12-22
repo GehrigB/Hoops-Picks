@@ -29,6 +29,10 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./tools/fetch_form.ps1
+      - name: Download NFL and college football players' recent games from ESPN
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/fetch_football_form.ps1
       - name: Save changes
         if: ${{ always() }}
         run: |
