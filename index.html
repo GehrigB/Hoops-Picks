@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v99 (daily stat polls use the lines Real posted)</p>
+<p class="note" id="ver">Page version: v100 (player estimates: last 20 games, recent ones weighted more)</p>
 </main>
 
 <script>
@@ -236,7 +236,7 @@ function compute(){
   const line=parseFloat($("line").value);
   if(g.length<3||isNaN(line))return {err:"Enter a prop line and at least 3 recent game values."};
   const n=g.length;let ws=0,wt=0;
-  g.forEach((v,i)=>{const w=Math.pow(0.85,n-1-i);ws+=w*v;wt+=w});
+  g.forEach((v,i)=>{const w=Math.pow(PMD,n-1-i);ws+=w*v;wt+=w});   // same recency weights as the daily and game-poll picks
   const recent=ws/wt;
   const season=parseFloat($("season").value);
   let base=isNaN(season)?recent:0.65*recent+0.35*season;
@@ -377,13 +377,13 @@ function showSug(){
 function fillFromPlayer(){
   if(!curPid)return;
   const g=byPlayer.get(curPid),f=STATF[$("stat").value];
-  const last=g.slice(-10);
+  const last=g.slice(-PMG);
   $("games").value=last.map(f).join(", ");
   $("season").value=avg(g.map(f)).toFixed(1);
   $("avgmin").value=avg(g.map(r=>r.min)).toFixed(1);
   $("projmin").value=avg(g.slice(-5).map(r=>r.min)).toFixed(1);
   const l=g[g.length-1];
-  $("pinfo").textContent=`${g.length} games this season. Using the last ${last.length}. Projected minutes = average of the last 5. Most recent: ${l.date} vs ${l.opp||"?"} (${l.loc}).`;
+  $("pinfo").textContent=`${g.length} games this season. Using the last ${last.length} (the most recent count most). Projected minutes = average of the last 5. Most recent: ${l.date} vs ${l.opp||"?"} (${l.loc}).`;
 }
 function selectPlayer(pid){
   curPid=pid;const g=byPlayer.get(pid),l=g[g.length-1];
@@ -415,17 +415,20 @@ function gameModel(){
   const hca=$("pneu").value==="home"?3:0;
   return {a,h,poss,ptsA,ptsH,total:ptsA+ptsH,margin:ptsH-ptsA+hca};
 }
+const PMG=20,PMD=0.9;   // player estimate: last 20 games, the more recent counting more
 function playerModel(pid,stat,k,fac){fac=fac||1;
   if(!pid||!byPlayer.get(pid))return {err:"Search and click a player first (needs the player data)."};
   const g=byPlayer.get(pid),f=STATF[stat];
   if(isNaN(k))return {err:"Enter the threshold, like 3 for 3+."};
-  const v=g.map(f),n=v.length,last=v.slice(-15),m=last.length;
-  let ws=0,wt=0;last.forEach((x,i)=>{const w=Math.pow(0.9,m-1-i);ws+=w*x;wt+=w});
-  const mean=ws/wt*fac,mu=avg(v),sd0=m>1?Math.sqrt(last.reduce((s,x)=>s+(x-avg(last))**2,0)/(m-1)):1;
+  // his last PMG games, each weighted PMD^(games ago): the latest counts 1, ten games back about 0.35, twenty back about 0.14
+  const v=g.map(f),n=v.length,last=v.slice(-PMG),m=last.length,wts=last.map((x,i)=>Math.pow(PMD,m-1-i));
+  const wt=wts.reduce((s,w)=>s+w,0),w2=wts.reduce((s,w)=>s+w*w,0),neff=wt*wt/w2;   // neff: how many games the weighted sample is worth
+  const wm=last.reduce((s,x,i)=>s+wts[i]*x,0)/wt,mean=wm*fac;
+  const sd0=m>1?Math.sqrt(last.reduce((s,x,i)=>s+wts[i]*(x-wm)**2,0)/wt*neff/Math.max(neff-1,1)):1;
   const sd=Math.max(sd0*fac,0.15*mean,1);
   const pn=1-cdf((k-0.5-mean)/sd);
-  const emp=(last.filter(x=>x*fac>=k).length+1)/(m+2);
-  return {g,n,m,k,mean,pn,emp,p:0.5*pn+0.5*emp,name:g[g.length-1].player,team:g[g.length-1].team,stat:stat,hit:last.filter(x=>x>=k).length,fac};
+  const emp=(last.reduce((s,x,i)=>s+(x*fac>=k?wts[i]:0),0)/wt*neff+1)/(neff+2);   // weighted hit rate, pulled toward 50% for small samples
+  return {g,n,m,neff,k,mean,pn,emp,p:0.5*pn+0.5*emp,name:g[g.length-1].player,team:g[g.length-1].team,stat:stat,hit:last.filter(x=>x>=k).length,fac};
 }
 function invcdf(p){let lo=-8,hi=8;for(let i=0;i<60;i++){const m=(lo+hi)/2;if(cdf(m)<p)lo=m;else hi=m}return (lo+hi)/2}
 // what a win pays per 1 staked at the odds Real shows (10 on -200 wins 5); a poll with no odds on screen pays even money
