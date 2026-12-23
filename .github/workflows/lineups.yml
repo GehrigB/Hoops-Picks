@@ -4,8 +4,6 @@ on:
   schedule:
     - cron: "7,37 16-23 * * *"   # every half hour from about 8am Pacific until the late games start
     - cron: "7,37 0-3 * * *"
-  push:
-    branches: [active-check]     # test run
   workflow_dispatch:              # run by hand from the Actions tab
 
 permissions:
