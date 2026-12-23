@@ -4,8 +4,6 @@ on:
   schedule:
     - cron: "12 11-23,0-3 * * *"   # every hour from about 3am Pacific, before the first college polls close
   workflow_dispatch:              # run by hand from the Actions tab
-  push:
-    branches: [college-outs]
 
 permissions:
   contents: write
