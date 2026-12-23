@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v113 (daily picks: college players in the transfer portal or hurt are left out)</p>
+<p class="note" id="ver">Page version: v114 (daily picks: DraftKings' player lines now set the hit chances and show who is expected to play)</p>
 </main>
 
 <script>
@@ -986,7 +986,7 @@ async function lsLineup(x){if(LG!=="f"||x.start-Date.now()>90*6e4)return false;c
     if(st.length>=22){LSL[x.id]={ts:Date.now(),start:st};return true}}catch(e){}return false}
 // check the games behind the leading picks, then draw again (a new leader from an unchecked game gets checked next)
 async function lsCheck(day,xs,lock){if(LSBUSY)return;LSBUSY=true;let ch=false;
-  try{const ttl=lsTtl(lock);ch=(await lsInj(ttl))||ch;ch=(await lsGoalies(day,ttl))||ch;ch=(await lsFives(ttl))||ch;ch=(await lsOuts(ttl))||ch;
+  try{const ttl=lsTtl(lock);ch=(await lsInj(ttl))||ch;ch=(await lsGoalies(day,ttl))||ch;ch=(await lsFives(ttl))||ch;ch=(await lsOuts(ttl))||ch;ch=(await dkAll(dsGames(day)))||ch;
     for(const x of xs.slice(0,20)){ch=(await lsReal(x))||ch;ch=(await lsLineup(x))||ch}}
   finally{LSBUSY=false}if(ch)try{dailyRender()}catch(e){}}
 setTimeout(()=>{lsInj().then(c=>{if(c&&PRO)renderToday()}).catch(()=>{})},1500);setInterval(()=>lsInj().catch(()=>{}),5*6e4);
@@ -994,6 +994,35 @@ setTimeout(()=>{lsInj().then(c=>{if(c&&PRO)renderToday()}).catch(()=>{})},1500);
 let LUP={ts:0,days:{}};
 async function lsFives(ttl){if(LG!=="n"||Date.now()-LUP.ts<ttl)return false;LUP.ts=Date.now();
   try{const r=await fetch("data/lineups_n.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return false;const j=await r.json(),ch=j.updated!==LUP.upd;LUP.days=j.days||{};LUP.upd=j.updated;return ch}catch(e){return false}}
+/* DraftKings' player lines, free and without a key, from ESPN's feed (NBA, NFL, NHL). They do two jobs.
+   1. Who plays: checked on 527 games from Nov 20 to Dec 22, 2026. Regulars with a line missed 1 to 5% of games; without one, all 23 NBA players at
+      30+ minutes and 35% of those at 20 to 30 sat out (NHL top-minute players: 24%). The same in both halves of those weeks.
+   2. The chance to hit: closer than the players' own recent games on all 9 stats tested at Real's numbers, and mixing the two did not help. */
+let DKP={};
+const DKT={n:{1:"Points",2:"Assists",3:"Rebounds",4:"3-pointers made"},h:{1:"Points",2:"Assists",42:"Shots on goal",45:"Saves"},l:{20:"Rush+Rec yards",14:"Receptions",12:"Rushing yards",13:"Receiving yards",8:"Passing yards"}}[LG]||null;
+const DKL={n:"basketball/leagues/nba",h:"hockey/leagues/nhl",l:"football/leagues/nfl"}[LG];
+let DKN=null;const dkName=id=>{if(!DKN||DKN.r!==ROS){DKN={r:ROS,m:{}};if(ROS)Object.values(ROS.teams).forEach(t=>t.players.forEach(p=>{if(p[2])DKN.m[p[2]]={n:p[0],t:t.full}}))}return DKN.m[id]};
+// the schedule carries Real's game numbers, so ESPN's are found by day and teams
+let DKE={};
+async function dkEvent(x){const d=new Date(x.start-5*36e5).toISOString().slice(0,10).replace(/-/g,"");
+  if(!DKE[d]||Date.now()-DKE[d].ts>60*6e4)DKE[d]={ts:Date.now(),p:fetch(ESPNB+LSPATH+"/scoreboard?limit=100&dates="+d).then(r=>r.json()).then(j=>(j.events||[]).map(e=>({id:e.id,t:e.competitions[0].competitors.map(c=>c.team.displayName)}))).catch(()=>{delete DKE[d];return []})};
+  const a=lsTeam(x.a),h=lsTeam(x.h),e=a&&h&&(await DKE[d].p).find(e=>e.t.includes(a)&&e.t.includes(h));return e?e.id:null}
+async function dkLoad(x){if(!DKT||!ROS||x.start<Date.now())return false;const o=DKP[x.id];if(o&&Date.now()-o.ts<(x.start-Date.now()<36e5?5:15)*6e4)return false;
+  DKP[x.id]=Object.assign({on:{},tm:{},stats:{}},o,{ts:Date.now()});
+  try{const id=await dkEvent(x),it=[];if(!id)return false;for(let p=1,n=1;p<=n&&p<5;p++){const r=await fetch(`https://sports.core.api.espn.com/v2/sports/${DKL}/events/${id}/competitions/${id}/odds/100/propBets?limit=1000&page=${p}`);if(!r.ok)throw 0;const j=await r.json();n=j.pageCount||1;it.push(...(j.items||[]))}
+    const D={ts:Date.now(),on:{},tm:{},stats:{}},by={};
+    it.forEach(i=>{const id=(/athletes\/(\d+)/.exec((i.athlete||{}).$ref||"")||[])[1],w=id&&dkName(id);if(!w)return;const key=dsK(w.n);if(!D.on[key]){D.on[key]=w.n;D.tm[w.t]=(D.tm[w.t]||0)+1}
+      const st=DKT[(i.type||{}).id],L=((i.current||{}).target||{}).value;if(st&&L!=null){const q=by[st+"|"+key+"|"+L]=by[st+"|"+key+"|"+L]||{st,key,n:w.n,L,d:[]};q.d.push(+(((i.odds||{}).decimal||{}).value)||0)}});
+    // over first, then under; the NFL feed has the line but no prices, so the line counts as even there
+    Object.values(by).forEach(q=>{const [o,u]=q.d,po=o>1&&u>1?(1/o)/(1/o+1/u):LG==="l"?.5:null;if(po==null)return;const S=D.stats[q.st]=D.stats[q.st]||{},c=S[q.key];if(!c||Math.abs(po-.5)<Math.abs(c.rows[0].po-.5))S[q.key]={n:q.n,rows:[{w:1,L:q.L,po}]}});
+    DKP[x.id]=D;return true}catch(e){return false}}
+async function dkAll(xs){if(!DKT)return false;const q=xs.slice();let ch=false;await Promise.all([1,2,3,4].map(async()=>{while(q.length)ch=(await dkLoad(q.shift()))||ch}));return ch}
+// how much a line, or the lack of one, moves the odds that he sits out: by usual minutes (football: carries plus catches)
+const DKA={n:[[20,.06,1.4],[30,.5,7.9],[1e9,.7,60]],h:[[13,.13,1.14],[17,.33,1.95],[1e9,.13,3.7]],l:[[3,.82,7.5],[8,.69,60],[1e9,.88,60]]}[LG];
+function dkPlay(r,x,q){const D=DKP[x.id];if(!DKA||!D||!q||q.am==null)return q;const t=lsTeamOf(r,x),n=D.tm[t]||0,on=D.on[r.key]||Object.values(D.on).some(n=>lsSame(n,r.name));
+  if(!on&&n<5)return q;   // his team's lines are not up yet
+  const T=DKA.find(a=>q.am<a[0]),o=(1-q.p)/q.p*(on?T[1]:T[2]),p=Math.min(.98,1/(1+o));return on?{p,am:q.am,why:p<.9?q.why:"",line:1}:{p,am:q.am,why:`no DraftKings line, though ${n} teammates have one`}}
+const lsTeamOf=(r,x)=>{for(const s of [x.a,x.h]){const f=lsTeam(s),T=ROS&&Object.values(ROS.teams).find(t=>t.full===f);if(T&&T.players.some(p=>dsK(p[0])===r.key))return f}return null};
 let FMI={};   // team ids by name, so the list isn't searched again for every player
 const fmIdC=s=>{if(FMI.f!==FRM)FMI={f:FRM};const k="t"+s.name+"|"+s.abbr;return k in FMI?FMI[k]:FMI[k]=fmId(s)};
 // college: who is out for a reason ESPN does not list (transfer portal, NFL draft, injury), from Covers, saved by the "Update college outs" job
@@ -1022,7 +1051,7 @@ function dsPlays(r,x,stat){if(!PLQ||stat==="Saves")return null;let L=null,last="
   if(!L||L[0]==null)return null;const o=L.slice(1).filter(v=>v!=null);if(o.length<2)return null;
   const am=avg(o),r1=L[0]/Math.max(.5,am),pr=L.slice(1,6),gone=pr.filter(v=>v==null).length/pr.length,gap=last?Math.round((new Date(dayKey(new Date(x.start)))-new Date(last))/864e5):0,b=PLQ,bowl=LG==="c"&&gap>=16;
   const z=b[0]+b[1]*Math.log(Math.max(.5,am))+(r1<.4?b[2]:r1<.7?b[3]:0)+b[4]*gone+(gap===1?b[5]:0)-(bowl?.85:0);
-  return {p:1/(1+Math.exp(-z)),why:r1<.4?(FB?"hardly used in his last game":"left his last game early"):gone>=.4?"in and out of the lineup lately":r1<.7?(FB?"used less in his last game":"played much less in his last game"):bowl?"bowl game after a long break":gap===1&&LG==="n"?"second night in a row":""}}
+  return {p:1/(1+Math.exp(-z)),am,why:r1<.4?(FB?"hardly used in his last game":"left his last game early"):gone>=.4?"in and out of the lineup lately":r1<.7?(FB?"used less in his last game":"played much less in his last game"):bowl?"bowl game after a long break":gap===1&&LG==="n"?"second night in a row":""}}
 const lsLast=n=>dsK(String(n).replace(/[ ,]+(jr|sr|ii|iii|iv)\.?$/i,"").split(" ").pop());
 const lsSame=(a,b)=>{try{return LG==="f"?fcSame(a,b):dsK(a).slice(0,3)===dsK(b).slice(0,3)&&lsLast(a)===lsLast(b)}catch(e){return false}};   // Alex and Alexandre Sarr, with or without Jr.
 // {s:"out"|"wait"|"ok"|"?", t: what to show}
@@ -1043,7 +1072,7 @@ function lsStatus(r,x,stat){const inj=LSI.by[r.key],L=LSR[x.id],me=L&&L.pl&&L.pl
   if(F&&F.five){r.play=Math.max(r.play||0,F.c?.99:.97);return {s:"ok",t:`in the ${F.c?"confirmed":"expected"} starting five`}}
   if(F&&F.usual)return {s:"wait",t:`usually starts but is not in the ${F.c?"confirmed":"expected"} starting five`};
   if(r.play!=null&&r.play<(FB?.5:.75))return {s:"wait",t:`only ${Math.round(r.play*100)}% likely to ${FB?"get the ball":"play"}${r.why?": "+r.why:""}`};
-  const lk=r.play!=null?`, ${Math.round(r.play*100)}% likely to ${FB?"get the ball":"play"}${r.why&&r.play<.9?" ("+r.why+")":""}`:"";
+  const lk=r.play!=null?`, ${r.line?"has a DraftKings line, ":""}${Math.round(r.play*100)}% likely to ${FB?"get the ball":"play"}${r.why&&r.play<.9?" ("+r.why+")":""}`:"";
   if(r.miss)return {s:"wait",t:`sat out the team's last ${r.miss>1?r.miss+" games":"game"}`};
   if(me)return {s:"ok",t:(/active/i.test(me.w)?"listed active":"on Real's player list")+(r.miss===0&&LG!=="f"?", played last game":"")+lk+(at?", checked "+at:"")};
   const pg=(r.miss===0?", played last game":"")+lk;   // done: we looked and could not confirm him, so confirmed players go first
@@ -1215,14 +1244,15 @@ function dsCands(po,games){const out=new Map(),now=Date.now(),nGames=games.lengt
       return}
     const d=DSPR[x.id],has=d&&d.stats&&Object.keys(d.stats).length,st=has&&d.stats[po.stat];
     if(DSMK[po.stat]&&st){Object.values(st).forEach(a=>{const p=nbHit(po.stat,po.k,a.rows);add(x,a.n,p,a.rows.length+" book"+(a.rows.length>1?"s":""))});return}
-    // no sportsbook price for this stat (NBA, NHL and football): his own recent games
-    const fm=fmCands(x,po.stat,po.k);if(fm){fm.forEach(o=>add(x,o.name,o.p,"his last "+o.n+" games",{fb:!has&&!!DSMK[po.stat],miss:FMS[po.stat].g?0:o.miss,v:o.v}));return}
+    // DraftKings' line where he has one, else (NBA, NHL and football) his own recent games
+    const dk=(DKP[x.id]||{stats:{}}).stats[po.stat],dn=new Set();if(dk)Object.values(dk).forEach(a=>{const p=nbHit(po.stat,po.k,a.rows);if(p!=null){dn.add(dsK(a.n));add(x,a.n,p,"DraftKings line "+a.rows[0].L,{dk:1,miss:0,v:null})}});
+    const fm=fmCands(x,po.stat,po.k);if(fm){fm.forEach(o=>{const c=dn.has(dsK(o.name))&&out.get(dsK(o.name));if(c){c.miss=FMS[po.stat].g?0:o.miss;c.v=o.v}else add(x,o.name,o.p,"his last "+o.n+" games",{fb:!has&&!dk&&!!DSMK[po.stat],miss:FMS[po.stat].g?0:o.miss,v:o.v})});return}
     // no game history either: his hit rate in Real's past daily polls (at least 2 of them), from the players the books list,
     // or with no prices at all (often the day before), from the healthy players on the two teams' rosters
     const names=has?[...new Set(Object.values(d.stats).flatMap(s=>Object.values(s).map(a=>a.n)))]:dsRoster(x);
     names.forEach(n=>{const e=dsEmp(dsK(n),po.stat,po.k);if(e&&e.n>=2)add(x,n,e.p,"Real's past polls ("+e.n+")"+(has?"":", no sportsbook prices yet"),{fb:!has})})});
   // live check: only players listed active and playing can be picked; the likeliest ones left out are kept to show why
-  const gx=new Map(games.map(x=>[x.id,x])),all=[...out.values()];all.forEach(r=>{const q=dsPlays(r,gx.get(r.gid),po.stat);if(q){r.play=q.p;r.why=q.why}r.live=lsStatus(r,gx.get(r.gid),po.stat)});
+  const gx=new Map(games.map(x=>[x.id,x])),all=[...out.values()];all.forEach(r=>{const x=gx.get(r.gid),q=dkPlay(r,x,dsPlays(r,x,po.stat));if(q){r.play=q.p;r.why=q.why;r.line=q.line}r.live=lsStatus(r,gx.get(r.gid),po.stat)});
   const rows=all.filter(r=>r.live.s==="ok"||r.live.s==="?"),left=all.filter(r=>r.live.s==="out"||r.live.s==="wait").sort((a,b)=>b.p-a.p);
   rows.sort((a,b)=>b.p-a.p);   // value = hit chance x karma if he hits (a miss costs nothing); his popularity sets the karma
   rows.forEach((r,i)=>{const sh=dsShare(r.key,po.stat,dsRankShare(po.stat,i)),py=dsPayAt(sh.s,po.stat,nGames);r.share=sh.s;r.hist=sh.n;r.places=sh.places;r.sat=sh.sat;r.place=py.place;r.pts=py.pay;r.ev=r.p*r.pts});
@@ -1263,7 +1293,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
     (DSOFF?`<p class="sub" style="font-size:12px;margin:0 0 6px">${polls.length&&polls[0].posted?"Tomorrow's polls are posted, so these are Real's lines.":"Tomorrow's polls are not posted yet: these use the newest lines known until Real posts them (the page picks them up by itself)."} The picks use the prices out so far and keep updating until the polls close; History keeps the last one.</p>`:"")+
     `<p class="sub" style="font-size:12px;margin:0 0 6px">${nd?`Using Real's results from <b>${nd}</b> day${nd>1?"s":""} of daily polls`+(DST.updated?` (saved ${new Date(DST.updated).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})})`:"")+".":"No daily results from Real saved yet for this sport, so places are rough guesses."} `+
     (games.length?`${games.length} game${games.length>1?"s":""} ${TW}; the polls ${closed?"closed":"close"} at the first one (${new Date(lock).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}${closed?"":", in "+dlLeft(lock-now)}).`:`No games ${TW}`+(DSOFF?" listed yet.":"."))+
-    ((PRO||LG==="f")&&OKEY&&!closed&&games.length?` <button type="button" id="dsload">Load player prices</button>`:PRO&&!OKEY?" Add your odds key in Today's games to load the sportsbooks' player prices.":"")+`</p>`;
+    ((PRO||LG==="f")&&OKEY&&!closed&&games.length?` <button type="button" id="dsload">Load player prices</button>`:PRO&&!OKEY?(DKT?" DraftKings' player lines load on their own"+(games.some(x=>Object.keys((DKP[x.id]||{on:{}}).on).length)?" (loaded).":"."):" Add your odds key in Today's games to load the sportsbooks' player prices."):"")+`</p>`;
   plTrain();const chk=new Map();
   if(games.length)polls.forEach(po=>{const rs=closed?[]:dsCands(po,games);rs.slice(0,8).forEach(r=>chk.set(r.gid,games.find(x=>x.id===r.gid)));if(rs.length)dsLog(po,rs[0],rs.length,lock);const logged=PLOG["ds|"+day+"|"+po.stat];
     html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":po.posted?"(Real's line)":po.carried?"(your last line; not posted yet)":`(not posted yet: Real's line from ${po.from?po.from.slice(5).replace("-","/"):"its usual post"})`}</span>`;
@@ -1277,7 +1307,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
     if(ga&&(gr>1.25||gr<.8))html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${gr>1?"Bigger":"Smaller"} day than usual: ${games.length} game${games.length>1?"s":""}, against about ${Math.round(ga)} on recent poll days. ${gr>1?"Votes spread over more players, so the same player usually lands further down the list and pays more.":DSSLATE[1]?"Votes bunch up on fewer players, so everyone usually lands higher on the list and pays less.":"Even small college days have plenty of players, so the places hardly change."} The karma guesses include this.</p>`;
     setTimeout(()=>lsCheck(day,[...chk.values()].filter(Boolean),lock),50);
     const pt=games.map(x=>DSPR[x.id]&&Object.keys(DSPR[x.id].stats||{}).length?DSPR[x.id].ts:0).filter(Boolean),po=pt.length?Math.min(...pt):0;
-    html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Player status is checked live while this page is open: every 5 minutes, every 2 in the last hour. Anyone out, questionable or not on Real's list for the game is left out until that changes, so look again just before the polls close. A list saying "active" does not mean he plays, so ${LG==="n"?"the NBA's own starting fives are checked too, and ":LG==="c"?"Covers' list of players skipping their bowl (transfer portal, NFL draft, injury) is checked too, and ":LG==="m"?"Covers' injury list is checked too, and ":""}${LG==="f"?"the chance to hit counts how often he gets on the field":"the chance to hit includes the chance he "+(FB?"gets the ball":"plays")+" at all"}.${po&&now-po>36e5?` Player prices are from ${new Date(po).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}: load them again close to the first game.`:""}</p>`}
+    html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Player status is checked live while this page is open: every 5 minutes, every 2 in the last hour. Anyone out, questionable or not on Real's list for the game is left out until that changes, so look again just before the polls close. A list saying "active" does not mean he plays, so ${LG==="n"?"the NBA's own starting fives and DraftKings' player lines are checked too (a regular without a line usually sits), and ":LG==="h"||LG==="l"?"DraftKings' player lines are checked too (a regular without a line often sits), and ":LG==="c"?"Covers' list of players skipping their bowl (transfer portal, NFL draft, injury) is checked too, and ":LG==="m"?"Covers' injury list is checked too, and ":""}${LG==="f"?"the chance to hit counts how often he gets on the field":"the chance to hit includes the chance he "+(FB?"gets the ball":"plays")+" at all"}.${po&&now-po>36e5?` Player prices are from ${new Date(po).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}: load them again close to the first game.`:""}</p>`}
   // recent results straight from Real: how deep the hitters went, and how our logged picks did
   const recent=Object.values(DSI).flat().sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:0).slice(0,24);
   if(recent.length){html+=`<h4 style="margin:16px 0 4px">Recent results from Real</h4><div class="wrap"><table><thead><tr><th>Day</th><th>Poll</th><th>Voters</th><th>Hit</th><th>Most picked</th><th>Best paying hit</th><th>Our pick</th></tr></thead><tbody>`+
