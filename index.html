@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v110 (daily picks: NFL and college football chances from each player's own recent games)</p>
+<p class="note" id="ver">Page version: v111 (daily picks: sharper college hit chances, and EV trimmed to what top picks really earn)</p>
 </main>
 
 <script>
@@ -1010,6 +1010,25 @@ function lsStatus(r,x,stat){const inj=LSI.by[r.key],L=LSR[x.id],me=L&&L.pl&&L.pl
 const lsTeam=s=>{const T=ROS&&Object.entries(ROS.teams).find(([ab,t])=>t.name===s.name||ab===s.abbr||teamMatch(t.full,s.name)||teamMatch(s.name,t.full));return T?T[1].full:null};
 // college: how many of his team's latest games he has sat out
 let CBT=null,CBN=0;
+/* College: a player's chance from his minutes and his rate per minute, the way the NBA model does it, and from how much the opponent gives up.
+   w, u: how fast older games fade in his rate and in his minutes; K: minutes of an average player mixed into his record; M: games at 22 minutes mixed
+   into his minutes; op: how much the opponent counts; a, b: spread around his average. Tuned on games up to Dec 8, 2026 and checked on later ones
+   (44,000 men's and 19,000 women's predictions): closer than the old blend of average and hit rate in every stat. */
+const CBQ={"Points":{w:.985,u:.94,K:30,M:.3,op:.5,a:2.6,b:.08},"Rebounds":{w:.95,u:.85,K:30,M:.3,op:1,a:1.2,b:.1},"Assists":{w:.985,u:.85,K:15,M:0,op:1,a:1,b:.1}};
+let CBE=null,CBEN=0;
+// every team's games with what it made and what it allowed, and the league's averages
+function cbEnv(){if(CBE&&CBEN===byPlayer.size)return CBE;const st=Object.keys(CBQ),G={},T={},lt={},rate={};let mn=0,nt=0;st.forEach(s=>{lt[s]=0;rate[s]=0});
+  byPlayer.forEach(g=>g.forEach(r=>{const x=G[r.game]=G[r.game]||{d:r.date,t:{}},t=x.t[r.team]=x.t[r.team]||{};mn+=+r.min||0;st.forEach(s=>{const v=STATF[s](r)||0;t[s]=(t[s]||0)+v;rate[s]+=v})}));
+  const opp={};Object.entries(G).forEach(([id,x])=>{const n=Object.keys(x.t);if(n.length!==2)return;opp[id]={[n[0]]:n[1],[n[1]]:n[0]};n.forEach((a,i)=>{(T[a]=T[a]||[]).push({d:x.d,o:n[1-i],m:x.t[a],al:x.t[n[1-i]]});nt++;st.forEach(s=>lt[s]+=x.t[a][s])})});
+  st.forEach(s=>{lt[s]/=nt||1;rate[s]/=mn||1});CBEN=byPlayer.size;return CBE={T,opp,lt,rate,c:{}}}
+// how much more or less than average a team makes ("m") or allows ("al", corrected for the offenses it met), pulled toward average by 5 games
+function cbTeam(team,s,kind,before){const E=cbEnv(),key=[team,s,kind,before||""].join("|");if(E.c[key]!=null)return E.c[key];const L=(E.T[team]||[]).filter(x=>!before||x.d<before);
+  return E.c[key]=(L.reduce((a,x)=>a+x[kind][s]/(kind==="al"?cbTeam(x.o,s,"m",before):1),0)+5*E.lt[s])/(L.length+5)/E.lt[s]}
+// rows: his games, oldest first; fac: scoring factor from the sportsbooks' total and spread (points only), which replaces the opponent's record
+function cbHit(rows,stat,k,opp,before,fac){const q=CBQ[stat],f=STATF[stat];if(!q)return null;const E=cbEnv(),L=rows.slice(-20).reverse();let s=0,mw=0,ms=0,mv=0;
+  L.forEach((r,i)=>{const w=Math.pow(q.w,i),u=Math.pow(q.u,i),m=+r.min||0;s+=w*(f(r)||0);mw+=w*m;ms+=u*m;mv+=u});if(!mw)return null;
+  const o=fac&&stat==="Points"?fac:opp?1+q.op*(cbTeam(opp,stat,"al",before)-1):1,mu=Math.max(.01,(s+q.K*E.rate[stat])/(mw+q.K)*(ms+q.M*22)/(mv+q.M)*o);
+  return Math.max(.003,Math.min(.98,cntTail(k,mu,q.a*mu+q.b*mu*mu)))}
 function cbMiss(rows){if(!CBT||CBN!==byPlayer.size){CBT={};CBN=byPlayer.size;byPlayer.forEach(g=>g.forEach(r=>{(CBT[r.team]=CBT[r.team]||{})[r.game]=r.date}))}
   const l=rows[rows.length-1];return Object.values(CBT[l.team]||{}).filter(d=>d>l.date).length}
 
@@ -1096,11 +1115,11 @@ function plPast(){const S=[],FULL=FCT,real=LG==="m"||LG==="w"?plDays():null;
     if(real){recs=[];byPlayer.forEach(g=>{const i=g.findIndex(r=>real[r.game]===day);if(i>=4)recs.push([g,i])})}
     if(LG==="f"){const cut={};Object.entries(FULL).forEach(([id,t])=>cut[id]={n:t.n,m:t.m.filter(m=>m.d<day)});FCT=cut;fcfReset()}
     DST.days[day].polls.forEach(po=>{const q=dsParseT(po.t);if(!q)return;const P=(DSI[q.stat]||[]).find(x=>x.day===day);if(!P)return;const C=[],by=new Map(P.rows.map(r=>[r.key,r])),G=real?null:plGames(q.stat,day);
-      const push=(name,p,game,sig)=>{const key=LG==="f"?fcListed(dsK(name)):dsK(name),row=by.get(key),g=G&&G.get(key);C.push({key,p,game,row:!!row,place:row?row.place:P.rows.length+1,sig:sig||(g?plSig(g.v,q.k,g.star):null)})};
-      if(LG==="n"||LG==="h"){if(FMS[q.stat])Object.entries(FRM).forEach(([id,t])=>t.m.forEach(m=>{if(m.d!==day)return;const on=new Set(m.p.map(p=>p[0]));fmTeamCands(id,m.v,m.h,q.stat,q.k,day).forEach(o=>{if(on.has(o.name))push(o.name,o.p,m.e)})}))}
-      else if(real){const f=STATF[q.stat];if(f)recs.forEach(([g,i])=>{const h=g.slice(0,i);if(avg(h.slice(-8).map(f))<q.k*.5)return;byPlayer.set("__pl",h);const m=playerModel("__pl",q.stat,q.k,1);if(!m.err)push(g[i].player,m.p,g[i].game,plSig(h.map(f).reverse(),q.k,avg(h.map(r=>r.pts))))})}
-      else if(LG==="f"&&FCIX[q.stat])Object.entries(FULL).forEach(([id,t])=>t.m.forEach(m=>{if(m.d!==day||!FCT[id])return;const on=new Set(m.p.map(p=>p[0]));
-        fcfTeam({id,m:FCT[id].m},FCT[m.v]?{id:m.v,m:FCT[m.v].m}:null,q.stat,q.k,null).forEach(o=>{if(on.has(o.name))push(o.name,o.p,id<m.v?id+m.v:m.v+id)})}));
+      const push=(name,p,game,sig,hit)=>{const key=LG==="f"?fcListed(dsK(name)):dsK(name),row=by.get(key),g=G&&G.get(key);C.push({key,p,game,row:!!row,hit:row?(row.hit?1:0):hit?1:0,place:row?row.place:P.rows.length+1,sig:sig||(g?plSig(g.v,q.k,g.star):null)})};
+      if(LG==="n"||LG==="h"){if(FMS[q.stat])Object.entries(FRM).forEach(([id,t])=>t.m.forEach(m=>{if(m.d!==day)return;const on=new Map(m.p.map(p=>[p[0],p]));fmTeamCands(id,m.v,m.h,q.stat,q.k,day).forEach(o=>{const a=on.get(o.name);if(a)push(o.name,o.p,m.e,null,FMS[q.stat].f(a)>=q.k)})}))}
+      else if(real){const f=STATF[q.stat];if(f)recs.forEach(([g,i])=>{const h=g.slice(0,i);if(avg(h.slice(-8).map(f))<q.k*.5)return;const op=(cbEnv().opp[g[i].game]||{})[g[i].team];let p=cbHit(h,q.stat,q.k,op,g[i].date);if(p==null){byPlayer.set("__pl",h);p=playerModel("__pl",q.stat,q.k,1).p}if(p!=null)push(g[i].player,p,g[i].game,plSig(h.map(f).reverse(),q.k,avg(h.map(r=>r.pts))),f(g[i])>=q.k)})}
+      else if(LG==="f"&&FCIX[q.stat])Object.entries(FULL).forEach(([id,t])=>t.m.forEach(m=>{if(m.d!==day||!FCT[id])return;const on=new Map(m.p.map(p=>[p[0],p]));
+        fcfTeam({id,m:FCT[id].m},FCT[m.v]?{id:m.v,m:FCT[m.v].m}:null,q.stat,q.k,null).forEach(o=>{const a=on.get(o.name);if(a)push(o.name,o.p,id<m.v?id+m.v:m.v+id,null,a[FCIX[q.stat]]>=q.k)})}));
       const ok=new Set(C.filter(c=>c.row).map(c=>c.game)),D=C.filter(c=>ok.has(c.game)).sort((a,b)=>b.p-a.p);if(D.length>=15)S.push({day,stat:q.stat,C:D,G:dsGameN(day)||ok.size})})})}
   finally{byPlayer.delete("__pl");if(LG==="f"){FCT=FULL;fcfReset()}}
   return S}
@@ -1123,14 +1142,19 @@ function plTrain(){const ready=DST&&Object.keys(DST.days||{}).length>=3&&PLY&&((
   const key=[LG,DST.updated,Object.keys(DST.days).length,byPlayer.size,Object.keys(PLY).length].join("|");if(key===PLMK)return;PLMK=key;PLM=null;
   try{const S=plPast(),days=[...new Set(S.map(s=>s.day))].sort();if(days.length<3)return;
     const fit=use=>{const R=[];S.forEach(s=>{if(use.has(s.day)&&plFeat(s.C,s.stat,s.G,s.day,use))s.C.forEach(r=>{if(r.p>.06)R.push({x:r.x,p:r.p,place:r.place})})});return R.length>=250?plFit(R):null};
-    // check: leave out each of the last days in turn, project it, and compare the karma with what the places really paid
-    let n=0,em=0,eb=0,inr=0;days.slice(-4).forEach(D=>{const use=new Set(days.filter(d=>d!==D)),M=fit(use);if(!M)return;S.filter(s=>s.day===D).forEach(s=>{if(!plFeat(s.C,s.stat,s.G,D,use))return;const mx=plMax(s.stat,use);
-      s.C.forEach(r=>{if(r.p<=.15)return;const l=M.pred(r.x),a=plPay(r.place);n++;em+=Math.abs(plKarma(l,M.sd,mx)-a);eb+=Math.abs(r.base-a);if(Math.abs(l-Math.log(r.place))<=.84*M.sd)inr++})})});
-    const M=fit(new Set(days));if(M&&n)PLM=Object.assign(M,{ok:em<eb,miss:em/n,old:eb/n,inr:inr/n,n,days:days.length})}catch(e){PLM=null}}
+    // check: project each of the last days from the days before it only (a player who flops gets fewer votes afterwards, so later days would give the
+    // result away), and compare the karma with what the places really paid. said, real: value the card gave its 8 best picks, and the karma they earned
+    let n=0,em=0,eb=0,inr=0,said=0,real=0,np=0,fwd=days.slice(2).slice(-6);const test=(D,use)=>{const M=use.size?fit(use):null;if(!M)return;S.filter(s=>s.day===D).forEach(s=>{if(!plFeat(s.C,s.stat,s.G,D,use))return;const mx=plMax(s.stat,use);
+      s.C.forEach(r=>{const l=M.pred(r.x),a=plPay(r.place),k=plKarma(l,M.sd,mx);r.v=r.p*k;r.a=r.hit*a;if(r.p<=.15)return;n++;em+=Math.abs(k-a);eb+=Math.abs(r.base-a);if(Math.abs(l-Math.log(r.place))<=.84*M.sd)inr++});
+      [...s.C].sort((a,b)=>b.v-a.v).slice(0,8).forEach(r=>{said+=r.v;real+=r.a;np++})})};
+    fwd.forEach(D=>test(D,new Set(days.filter(d=>d<D))));
+    if(!n)days.slice(-4).forEach(D=>test(D,new Set(days.filter(d=>d!==D))));   // too few days to look back from: leave one day out instead
+    // the best-looking picks are partly the luckiest guesses, so their value is trimmed to what such picks have really earned (60 picks at face value mixed in)
+    const M=fit(new Set(days));if(M&&n)PLM=Object.assign(M,{ok:em<eb,miss:em/n,old:eb/n,inr:inr/n,n,np,trim:np?Math.max(.5,Math.min(1,(real+60*said/np)/(said+60*said/np))):1,days:days.length})}catch(e){PLM=null}}
 // place and karma for today's candidates (rows sorted by hit chance)
 function plApply(rows,po,G){if(!PLM||!PLM.ok||!rows.length)return;const H=plGames(po.stat);rows.forEach(r=>{const g=H.get(r.key);r.sig=g?plSig(g.v,po.k,g.star):null});
   if(!plFeat(rows,po.stat,G,po.day))return;const mx=plMax(po.stat);
-  rows.forEach(r=>{const l=PLM.pred(r.x),cap=x=>Math.max(1,Math.min(mx*1.15,x));r.place=cap(Math.exp(l));r.lo=cap(Math.exp(l-.84*PLM.sd));r.hi=cap(Math.exp(l+.84*PLM.sd));r.pts=plKarma(l,PLM.sd,mx);r.ev=r.p*r.pts;delete r.x;delete r.sig})}
+  rows.forEach(r=>{const l=PLM.pred(r.x),cap=x=>Math.max(1,Math.min(mx*1.15,x));r.place=cap(Math.exp(l));r.lo=cap(Math.exp(l-.84*PLM.sd));r.hi=cap(Math.exp(l+.84*PLM.sd));r.pts=plKarma(l,PLM.sd,mx);r.ev=r.p*r.pts*PLM.trim;delete r.x;delete r.sig})}
 // every player who could be picked for one poll, with his chance to hit and where he would place
 function dsCands(po,games){const out=new Map(),now=Date.now(),nGames=games.length;   // the whole day's games, also when only some have lines
   // college: once the sportsbooks have lines, keep to games they price (small-school games Real leaves out have none)
@@ -1139,9 +1163,11 @@ function dsCands(po,games){const out=new Map(),now=Date.now(),nGames=games.lengt
   games.forEach(x=>{
     if(!PRO&&LG!=="f"){   // college: our own game-log model, scaled by the sportsbook total and spread
       const oe=ODDS?findOdds(x.g):null,env=gameEnv(x.g,oe?bookLines(oe):null),f=STATF[po.stat];if(!f)return;
-      gamePlayers(x.g).forEach(pl=>{const rows=byPlayer.get(pl.pid);if(!rows||rows.length<3)return;if(avg(rows.slice(-8).map(f))<po.k*0.5)return;
-        const tm=rows[rows.length-1].team,sd=tm?sideOf(x.g,tm):null,fac=env&&sd?env.fac(sd,po.stat):1,m=playerModel(pl.pid,po.stat,po.k,fac);
-        if(!m.err)add(x,pl.name,m.p,env?"model":"model, no lines",{pid:pl.pid,team:tm,miss:cbMiss(rows)})});return}
+      const GP=gamePlayers(x.g),tn=[...new Set(GP.map(p=>p.team))];
+      GP.forEach(pl=>{const rows=byPlayer.get(pl.pid);if(!rows||rows.length<3)return;if(avg(rows.slice(-8).map(f))<po.k*0.5)return;
+        const tm=rows[rows.length-1].team,sd=tm?sideOf(x.g,tm):null,fac=env&&sd?env.fac(sd,po.stat):1;
+        let p=cbHit(rows,po.stat,po.k,tn.length===2?tn.find(t=>t!==pl.team):null,null,env&&sd?fac:0);if(p==null)p=playerModel(pl.pid,po.stat,po.k,fac).p;
+        if(p!=null)add(x,pl.name,p,"his last "+Math.min(20,rows.length)+" games",{pid:pl.pid,team:tm,miss:cbMiss(rows)})});return}
     if(LG==="f"){const pp=FCPP[x.id],kind=po.stat==="Goals"?"goal":po.stat==="Assists"?"assist":null;
       if(pp&&kind&&po.k===1&&pp[kind])Object.values(pp[kind]).forEach(a=>add(x,a.n,a.p,"books"));
       else fcfCands(x,po.stat,po.k).forEach(o=>add(x,o.name,o.p,"his last "+o.n+" match"+(o.n>1?"es":""),{v:o.v}));
@@ -1204,7 +1230,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
       (rs.left.length&&rs.left[0].p>=rs[0].p*.6?`<div class="empty"><small>Left out for now: ${rs.left.filter(r=>r.p>=rs[0].p*.6).slice(0,5).map(r=>`${esc(r.name)} (${esc(r.live.t)})`).join(", ")}.</small></div>`:"");
     else html+=`<div class="empty"><small>${PRO?(games.some(x=>DSPR[x.id])&&games.every(x=>!DSPR[x.id]||!Object.keys(DSPR[x.id].stats||{}).length)?"The sportsbooks have not posted player prices for these games yet (they usually do the day of the games). Press Load player prices again later.":DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"No recent matches saved for these teams yet.":"No players found yet: the player data or schedule is still loading."}</small></div>`;
     html+=`</div>`});
-  if(!closed&&games.length&&PLM)html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${PLM.ok?`Placement projection: learned from ${PLM.days} days of Real's results. On days it had not seen, its karma guess was off by ${PLM.miss.toFixed(0)} on average, against ${PLM.old.toFixed(0)} for the plain vote-share formula, and ${(PLM.inr*100).toFixed(0)}% of players landed inside the likely range.`:"The placement projection is not beating the plain vote-share formula on recent days, so the formula is used until it does."}</p>`;
+  if(!closed&&games.length&&PLM)html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${PLM.ok?`Placement projection: learned from ${PLM.days} days of Real's results. On days it had not seen, its karma guess was off by ${PLM.miss.toFixed(0)} on average, against ${PLM.old.toFixed(0)} for the plain vote-share formula, and ${(PLM.inr*100).toFixed(0)}% of players landed inside the likely range.${PLM.trim<.99?` EV is hit chance × karma, cut by ${Math.round((1-PLM.trim)*100)}% because the card's top picks have earned less than that so far (${PLM.np} checked).`:""}`:"The placement projection is not beating the plain vote-share formula on recent days, so the formula is used until it does."}</p>`;
   if(!closed&&games.length){dsGameCounts();const gc=Object.keys((DST&&DST.days)||{}).sort().slice(-10).map(dsGameN).filter(Boolean),ga=gc.length?avg(gc):0,gr=ga?games.length/ga:1;
     if(ga&&(gr>1.25||gr<.8))html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${gr>1?"Bigger":"Smaller"} day than usual: ${games.length} game${games.length>1?"s":""}, against about ${Math.round(ga)} on recent poll days. ${gr>1?"Votes spread over more players, so the same player usually lands further down the list and pays more.":DSSLATE[1]?"Votes bunch up on fewer players, so everyone usually lands higher on the list and pays less.":"Even small college days have plenty of players, so the places hardly change."} The karma guesses include this.</p>`;
     setTimeout(()=>lsCheck(day,[...chk.values()].filter(Boolean),lock),50);
