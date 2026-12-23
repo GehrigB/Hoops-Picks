@@ -4,7 +4,7 @@
 #
 #   pwsh -File tools/fetch_rosters.ps1            (or: powershell -ExecutionPolicy Bypass -File tools\fetch_rosters.ps1)
 #
-# Output: {"updated":"...","teams":{"WAS":{"name":"Wizards","full":"Washington Wizards","players":[["Alex Sarr","Out"],["Bub Carrington",""]]}}}
+# Output: {"updated":"...","teams":{"WAS":{"name":"Wizards","full":"Washington Wizards","players":[["Alex Sarr","Out","ESPN id"],["Bub Carrington","","ESPN id"]]}}}
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -32,7 +32,7 @@ foreach ($lg in $leagues) {
     $ath = @(); foreach ($a in $rj.athletes) { if ($a.items) { $ath += $a.items } else { $ath += $a } }
     $pl = @($ath | Where-Object { $_.fullName } | ForEach-Object {
         $inj = ""; if ($_.injuries -and @($_.injuries).Count -gt 0) { $inj = [string]@($_.injuries)[0].status }
-        , @([string]$_.fullName, $inj) })
+        , @([string]$_.fullName, $inj, [string]$_.id) })
     $teams[[string]$tm.abbreviation] = [ordered]@{ name = [string]$tm.name; full = [string]$tm.displayName; players = $pl }
     $np += $pl.Count
   }
