@@ -5,8 +5,6 @@ on:
     - cron: "37 * * * *"            # every hour: save every player's chance until the day's polls close
     - cron: "52 12,14,17 * * *"     # mornings, after "Update game history": grade yesterday and learn from it (tried three times, since jobs can start late)
   workflow_dispatch:                # run by hand from the Actions tab (records and grades)
-  push:
-    branches: [track-all]
 
 permissions:
   contents: write
