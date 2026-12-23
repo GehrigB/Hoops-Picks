@@ -1,0 +1,87 @@
+/* The full record of the daily picks: loaded only by index.html?track=X (X: league letter), which tools/track.ps1 opens with nobody watching.
+   1. record: every player the page has a chance for, in every poll of the day, saved before the games (data/track/X/DAY.json)
+   2. grade:  what each of them really did, from the ESPN box scores already saved in data/ (the number itself, not only hit or miss)
+   3. learn:  how the chances given compare with what happened, and a correction for each stat (data/calib_X.json), used only if it
+              made the chances closer on days it had not seen */
+const TKNOW=Date.now(),tkR=(x,n)=>x==null||!isFinite(x)?null:Math.round(x*n)/n,tkLg=p=>Math.log(p/(1-p)),tkEx=z=>1/(1+Math.exp(-z)),tkCl=p=>Math.max(.004,Math.min(.985,p));
+const tkGet=async u=>{try{const r=await fetch(u+"?t="+TKNOW,{cache:"no-store"});return r.ok?await r.json():null}catch(e){return null}};
+const tkAdd=(day,n)=>new Date(new Date(day+"T12:00:00Z").getTime()+n*864e5).toISOString().slice(0,10);
+// ---- 1. record
+// a row: [name, college player id, game number, chance to hit, chance if he plays (as the formula gave it), chance he plays, where it came from (0 his own games,
+//         1 DraftKings' line, 2 other sportsbooks, 3 Real's past polls), his own games' chance if both are known, status (5: in the NBA's starting five), place, karma, value, then (after the games) his real number (null: did not play), place on Real's list]
+const tkSrc=r=>r.dk?1:/^his last/.test(r.src)?0:/^Real/.test(r.src)?3:2;
+// ESPN's site does not answer a browser with nobody at it, so track.ps1 downloads its injury list and scoreboards the way the other jobs do and leaves them here
+let TKIN=null;const tkFetch=window.fetch.bind(window);
+window.fetch=(u,o)=>{const s=String(u);if(TKIN&&s.startsWith(ESPNB)){const q=new URL(s),k=q.pathname.split("/sports/")[1]+"|"+(q.searchParams.get("dates")||"");return Promise.resolve(TKIN[k]?new Response(JSON.stringify(TKIN[k])):new Response("",{status:404}))}return tkFetch(u,o)};
+let TKDK="";
+async function tkRecord(day){const all=dsGames(day),gs=all.filter(x=>x.start>Date.now()+6e4);if(!gs.length)return null;
+  const old=await tkGet("data/track/"+LG+"/"+day+".json"),lock=Math.min(...all.map(x=>x.start));
+  if(lock<=Date.now()&&old)return null;   // the polls have closed and the day is already saved: keep what was known before
+  RLOFF=true;for(let i=0;i<120&&LSBUSY;i++)await new Promise(r=>setTimeout(r,250));LSBUSY=true;   // let the page's own check finish, then keep it from starting another
+  DKP={};DKE={};LSG={};LSI={ts:0,ok:false,by:{}};await lsInj(1);await lsGoalies(day,0);await lsFives(0);await lsOuts(0);await dkAll(gs);TKDK=DKT?gs.filter(x=>Object.keys((DKP[x.id]||{on:{}}).on).length).length+" of "+gs.length+" games with DraftKings lines":"";
+  if(LG==="f")for(const x of gs)await lsLineup(x);plTrain();
+  const G=new Map(all.map((x,i)=>[x.id,i])),polls=dsPolls(day).map(po=>{const c=dsCands(po,gs);
+    return {stat:po.stat,k:po.k,posted:po.posted?1:0,r:[...c,...c.left].map(r=>[r.name,r.pid||0,G.get(r.gid),tkR(r.live.s==="out"||r.live.s==="wait"?r.p*(r.play==null?1:r.play):r.p,1e3),tkR(r.p0,1e4),tkR(r.play0,1e3),tkSrc(r),tkR(r.own,1e4),r.five?"5":r.live.s,tkR(r.place,1),tkR(r.pts,1),tkR(r.ev,10)])}}).filter(p=>p.r.length);
+  if(!polls.length)return null;
+  return {day,at:new Date().toISOString(),late:lock<=Date.now()?1:0,noinj:LSPATH&&!LSI.ok?1:undefined,games:all.map(x=>({id:x.id,s:new Date(x.start).toISOString(),a:x.a.name,h:x.h.name,aa:x.a.abbr,ha:x.h.abbr})),polls}}
+// ---- 2. grade: undefined: that game's box score is not in yet; null: it is, and he is not in it
+function tkActual(r,g,stat){const t=new Date(g.s),et=new Date(t-5*36e5).toISOString().slice(0,10),near=d=>d===et||d===tkAdd(et,1)||d===tkAdd(et,-1);
+  if(LG==="m"||LG==="w"){const u=t.toISOString().slice(0,10),a=byPlayer.get(String(r[1]))||byPlayer.get(r[1]);if(!a||!a.length)return undefined;const f=STATF[stat],x=a.find(y=>y.date===u);if(x)return f(x);
+    const T=a[a.length-1].team;cbMiss(a);return Object.values(CBT[T]||{}).includes(u)?null:undefined}
+  const T=LG==="f"?FCT:FRM;if(!T)return undefined;const s=[{name:g.a,abbr:g.aa},{name:g.h,abbr:g.ha}],id=s.map(x=>LG==="f"?(fcTeam(x.name)||{}).id:fmId(x));let seen=false;
+  for(const i of [0,1]){const m=id[i]&&T[id[i]]&&T[id[i]].m.find(m=>near(m.d)&&(!id[1-i]||String(m.v)===String(id[1-i])));if(!m)continue;seen=true;
+    const k=dsK(r[0]),p=m.p.find(p=>dsK(p[0])===k)||m.p.find(p=>lsSame(p[0],r[0]));if(!p)continue;
+    if(LG==="f"){const v=p[FCIX[stat]];return v<0?undefined:v}return FMS[stat]?FMS[stat].f(p):undefined}
+  return seen?null:undefined}
+function tkGrade(T){let ch=0,open=0;T.polls.forEach(po=>{const P=(DSI[po.stat]||[]).find(P=>P.day===T.day);
+  po.r.forEach(r=>{if(r.length<13){const v=tkActual(r,T.games[r[2]],po.stat);if(v===undefined){open++;return}r[12]=v;ch++}
+    if(P&&r[13]==null){const k=LG==="f"?fcListed(dsK(r[0])):dsK(r[0]),q=P.rows.find(x=>x.key===k);if(q){r[13]=q.place;ch++}}});if(P&&po.real!==P.k){po.real=P.k;ch++}});
+  T.open=open;return ch}
+// ---- 3. learn
+// past games run through today's formula, each player's chance worked out only from the games before that day: [{d, stat, k, p, y, n: name}]
+function tkReplay(back){const out=[],pol={};(DSDEF[LG]||[]).forEach(([s,k])=>pol[s]=new Set([k]));Object.values(DSI).flat().forEach(P=>(pol[P.stat]=pol[P.stat]||new Set()).add(P.k));
+  const from=tkAdd(new Date().toISOString().slice(0,10),-back),ks={};Object.entries(pol).forEach(([s,x])=>{const a=[...x].sort((p,q)=>p-q);ks[s]=[...new Set([a[0],a[a.length>>1],a[a.length-1]])]});
+  if(LG==="m"||LG==="w"){const E=cbEnv();byPlayer.forEach(g=>g.forEach((r,i)=>{if(i<4||r.date<from)return;const h=g.slice(0,i),op=(E.opp[r.game]||{})[r.team];Object.keys(ks).forEach(s=>{if(!CBQ[s])return;const f=STATF[s],a=avg(h.slice(-8).map(f));
+      ks[s].forEach(k=>{if(a<k*.5)return;const p=cbHit(h,s,k,op,r.date);if(p!=null)out.push({d:r.date,stat:s,k,p,y:f(r)>=k?1:0,n:r.pid})})})}));return out}
+  const F=LG==="f"?FCT:FRM;if(!F)return out;const days=[...new Set(Object.values(F).flatMap(t=>t.m.map(m=>m.d)))].filter(d=>d>=from).sort();
+  try{days.forEach(day=>{if(LG==="f"){const cut={};Object.entries(F).forEach(([id,t])=>cut[id]={n:t.n,m:t.m.filter(m=>m.d<day)});FCT=cut;fcfReset()}
+    Object.entries(F).forEach(([id,t])=>t.m.forEach(m=>{if(m.d!==day)return;const on=new Map(m.p.map(p=>[p[0],p]));Object.keys(ks).forEach(s=>ks[s].forEach(k=>{
+      const c=LG==="f"?(FCIX[s]&&FCT[id].m.length>=3?fcfTeam({id,m:FCT[id].m},FCT[m.v]?{id:m.v,m:FCT[m.v].m}:null,s,k,null):[]):FMS[s]?fmTeamCands(id,m.v,m.h,s,k,day):[];
+      c.forEach(o=>{const a=on.get(o.name);if(!a){if(LG==="f")out.push({d:day,stat:s,k,p:o.p,y:0,n:o.name});return}   // the soccer chance already counts matches he does not get on the field
+        const v=LG==="f"?a[FCIX[s]]:FMS[s].f(a);if(v>=0||LG!=="f")out.push({d:day,stat:s,k,p:o.p,y:v>=k?1:0,n:o.name})})}))}))})}
+  finally{if(LG==="f"){FCT=F;fcfReset()}}
+  return out}
+// corrected chance = curve(a + b x the chance on the log-odds scale); a pull toward "no change" (a 0, b 1) keeps a few odd nights from moving it
+function tkFit(R,L){let a=0,b=1;for(let i=0;i<12;i++){let g0=L*a,g1=L*(b-1),h0=L,h1=L,h2=0;R.forEach(r=>{const w=r.w||1,q=tkEx(a+b*r.z),e=w*(q-r.y),v=w*q*(1-q);g0+=e;g1+=e*r.z;h0+=v;h1+=v*r.z*r.z;h2+=v*r.z});
+    const D=h0*h1-h2*h2;if(!(D>0))break;const da=(h1*g0-h2*g1)/D,db=(h0*g1-h2*g0)/D;a-=da;b-=db;if(Math.abs(da)+Math.abs(db)<1e-6)break}return {a,b}}
+const tkLoss=(p,y)=>-Math.log(y?p:1-p);
+// is it closer on days it had not seen? Each of the later days is scored with a correction learned only from the days before it
+function tkTest(R,L){const D=[...new Set(R.map(r=>r.d))].sort(),by={};R.forEach(r=>(by[r.d]=by[r.d]||[]).push(r));const G=[];let o=0,c=0,n=0,past=[];
+  D.forEach((d,i)=>{const T=by[d];if(i>=Math.max(3,D.length*.4)&&T.length){const f=tkFit(past,L);let x=0;T.forEach(r=>{const A=tkLoss(tkEx(r.z),r.y),B=tkLoss(tkCl(tkEx(f.a+f.b*r.z)),r.y);x+=A-B;o+=A;c+=B;n++});G.push(x)}past=past.concat(by[d])});
+  const m=G.length?avg(G):0,se=G.length>2?Math.sqrt(G.reduce((s,x)=>s+(x-m)*(x-m),0)/(G.length-1)/G.length):Infinity;return {n,days:G.length,old:n?o/n:0,cor:n?c/n:0,t:se>0?m/se:0}}
+// the corrections: one per stat for chances from a player's own games ("own") and from DraftKings' line ("dk"), and one for the chance he plays at all.
+// "on" only with enough checked players and days, and only while it is clearly closer (t: average gain per day over its usual swing)
+function tkLearn(R){const L=30,out={n:R.length,days:new Set(R.map(r=>r.d)).size};if(R.length<200)return Object.assign(out,{on:0});
+  const T=tkTest(R,L),F=tkFit(R,L);return Object.assign(out,{a:tkR(F.a,1e4),b:tkR(F.b,1e4),old:tkR(T.old,1e4),cor:tkR(T.cor,1e4),t:tkR(T.t,100),said:tkR(avg(R.map(r=>tkEx(r.z))),1e4),hit:tkR(avg(R.map(r=>r.y)),1e4),on:T.t>=2&&T.days>=6&&T.n>=300&&F.b>.3&&F.b<2?1:0})}
+function tkCalib(days){const back={m:21,w:21,l:100,c:75}[LG]||40,live=[],play=[],sum={},bk=Array.from({length:10},()=>[0,0,0]);
+  days.forEach(T=>T.polls.forEach(po=>{const S=sum[po.stat]=sum[po.stat]||{n:0,said:0,hit:0,dnp:0,top:{n:0,said:0,hit:0,ev:0,karma:0,open:0}};
+    po.r.filter(r=>r.length>12).forEach(r=>{const v=r[12],y=v!=null&&v>=po.k?1:0,ok=r[8]!=="out"&&r[8]!=="wait";
+      if(r[4]!=null&&(v!=null||LG==="f")&&r[6]<2)live.push({d:T.day,stat:po.stat,src:r[6]?"dk":"own",z:tkLg(tkCl(r[4])),y});
+      if(r[5]!=null&&(r[8]==="ok"||r[8]==="?"))play.push({d:T.day,z:tkLg(tkCl(r[5])),y:v!=null?1:0,n:r[0]});
+      if(!ok)return;S.n++;S.said+=r[3];S.hit+=y;if(v==null)S.dnp++;const b=bk[Math.min(9,Math.floor(r[3]*10))];b[0]++;b[1]+=r[3];b[2]+=y});
+    po.r.filter(r=>r[8]!=="out"&&r[8]!=="wait").slice(0,5).forEach(r=>{if(r.length<13)return;const y=r[12]!=null&&r[12]>=po.k,t=S.top;t.n++;t.said+=r[3];if(y)t.hit++;if(!y||r[13]){t.ev+=r[11]||0;if(y)t.karma+=plPay(r[13])}else t.open++})}));
+  const done=new Set(live.filter(r=>r.src==="own").map(r=>r.d)),seed=tkReplay(back).filter(r=>!done.has(r.d)).map(r=>({d:r.d,stat:r.stat,src:"own",z:tkLg(tkCl(r.p)),y:r.y})),all=[...seed,...live],stats={};
+  [...new Set(all.map(r=>r.stat))].forEach(s=>{stats[s]={own:tkLearn(all.filter(r=>r.stat===s&&r.src==="own"))};const d=live.filter(r=>r.stat===s&&r.src==="dk");if(d.length)stats[s].dk=tkLearn(d)});
+  const seen=new Set(),P=play.filter(r=>{const k=r.d+r.n;return !seen.has(k)&&seen.add(k)});   // once per player and day, not once per stat
+  Object.values(sum).forEach(S=>{S.said=tkR(S.said,10);S.top.said=tkR(S.top.said,100);S.top.ev=tkR(S.top.ev,1)});
+  return {updated:new Date().toISOString(),replayed:seed.length,days:days.filter(T=>T.polls.some(p=>p.r.some(r=>r.length>12))).length,stats,play:P.length?tkLearn(P):null,sum,bk:bk.map(b=>[b[0],tkR(b[1],10),b[2]])}}
+async function tkMain(what){const files=[],log=[],today=dayKey(new Date()),dir="data/track/"+LG+"/",ready=()=>DST&&(LG==="f"?FCT&&Object.keys(FCG||{}).length:PRO?FRM&&ROS&&SCHED:byPlayer.size&&SCHED);
+  for(let i=0;i<120&&!ready();i++)await new Promise(r=>setTimeout(r,500));await new Promise(r=>setTimeout(r,2500));
+  if(!DST||!(LG==="f"?FCT:PRO?FRM:byPlayer.size))return {err:"the data did not load"};
+  if(what!=="grade")try{TKIN=(await tkGet("data/track/_in.json"))||{};DSGC={};await dsGameCounts();const T=await tkRecord(today);if(T){files.push([dir+today+".json",T]);log.push("recorded "+T.polls.reduce((s,p)=>s+p.r.length,0)+" chances in "+T.polls.length+" polls"+(TKDK?", "+TKDK:"")+(T.late?" (polls already closed: later games only)":"")+(T.noinj?" (WITHOUT ESPN's injury list)":""))}else log.push("nothing new to record today")}catch(e){log.push("record failed: "+e.message)}
+  if(what!=="record"){const days=[];let ch=0,open=0,n=0;
+    for(let i=1;i<=60;i++){const d=tkAdd(today,-i),T=await tkGet(dir+d+".json");if(!T)continue;const old=T.open;if(i<=10){const c=tkGrade(T);if(c||old!==T.open){ch++;files.push([dir+d+".json",T])}n+=c;open+=T.open}days.push(T)}
+    days.sort((a,b)=>a.day<b.day?-1:1);if(ch||!CAL||Date.now()-new Date(CAL.updated)>20*36e5)files.push(["data/calib"+SF+".json",tkCalib(days)]);   // nothing new: leave the file alone
+    log.push("graded: "+n+" new results on "+ch+" days, "+open+" still waiting for a box score")}
+  return {files:files.map(f=>[f[0],JSON.stringify(f[1])]),log}}
+tkMain(new URLSearchParams(location.search).get("do")).catch(e=>({err:String(e&&e.stack||e)})).then(o=>{const p=document.createElement("pre");p.id="trackout";p.textContent="TRACK["+btoa(unescape(encodeURIComponent(JSON.stringify(o))))+"]TRACK";document.body.appendChild(p)});
