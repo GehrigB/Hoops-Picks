@@ -1,0 +1,37 @@
+name: Update NBA lineups
+
+on:
+  schedule:
+    - cron: "7,37 16-23 * * *"   # every half hour from about 8am Pacific until the late games start
+    - cron: "7,37 0-3 * * *"
+  push:
+    branches: [active-check]     # test run
+  workflow_dispatch:              # run by hand from the Actions tab
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lineups                 # its own group: a waiting job in the shared one would be dropped
+  cancel-in-progress: false
+
+jobs:
+  lineups:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the NBA's starting fives and inactive players
+        shell: pwsh
+        run: ./tools/fetch_lineups.ps1
+      - name: Save changes
+        if: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          [ -e data/lineups_n.json ] && git add data/lineups_n.json
+          git diff --cached --quiet || git commit -m "Update NBA lineups"
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && break
+            sleep 5
+          done
