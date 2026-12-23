@@ -1,0 +1,34 @@
+name: Update college outs
+
+on:
+  schedule:
+    - cron: "12 11-23,0-3 * * *"   # every hour from about 3am Pacific, before the first college polls close
+  workflow_dispatch:              # run by hand from the Actions tab
+
+permissions:
+  contents: write
+
+concurrency:
+  group: college-outs                 # its own group: a waiting job in the shared one would be dropped
+  cancel-in-progress: false
+
+jobs:
+  outs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download college players who are out
+        shell: pwsh
+        run: ./tools/fetch_college_outs.ps1
+      - name: Save changes
+        if: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          for f in data/outs_c.json data/outs_m.json; do [ -e "$f" ] && git add "$f"; done
+          git diff --cached --quiet || git commit -m "Update college outs"
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && break
+            sleep 5
+          done
