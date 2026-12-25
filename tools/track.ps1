@@ -66,7 +66,7 @@ foreach ($lg in $Leagues.Split(",")) {
   $o = $j | ConvertFrom-Json
   if ($o.err) { Write-Host "${lg}: $($o.err)"; $bad++; continue }
   foreach ($f in @($o.files)) {
-    if ($f[0] -notmatch "^data/(track/[a-z]/\d{4}-\d\d-\d\d|calib(_[a-z])?)\.json$") { continue }
+    if ($f[0] -notmatch "^data/(track/[a-z]/\d{4}-\d\d-\d\d|calib(_[a-z])?|lab(_[a-z])?)\.json$") { continue }
     $to = Join-Path $root $f[0]; New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
     [IO.File]::WriteAllText($to, [string]$f[1], (New-Object Text.UTF8Encoding($false)))
   }

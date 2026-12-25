@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v117 (soccer picks use the confirmed starting lineups)</p>
+<p class="note" id="ver">Page version: v118 (karma contest: rival formulas tested on every daily poll)</p>
 </main>
 
 <script>
@@ -1257,6 +1257,37 @@ function plTrain(){const ready=DST&&Object.keys(DST.days||{}).length>=3&&PLY&&((
 function plApply(rows,po,G){if(!PLM||!PLM.ok||!rows.length)return;const H=plGames(po.stat);rows.forEach(r=>{const g=H.get(r.key);r.sig=g?plSig(g.v,po.k,g.star):null});
   if(!plFeat(rows,po.stat,G,po.day))return;const mx=plMax(po.stat);
   rows.forEach(r=>{const l=PLM.pred(r.x),cap=x=>Math.max(1,Math.min(mx*1.15,x));r.place=cap(Math.exp(l));r.lo=cap(Math.exp(l-.84*PLM.sd));r.hi=cap(Math.exp(l+.84*PLM.sd));r.pts=plKarma(l,PLM.sd,mx);r.ev=r.p*r.pts*PLM.trim;delete r.x;delete r.sig})}
+/* ---- the karma contest: rival formulas pick a player in every daily poll from the same saved chances and places, before the games
+   (tools/track.js scores them each morning into data/lab_X.json). Nothing here changes the card's own picks.
+   A row r has p (chance to hit), place, pts (karma if he hits) and ev; q has sd (how far off projected places are), mx (longest list) and b (Grind's settings). */
+const KFB=[0,1,0,-.2];   // Grind's starting settings: chances and places as given, and a player the crowd likes more than expected hits a bit more often
+// Grind: go through the places he could land in; the lower the crowd puts him, the bigger the prize but the smaller the chance, so the two are multiplied place by place
+function kfGrind(r,q){const b=q.b||KFB,p=Math.min(.985,Math.max(.004,r.p)),l=Math.log(Math.max(1,r.place||20)),sd=q.sd||.65,z0=b[0]+b[1]*Math.log(p/(1-p))+b[2]*(l-3.5);
+  return PLZ.reduce((s,z)=>s+(q.sd?plPay(Math.min((q.mx||200)*1.15,Math.exp(l+z*sd))):r.pts)/(1+Math.exp(-(z0+b[3]*z*sd))),0)/PLZ.length}
+const KF={page:["Current page","chance × karma",r=>r.ev],
+  grind:["Grind","chance × karma, worked out place by place, because players the crowd skips hit a bit less often",kfGrind],
+  safe:["Past 16th","the likeliest hitter projected 16th or lower",r=>(r.place>=16?1:0)+r.p],
+  bold:["Bolder","leans toward the bigger payouts",r=>Math.pow(Math.max(0,r.p),.8)*r.pts],
+  sure:["Surer","leans toward the likelier hitters",r=>Math.pow(Math.max(0,r.p),1.5)*r.pts],
+  likely:["Likeliest","only the chance to hit (a yardstick)",r=>r.p]};
+const kfTop=(id,rows,q,n)=>rows.map((r,i)=>[KF[id][2](r,q),i,r]).sort((a,b)=>b[0]-a[0]||a[1]-b[1]).slice(0,n||1).map(x=>x[2]);
+let KLAB=null,KLABT=0;
+async function kfLoad(){if(Date.now()-KLABT<36e5)return;KLABT=Date.now();const o={};
+  await Promise.all(["m","w","f","n","l","c","h"].map(l=>fetch("data/lab"+(l==="m"?"":"_"+l)+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.polls)o[l]=j}).catch(()=>{})));
+  if(Object.keys(o).length){KLAB=o;try{dailyRender()}catch(e){}}}
+// each formula against the current page on the same polls. se: the usual swing of the lead, counting all of one sport's polls on one day as one result
+function kfBoard(L){const P=Object.entries(L||{}).flatMap(([l,x])=>Object.entries(x.polls).map(([k,v])=>({c:l+k.split("|")[0],d:k.split("|")[0],r:v.r})));
+  return Object.keys(KF).map(id=>{const X=P.filter(x=>x.r[id]&&x.r.page),n=X.length,G={};let a=0,k3=0,h=0,d=0;X.forEach(x=>{const r=x.r[id],e=r[4]-x.r.page[4];a+=r[4];k3+=r[5];h+=r[2];d+=e;G[x.c]=(G[x.c]||0)+e});
+    const m=n?d/n:0,g=Object.values(G),se=n&&g.length>1?Math.sqrt(g.reduce((s,x)=>s+x*x,0))/n:0,t=se?m/se:0,days=new Set(X.map(x=>x.d)).size;
+    return {id,n,days,hits:h,karma:a,avg:n?a/n:0,k3:n?k3/n:0,lead:m,se,t,ok:n>=60&&days>=14&&Math.abs(t)>=2.5}}).filter(x=>x.n).sort((a,b)=>b.avg-a.avg)}
+function kfLine(rs,po){if(!rs.length)return "";const q={sd:rs[0].lo&&PLM?PLM.sd:null,mx:plMax(po.stat),b:KLAB&&KLAB[LG]&&KLAB[LG].b},by=new Map();
+  Object.keys(KF).forEach(id=>{if(id==="page")return;const r=kfTop(id,rs,q)[0];by.set(r,(by.get(r)||[]).concat(KF[id][0]))});
+  return `<div class="empty"><small>Contest picks: ${[...by].map(([r,a])=>`${esc(a.join(", "))}: <b>${esc(r.name)}</b>${r===rs[0]?" (same as ★)":` (${(r.p*100).toFixed(0)}%, ~${Math.round(r.pts)})`}`).join(" · ")}</small></div>`}
+function kfHtml(){const B=kfBoard(KLAB);let h='<h4 style="margin:16px 0 4px">Karma contest</h4>';
+  h+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Rival formulas pick one player in every daily poll, in every sport, locked before the games and scored the next morning with Real's places. No votes are cast. ${B.length?"":"Nothing has been scored yet."}</p>`;if(!B.length)return h;
+  const win=B.find(x=>x.ok&&x.lead>0),N=B.find(x=>x.id==="page")||B[0];
+  h+=`<div class="wrap"><table><thead><tr><th>Formula</th><th>Polls</th><th>Hit</th><th>Karma per pick</th><th>Its top 3, average</th><th>Lead on the current page</th></tr></thead><tbody>${B.map(x=>`<tr><td><b>${esc(KF[x.id][0])}</b><br><small>${esc(KF[x.id][1])}</small></td><td>${x.n}</td><td>${x.hits} <small>(${(x.hits/x.n*100).toFixed(0)}%)</small></td><td>${x.avg.toFixed(1)}</td><td>${x.k3.toFixed(1)}</td><td>${x.id==="page"?"–":`${x.lead>=0?"+":""}${x.lead.toFixed(1)} <small>${x.days>=5?"± "+x.se.toFixed(1):"(too early to judge)"}</small>${x.ok?x.lead>0?' <span class="pos">proven better</span>':' <span class="neg">proven worse</span>':""}`}</td></tr>`).join("")}</tbody></table></div>`;
+  return h+`<p class="sub" style="font-size:12px;margin:6px 0">${win?`<b>${esc(KF[win.id][0])}</b> has beaten the current page by more than luck explains.`:`No winner yet: a formula has to lead over at least 60 polls and 14 days, by 2.5 times its usual swing (so far ${N.n} polls on ${N.days} day${N.days===1?"":"s"}).`}</p>`}
 // every player who could be picked for one poll, with his chance to hit and where he would place
 // everyone who could hit one poll, with his chance and his live status: shared by the daily polls and the polls inside each game.
 // props: sportsbook prices by game (the daily ones unless given)
@@ -1344,7 +1375,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
     html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":po.posted?"(Real's line)":po.carried?"(your last line; not posted yet)":`(not posted yet: Real's line from ${po.from?po.from.slice(5).replace("-","/"):"its usual post"})`}</span>`;
     if(closed){html+=logged?`<div><small>Closed. Our pick: <b>${esc(logged.name)}</b> (${(logged.p*100).toFixed(0)}% to hit, ~${logged.pts} karma if he hits). Graded once tonight's results are saved.</small></div>`:'<div class="empty"><small>Closed.</small></div>'}
     else if(rs.length)html+=(rs[0].fb?`<div><small class="empty">No sportsbook prices for these games yet, so these come from each player's own recent games. They switch to the sportsbooks once you load prices.</small></div>`:"")+rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${new Date(r.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · <span class="${r.live.s==="ok"?"pos":"empty"}">${r.live.s==="ok"?"✓ ":""}${esc(r.live.t)}</span> · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${(x=>x?`<b>${po.k}+ in ${x.h} of his last ${x.n}</b>${x.n>5?` (${x.h5} of last ${x.n5})`:""} · `:"")(dsL20(r.key,po.stat,po.k,r.pid,r.v))}${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:"not in Real's lists yet, so his popularity is guessed from his hit chance"}${r.sat?` (left out ${r.sat} poll${r.sat>1?"s":""} he sat out)`:""} → ${r.lo?`projected ${dsOrd(Math.round(r.place))} (likely ${dsOrd(Math.round(r.lo))} to ${dsOrd(Math.round(r.hi))})`:`about ${r.place?dsOrd(Math.round(r.place)):"?"}`} · ~${Math.round(r.pts)} karma · EV ${r.ev.toFixed(1)}</small></div>`).join("")+
-      (rs.left.length&&rs.left[0].p>=rs[0].p*.6?`<div class="empty"><small>Left out for now: ${rs.left.filter(r=>r.p>=rs[0].p*.6).slice(0,5).map(r=>`${esc(r.name)} (${esc(r.live.t)})`).join(", ")}.</small></div>`:"");
+      (rs.left.length&&rs.left[0].p>=rs[0].p*.6?`<div class="empty"><small>Left out for now: ${rs.left.filter(r=>r.p>=rs[0].p*.6).slice(0,5).map(r=>`${esc(r.name)} (${esc(r.live.t)})`).join(", ")}.</small></div>`:"")+kfLine(rs,po);
     else html+=`<div class="empty"><small>${PRO?(games.some(x=>DSPR[x.id])&&games.every(x=>!DSPR[x.id]||!Object.keys(DSPR[x.id].stats||{}).length)?"The sportsbooks have not posted player prices for these games yet (they usually do the day of the games). Press Load player prices again later.":DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"No recent matches saved for these teams yet.":"No players found yet: the player data or schedule is still loading."}</small></div>`;
     html+=`</div>`});
   if(!closed&&games.length&&PLM)html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${PLM.ok?`Placement projection: learned from ${PLM.days} days of Real's results. On days it had not seen, its karma guess was off by ${PLM.miss.toFixed(0)} on average, against ${PLM.old.toFixed(0)} for the plain vote-share formula, and ${(PLM.inr*100).toFixed(0)}% of players landed inside the likely range.${PLM.trim<.99?` EV is hit chance × karma, cut by ${Math.round((1-PLM.trim)*100)}% because the card's top picks have earned less than that so far (${PLM.np} checked).`:""}`:"The placement projection is not beating the plain vote-share formula on recent days, so the formula is used until it does."}</p>`;
@@ -1355,6 +1386,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
     setTimeout(()=>lsCheck(day,[...chk.values()].filter(Boolean),lock),50);
     const pt=games.map(x=>DSPR[x.id]&&Object.keys(DSPR[x.id].stats||{}).length?DSPR[x.id].ts:0).filter(Boolean),po=pt.length?Math.min(...pt):0;
     html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Player status is checked live while this page is open: every 5 minutes, every 2 in the last hour. Anyone out, questionable or not on Real's list for the game is left out until that changes, so look again just before the polls close. A list saying "active" does not mean he plays, so ${LG==="n"?"the NBA's own starting fives and DraftKings' player lines are checked too (a regular without a line usually sits), and ":LG==="h"||LG==="l"?"DraftKings' player lines are checked too (a regular without a line often sits), and ":LG==="c"?"Covers' list of players skipping their bowl (transfer portal, NFL draft, injury) is checked too, and ":LG==="m"?"Covers' injury list is checked too, and ":""}${LG==="f"?"each team's confirmed lineup is used as soon as it is out (about an hour before its kickoff); until then the chance to hit counts how often he starts. The polls close at the first match, so later matches usually have no lineup yet by then":"the chance to hit includes the chance he "+(FB?"gets the ball":"plays")+" at all"}.${po&&now-po>36e5?` Player prices are from ${new Date(po).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}: load them again close to the first game.`:""}</p>`}
+  kfLoad();html+=kfHtml();
   // recent results straight from Real: how deep the hitters went, and how our logged picks did
   const recent=Object.values(DSI).flat().sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:0).slice(0,24);
   if(recent.length){html+=`<h4 style="margin:16px 0 4px">Recent results from Real</h4><div class="wrap"><table><thead><tr><th>Day</th><th>Poll</th><th>Voters</th><th>Hit</th><th>Most picked</th><th>Best paying hit</th><th>Our pick</th></tr></thead><tbody>`+
