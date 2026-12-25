@@ -120,13 +120,14 @@ def model(a, h, neutral, d1=None):
 
 # ---------- main ----------
 def load_games(today):
-    games, seen = [], set()
+    games, seen, answered = [], set(), 0
     for off in (-1, 0, 1):
         day = today + datetime.timedelta(days=off)
         sb = get(URL.format(d=day.strftime("%Y%m%d")))
         time.sleep(0.5)
         if not sb:
             continue
+        answered += 1
         print(f"ESPN {SPORT} {day}: {len(sb.get('events', []))} events")
         for ev in sb.get("events", []):
             if ev["id"] in seen:
@@ -158,7 +159,7 @@ def load_games(today):
                 "total": float(total) if isinstance(total, (int, float)) else None,
                 "book": (odds.get("provider") or {}).get("name") if odds else None,
             })
-    return games
+    return games, answered == 3   # True when ESPN answered for all three days
 
 
 # ---------- Real player polls: where each player placed ----------
@@ -476,7 +477,7 @@ def update_history(games, ratings, hist):
 
 def main():
     today = datetime.date.today()
-    games = load_games(today)
+    games, all_days = load_games(today)
     DATA.mkdir(exist_ok=True)
     (DATA / f"schedule{SFX}.json").write_text(json.dumps(
         {"updated": datetime.datetime.now(datetime.timezone.utc).isoformat(), "games": games},
@@ -506,11 +507,10 @@ def main():
     except Exception as e:
         print(f"REALPOLLS skipped: {e}")
     if not games:
-        msg = "No games found. See the log above."
-        if WOMEN:
-            print(msg)  # a quiet day or off-season is not an error for the women's run
+        if WOMEN or all_days:
+            print("No games on these days.")  # a holiday or the off-season is not an error
         else:
-            sys.exit(msg)
+            sys.exit("No games found, and ESPN did not answer for every day. See the log above.")
 
 
 if __name__ == "__main__":
