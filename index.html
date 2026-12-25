@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v116 (picks inside each game use the daily picks' model and check who is playing)</p>
+<p class="note" id="ver">Page version: v117 (soccer picks use the confirmed starting lineups)</p>
 </main>
 
 <script>
@@ -593,8 +593,8 @@ function titleStat(t){t=String(t||"");
   const mm=t.match(/(\d+)\s*\+?\s*(points?|pts|rebounds?|reb|assists?|ast|3-?pointers?|three-?pointers?|threes|3s)\b/i);
   if(mm){const w=mm[2].toLowerCase();return {stat:/^(point|pts)/.test(w)?"Points":/^reb/.test(w)?"Rebounds":/^ass|^ast/.test(w)?"Assists":"3-pointers made",k:+mm[1]}}
   if(/\b(TD|touchdown)/i.test(t))return {stat:"Anytime TD",k:1};
-  if(/\bgoal\b/i.test(t))return {stat:LG==="f"?"goal":"Anytime goal",k:1};
-  if(/\bassist\b/i.test(t)&&LG==="f")return {stat:"assist",k:1};
+  if(/\bgoal\b/i.test(t))return {stat:LG==="f"?"Goal":"Anytime goal",k:1};
+  if(/\bassist\b/i.test(t)&&LG==="f")return {stat:"Assist",k:1};
   return {stat:"Stat",k:null}}
 // data/results_X.json: the places Real showed in each poll's "View results" list, saved each night by the results task.
 // They are added to the update job's placements, oldest first, so "recent polls count more" still holds.
@@ -949,23 +949,32 @@ function fcAvg(){if(FCAVG)return FCAVG;const A={g:{},conc:{},made:{},forced:{},g
 // a team average, pulled halfway to the league's when it has only a few matches
 const fcShr=(a,base)=>((a||[]).reduce((s,x)=>s+x,0)+5*base)/((a||[]).length+5);
 const fcTail=(k,l)=>{let s=0;for(let i=0;i<k;i++)s+=fcP(i,l);return Math.max(0,1-s)};
-function fcfTeam(T,opp,stat,k,goals){   // [{name,p,n}] for one team against one opponent
+// xi: his team's confirmed starting eleven [{n: name, pos}] once it is out. Then only starters are kept, and the doubt about whether he starts is gone
+function fcfTeam(T,opp,stat,k,goals,xi){   // [{name,p,n}] for one team against one opponent
   const A=fcAvg(),ix=FCIX[stat],ag=A.gls/A.n,as=A.svs/A.n;if(!ix||!T||!T.m.length)return [];
   // how this match compares with the team's usual one: the odds' expected goals, else how many goals the opponent lets in
   let fac=stat==="Saves"?(opp?fcShr(A.forced[opp.id],as)/as:1):goals!=null?goals/fcShr(A.made[T.id],ag):opp?fcShr(A.conc[opp.id],ag)/ag:1;
   fac=Math.max(.6,Math.min(1.7,fac));if(stat==="Chances created")fac=Math.sqrt(fac);   // chances move less than goals do
   const P={};let sw=0;
   T.m.forEach((m,i)=>{const w=Math.pow(.95,i),v=Math.pow(.75,i);sw+=v;m.p.forEach(p=>{const o=P[p[0]]=P[p[0]]||{name:p[0],u:0,s:0,st:0,sb:0,n:0,g:{}};
-    o.n++;if(p[2])o.st+=v;else o.sb+=v;const q=fcGrp(p[1]);if(q)o.g[q]=(o.g[q]||0)+1;if(p[ix]<0)return;(o.v=o.v||[]).push(p[ix]);o.c=(o.c||0)+1;if(p[ix]>=k)o.h=(o.h||0)+1;const e=w*(p[2]?1:FCSUBW);o.u+=e;o.s+=w*p[ix]})});
-  return Object.values(P).map(o=>{const q=(Object.entries(o.g).sort((a,b)=>b[1]-a[1])[0]||["M"])[0];if((stat==="Saves")!==(q==="G"))return null;
-    const a=A.g[q],pr=a?a[ix]/((ix===5?a[7]:a[0])||1):0,K=FCK[stat],l=(o.s+K*pr)/(o.u+K)*fac;
-    return {name:o.name,n:o.n,v:o.v,p:hitMix(o.st/sw*fcTail(k,l)+o.sb/sw*fcTail(k,l*FCSUBW),o.h||0,o.c||0,(o.c||0)>=4?FCHC[stat]:0)}}).filter(o=>o&&o.p>.01)}
+    o.n++;if(p[2])o.st+=v;else o.sb+=v;const q=fcGrp(p[1]);if(q)o.g[q]=(o.g[q]||0)+1;if(p[ix]<0)return;(o.v=o.v||[]).push(p[ix]);o.c=(o.c||0)+1;if(p[2])o.c1=(o.c1||0)+1;if(p[ix]>=k){o.h=(o.h||0)+1;if(p[2])o.h1=(o.h1||0)+1}const e=w*(p[2]?1:FCSUBW);o.u+=e;o.s+=w*p[ix]})});
+  if(xi){const used=new Set();xi.forEach(x=>{const o=P[x.n]||Object.values(P).find(o=>!used.has(o)&&dsK(o.name)===dsK(x.n))||Object.values(P).find(o=>!used.has(o)&&fcSame(o.name,x.n))||(P[x.n]={name:x.n,u:0,s:0,st:0,sb:0,n:0,g:{}});used.add(o);o.xi=1;const q=fcGrp(x.pos||"");if(q&&!Object.keys(o.g).length)o.g[q]=1})}
+  return Object.values(P).filter(o=>!xi||o.xi).map(o=>{const q=(Object.entries(o.g).sort((a,b)=>b[1]-a[1])[0]||["M"])[0];if((stat==="Saves")!==(q==="G"))return null;
+    const a=A.g[q],pr=a?a[ix]/((ix===5?a[7]:a[0])||1):0,K=FCK[stat],l=(o.s+K*pr)/(o.u+K)*fac*(!o.n&&(ix===3||ix===4)?.65:1);   // a starter with no saved match scored less often than his position does
+    return {name:o.name,n:o.n,v:o.v,xi:o.xi,p:xi?hitMix(fcTail(k,l),o.h1||0,o.c1||0,(o.c1||0)>=4?FCHC[stat]:0):hitMix(o.st/sw*fcTail(k,l)+o.sb/sw*fcTail(k,l*FCSUBW),o.h||0,o.c||0,(o.c||0)>=4?FCHC[stat]:0)}}).filter(o=>o&&o.p>.01)}
 // Real and ESPN sometimes spell a player differently: use the one listed player with the same ending and first letter
 function fcListed(key){if(DSPL[key]||key.length<5)return key;const c=Object.keys(DSPL).filter(k=>k[0]===key[0]&&fcSame(k,key));return c.length===1?c[0]:key}
 function fcfCands(x,stat,k){const g=x.g,H=fcTeam(g.h),W=fcTeam(g.a);let m=null;try{m=fcModel(g)}catch(e){}
-  const ros=(FCF[g.id]&&FCF[g.id].roster)||[];
-  return [[H,W,0,"H"],[W,H,1,"A"]].flatMap(([T,O,i,t])=>fcfTeam(T,O,stat,k,m?m.lam[i]:null).map(o=>{const r=ros.find(y=>y.t===t&&fcSame(y.n,o.name));   // Real's own injury status
-    if(r&&r.inj==="O")return null;if(r&&r.inj==="Q")o.p*=.6;o.key=fcListed(dsK(o.name));return o})).filter(Boolean)}
+  const ros=(FCF[g.id]&&FCF[g.id].roster)||[],U=LSL[x.id]||{};
+  return [[H,W,0,"H"],[W,H,1,"A"]].flatMap(([T,O,i,t])=>{const gl=m?m.lam[i]:null,xi=U[t];let L=fcfTeam(T,O,stat,k,gl,xi||null);
+    if(xi)L=L.concat(fcfTeam(T,O,stat,k,gl).filter(o=>fcStarts(x,o.name)===0));   // the ones left on the bench stay in, only to show why they are not picked
+    return L.map(o=>{const r=o.xi?null:ros.find(y=>y.t===t&&fcSame(y.n,o.name));   // Real's own injury status, until the lineup is out
+      if(r&&r.inj==="O")return null;if(r&&r.inj==="Q")o.p*=.6;o.key=fcListed(dsK(o.name));return o})}).filter(Boolean)}
+// confirmed lineups (LSL, from ESPN): 1 he starts, 0 he does not, null not known yet. Each team counts as soon as its own eleven is out
+function fcStarts(x,name){const U=LSL[x.id];if(!U||!(U.H||U.A))return null;const k=dsK(name),S=[...(U.H||[]),...(U.A||[])];
+  if(S.some(p=>dsK(p.n)===k))return 1;if((U.bench||[]).some(n=>dsK(n)===k))return 0;
+  if(S.some(p=>p.n&&dsK(p.n)[0]===k[0]&&fcSame(p.n,name)))return 1;if(U.H&&U.A)return 0;
+  const T=fcTeam(U.H?x.g.h:x.g.a);return T&&T.m.some(m=>m.p.some(p=>dsK(p[0])===k))?0:null}
 /* ---------- live check: is he listed active and playing? ----------
    Real's own player list for the game (Active / Questionable / Out), ESPN's injury list for the whole league, ESPN's expected starting
    goalies (NHL) and the posted lineups (soccer, about an hour before kickoff). Nobody needs a login or a key for any of it. */
@@ -992,17 +1001,25 @@ async function lsReal(x){const o=LSR[x.id];if(RLOFF||Date.now()<LSWAIT||(o&&Date
   catch(e){LSR[x.id]={ts:Date.now(),at:o&&o.at,pl:o&&o.at&&Date.now()-o.at<30*6e4?o.pl:null}}
   await new Promise(r=>setTimeout(r,250));return true}
 // soccer: the starting eleven, once ESPN has it
+// Clubs hand it in 60 to 75 minutes before kickoff, so it is looked for from two hours before, every 2 minutes (every 10 once both are in, for late changes)
 let LSEV={};
-async function lsLineup(x){if(LG!=="f"||x.start-Date.now()>90*6e4)return false;const o=LSL[x.id];if(o&&(o.start||Date.now()-o.ts<2*6e4))return false;LSL[x.id]={ts:Date.now()};
-  try{const H=fcTeam(x.g.h),W=fcTeam(x.g.a);if(!H||!W)return false;const d=new Date(x.start-5*36e5).toISOString().slice(0,10).replace(/-/g,"");
-    if(!LSEV[d])LSEV[d]=((await(await fetch(ESPNB+"soccer/all/scoreboard?limit=400&dates="+d)).json()).events||[]).map(e=>({id:e.id,t:e.competitions[0].competitors.map(c=>String(c.team.id))}));
-    const ev=LSEV[d].find(e=>e.t.includes(H.id)&&e.t.includes(W.id));if(!ev)return false;
-    const T=(await(await fetch(ESPNB+"soccer/all/summary?event="+ev.id,{cache:"no-store"})).json()).rosters||[],st=T.flatMap(t=>(t.roster||[]).filter(p=>p.starter).map(p=>p.athlete.displayName));
-    if(st.length>=22){LSL[x.id]={ts:Date.now(),start:st};return true}}catch(e){}return false}
+async function lsLineup(x){const left=x.start-Date.now();if(LG!=="f"||left>120*6e4||left<-5*6e4)return false;const o=LSL[x.id]||{};if(o.ts&&Date.now()-o.ts<(o.H&&o.A?10:2)*6e4)return false;LSL[x.id]=Object.assign({},o,{ts:Date.now()});
+  try{const H=fcTeam(x.g.h),W=fcTeam(x.g.a);if(!H||!W)return false;const d=new Date(x.start-5*36e5).toISOString().slice(0,10).replace(/-/g,""),is=e=>e.t.includes(H.id)&&e.t.includes(W.id);
+    if(!LSEV[d]||(!LSEV[d].L.some(is)&&Date.now()-LSEV[d].ts>10*6e4)){const r=await fetch(ESPNB+"soccer/all/scoreboard?limit=400&dates="+d);if(!r.ok)return false;
+      LSEV[d]={ts:Date.now(),L:((await r.json()).events||[]).map(e=>({id:e.id,t:e.competitions[0].competitors.map(c=>String(c.team.id))}))}}
+    const ev=LSEV[d].L.find(is);if(!ev)return false;
+    const r=await fetch(ESPNB+"soccer/all/summary?event="+ev.id,{cache:"no-store"});if(!r.ok)return false;return fcLineupSet(x,(await r.json()).rosters||[],H.id,W.id)}catch(e){}return false}
+// an eleven counts only when it is complete; returns whether anything changed
+function fcLineupSet(x,R,hid,aid){const o=LSL[x.id]||{},N={ts:Date.now(),at:o.at},bench=[];
+  R.forEach(t=>{const id=String((t.team||{}).id),s=id===String(hid)?"H":id===String(aid)?"A":null,L=(t.roster||[]).filter(p=>p.athlete&&p.athlete.displayName),st=L.filter(p=>p.starter);if(!s||st.length!==11)return;
+    N[s]=st.map(p=>({n:p.athlete.displayName,pos:(p.position||{}).abbreviation||""}));L.forEach(p=>{if(!p.starter)bench.push(p.athlete.displayName)})});
+  ["H","A"].forEach(s=>{if(!N[s]&&o[s])N[s]=o[s]});N.bench=bench.length?bench:o.bench||[];
+  const f=q=>JSON.stringify([q.H||0,q.A||0,q.bench||[]]),ch=f(N)!==f(o.H||o.A?o:{});if(ch)N.at=Date.now();LSL[x.id]=N;return ch&&!!(N.H||N.A)}
 // check the games behind the leading picks, then draw again (a new leader from an unchecked game gets checked next)
 async function lsCheck(day,xs,lock){if(LSBUSY)return;LSBUSY=true;let ch=false;
   try{const ttl=lsTtl(lock);ch=(await lsInj(ttl))||ch;ch=(await lsGoalies(day,ttl))||ch;ch=(await lsFives(ttl))||ch;ch=(await lsOuts(ttl))||ch;ch=(await dkAll(dsGames(day)))||ch;
-    for(const x of xs.slice(0,20)){ch=(await lsReal(x))||ch;ch=(await lsLineup(x))||ch}}
+    if(LG==="f")for(const x of [...new Map([...dsGames(day),...xs].map(x=>[x.id,x])).values()])ch=(await lsLineup(x))||ch;   // every match: a new lineup changes who leads
+    for(const x of xs.slice(0,20))ch=(await lsReal(x))||ch}
   finally{LSBUSY=false}if(ch){try{dailyRender()}catch(e){}try{gpRedraw()}catch(e){}}}
 setTimeout(()=>{lsInj().then(c=>{if(c&&PRO)renderToday()}).catch(()=>{})},1500);setInterval(()=>lsInj().catch(()=>{}),5*6e4);
 // NBA: the league's own starting fives (expected, then confirmed) and inactive lists, saved by the "Update NBA lineups" job
@@ -1071,10 +1088,10 @@ const lsLast=n=>dsK(String(n).replace(/[ ,]+(jr|sr|ii|iii|iv)\.?$/i,"").split(" 
 const lsSame=(a,b)=>{try{return LG==="f"?fcSame(a,b):dsK(a).slice(0,3)===dsK(b).slice(0,3)&&lsLast(a)===lsLast(b)}catch(e){return false}};   // Alex and Alexandre Sarr, with or without Jr.
 // {s:"out"|"wait"|"ok"|"?", t: what to show}
 function lsStatus(r,x,stat){const inj=LSI.by[r.key],L=LSR[x.id],me=L&&L.pl&&L.pl.length?L.pl.find(p=>p.key===r.key)||L.pl.find(p=>lsSame(p.n,r.name)):null,at=L&&L.at?new Date(L.at).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):"";
+  const go=LG==="f"?fcStarts(x,r.name):null;if(go===1)return {s:"ok",t:"confirmed in the starting lineup"};if(go===0)return {s:"out",t:"not in the confirmed starting lineup"};
   if(me&&me.s==="O")return {s:"out",t:"listed "+me.w.toLowerCase()+" by Real"};
   if(inj&&inj.s==="O")return {s:"out",t:"listed "+inj.w.toLowerCase()+" by ESPN"};
   if(L&&L.pl&&L.pl.length>=20&&!me)return {s:"out",t:"not on Real's player list for this game"};
-  const U=LSL[x.id];if(U&&U.start)return U.start.some(n=>dsK(n)===r.key||lsSame(n,r.name))?{s:"ok",t:"in the starting lineup"}:{s:"out",t:"not in the starting lineup"};
   if(LG==="h"&&stat==="Saves"){const D=LSG[dayKey(new Date(x.start))],G=D?Object.entries(D.by).filter(([t])=>[x.a,x.h].some(s=>lsTeam(s)===t||teamMatch(t,s.name)||teamMatch(s.name,t))).map(e=>e[1]):[];
     const g=G.find(q=>q.key===r.key||lsSame(q.name,r.name));if(!g)return G.length>=2?{s:"out",t:"not the expected starting goalie"}:{s:"wait",t:"starting goalie not announced yet"};
     if(!(me&&me.s==="Q")&&!(inj&&inj.s==="Q"))return {s:"ok",t:g.w+" to start in goal"}}
@@ -1257,7 +1274,7 @@ function dsBase(po,games,props){const out=new Map();props=props||DSPR;
         if(p!=null)add(x,pl.name,p,"his last "+Math.min(20,rows.length)+" games",{pid:pl.pid,team:tm,miss:cbMiss(rows)})});return}
     if(LG==="f"){const pp=FCPP[x.id],kind=po.stat==="Goals"?"goal":po.stat==="Assists"?"assist":null;
       if(pp&&kind&&po.k===1&&pp[kind])Object.values(pp[kind]).forEach(a=>add(x,a.n,a.p,"books"));
-      else fcfCands(x,po.stat,po.k).forEach(o=>add(x,o.name,o.p,"his last "+o.n+" match"+(o.n>1?"es":""),{v:o.v}));
+      else fcfCands(x,po.stat,po.k).forEach(o=>add(x,o.name,o.p,(o.xi?"starting, ":"")+(o.n?"his last "+o.n+" match"+(o.n>1?"es":""):"no recent matches saved, so his position's average"),{v:o.v}));
       return}
     const d=props[x.id],has=d&&d.stats&&Object.keys(d.stats).length,st=has&&d.stats[po.stat];
     if(DSMK[po.stat]&&st){Object.values(st).forEach(a=>{const p=nbHit(po.stat,po.k,a.rows);add(x,a.n,p,a.rows.length+" book"+(a.rows.length>1?"s":""))});return}
@@ -1337,7 +1354,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
     if(ga&&(gr>1.25||gr<.8))html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${gr>1?"Bigger":"Smaller"} day than usual: ${games.length} game${games.length>1?"s":""}, against about ${Math.round(ga)} on recent poll days. ${gr>1?"Votes spread over more players, so the same player usually lands further down the list and pays more.":DSSLATE[1]?"Votes bunch up on fewer players, so everyone usually lands higher on the list and pays less.":"Even small college days have plenty of players, so the places hardly change."} The karma guesses include this.</p>`;
     setTimeout(()=>lsCheck(day,[...chk.values()].filter(Boolean),lock),50);
     const pt=games.map(x=>DSPR[x.id]&&Object.keys(DSPR[x.id].stats||{}).length?DSPR[x.id].ts:0).filter(Boolean),po=pt.length?Math.min(...pt):0;
-    html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Player status is checked live while this page is open: every 5 minutes, every 2 in the last hour. Anyone out, questionable or not on Real's list for the game is left out until that changes, so look again just before the polls close. A list saying "active" does not mean he plays, so ${LG==="n"?"the NBA's own starting fives and DraftKings' player lines are checked too (a regular without a line usually sits), and ":LG==="h"||LG==="l"?"DraftKings' player lines are checked too (a regular without a line often sits), and ":LG==="c"?"Covers' list of players skipping their bowl (transfer portal, NFL draft, injury) is checked too, and ":LG==="m"?"Covers' injury list is checked too, and ":""}${LG==="f"?"the chance to hit counts how often he gets on the field":"the chance to hit includes the chance he "+(FB?"gets the ball":"plays")+" at all"}.${po&&now-po>36e5?` Player prices are from ${new Date(po).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}: load them again close to the first game.`:""}</p>`}
+    html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Player status is checked live while this page is open: every 5 minutes, every 2 in the last hour. Anyone out, questionable or not on Real's list for the game is left out until that changes, so look again just before the polls close. A list saying "active" does not mean he plays, so ${LG==="n"?"the NBA's own starting fives and DraftKings' player lines are checked too (a regular without a line usually sits), and ":LG==="h"||LG==="l"?"DraftKings' player lines are checked too (a regular without a line often sits), and ":LG==="c"?"Covers' list of players skipping their bowl (transfer portal, NFL draft, injury) is checked too, and ":LG==="m"?"Covers' injury list is checked too, and ":""}${LG==="f"?"each team's confirmed lineup is used as soon as it is out (about an hour before its kickoff); until then the chance to hit counts how often he starts. The polls close at the first match, so later matches usually have no lineup yet by then":"the chance to hit includes the chance he "+(FB?"gets the ball":"plays")+" at all"}.${po&&now-po>36e5?` Player prices are from ${new Date(po).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}: load them again close to the first game.`:""}</p>`}
   // recent results straight from Real: how deep the hitters went, and how our logged picks did
   const recent=Object.values(DSI).flat().sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:0).slice(0,24);
   if(recent.length){html+=`<h4 style="margin:16px 0 4px">Recent results from Real</h4><div class="wrap"><table><thead><tr><th>Day</th><th>Poll</th><th>Voters</th><th>Hit</th><th>Most picked</th><th>Best paying hit</th><th>Our pick</th></tr></thead><tbody>`+
@@ -2319,7 +2336,7 @@ const fcPicks=(g,m)=>{if(!m)return {};const thr=impl(betThr()),f=FCF[g.id]||{},h
   if(r.tot)r.tot.ao=fcPollOdd(f,"tot",o=>r.tot.side==="O"?/over/i.test(o.l):/under/i.test(o.l));
   if(r.btts)r.btts.ao=fcPollOdd(f,"btts",o=>r.btts.side==="Y"?/^yes/i.test(o.l):/^no/i.test(o.l));
   [["win","mbW"],["tot","mbT"],["btts","mbB"]].forEach(([k,mk])=>{const x=r[k];if(!x)return;x.mk=mk;x.mn=fcMin(g,f,k,mk);x.bet=goBet(x.p,x.ao,x.mn)});
-  ["goal","assist"].forEach(k=>{if(!has(k))return;const rs=fcPlayers(g,m,k);if(rs.length){const t=rs[0];r["p"+k]={player:true,name:t.n,p:t.p,ev:t.ev,pts:t.pts,rows:rs.slice(0,4),pollId:f.polls[k]===1?null:f.polls[k],lab:(k==="goal"?"Goal: ":"Assist: ")+t.n}}});
+  ["goal","assist"].forEach(k=>{if(!has(k))return;const rs=fcPlayers(g,m,k);if(rs.length){const t=rs[0];r["p"+k]={player:true,name:t.n,p:t.p,ev:t.ev,pts:t.pts,rows:rs.slice(0,4),off:rs.off,pollId:f.polls[k]===1?null:f.polls[k],lab:(k==="goal"?"Goal: ":"Assist: ")+t.n}}});
   return r};
 
 /* anytime goal / assist player polls: lineup and season rates from FotMob, where each player usually places in Real's polls */
@@ -2331,20 +2348,29 @@ const fcSave2=()=>{try{localStorage.setItem(LK("hp-fclu"),JSON.stringify(FCLU));
 const fcSame=(a,b)=>{const x=fcKey(a),y=fcKey(b);if(!x||!y)return false;if(x===y)return true;const l=x.slice(-6),m=y.slice(-6);return (l.length>=5&&y.endsWith(l))||(m.length>=5&&x.endsWith(m))};
 // the player list for a poll: players the sportsbooks price, narrowed to FotMob's lineup when it is loaded
 function fcPlayers(g,m,kind){
-  const ppAll=FCPP[g.id];if(!ppAll)return [];
+  const ppAll=FCPP[g.id]||{},x={id:g.id,g,start:new Date(g.dt).getTime()};
   const f=FCF[g.id]||{},ros=f.roster||[],P=(PLACE&&PLACE.players)||{},stat=kind==="goal"?"Goal":"Assist";
   const info=n=>ros.find(x=>fcSame(x.n,n));
   let rows,est=false;
   if(ppAll[kind])rows=Object.values(ppAll[kind]).map(r=>({n:r.n,p:r.p,books:r.b}));
+  else if((rows=fcfCands(x,kind==="goal"?"Goals":"Assists",1).map(o=>({n:o.name,p:o.p,own:o.n}))).length);   // no price: his own recent matches, with the confirmed lineup once it is out
   else if(kind==="assist"&&ppAll.goal){   // no assist prices: scale each player's goal chance by what his position usually does
     est=true;const K={F:.5,M:1,D:.8};
     rows=Object.values(ppAll.goal).map(r=>{const x=info(r.n),k=K[x&&x.pos]||.8,lam=-Math.log(1-Math.min(.9,r.p));return {n:r.n,p:Math.min(.5,1-Math.exp(-lam*k)),books:r.b}})}
   else return [];
-  rows=rows.filter(r=>{const x=info(r.n);return !(x&&x.inj==="O")});     // Real marks him out
-  rows.forEach(r=>{const x=info(r.n);r.side=x?x.t:null;r.q=x&&x.inj==="Q";r.est=est});
+  rows.forEach(r=>r.go=fcStarts(x,r.n));const off=rows.filter(r=>r.go===0).sort((a,b)=>b.p-a.p);
+  rows=rows.filter(r=>{const x=info(r.n);return r.go!=null?r.go===1:!(x&&x.inj==="O")});     // not starting, or (no lineup yet) Real marks him out
+  rows.forEach(r=>{const x=info(r.n);r.side=x?x.t:null;r.q=r.go==null&&x&&x.inj==="Q";r.est=est});
   rows.sort((a,b)=>b.p-a.p);
-  rows.forEach((r,i)=>{const e=expPts(P[fcKey(r.n)],stat,ptsFor(i+2));r.pts=e.pts;r.hist=e.n;r.avg=e.avg;r.ev=r.p*r.pts});
-  return rows.sort((a,b)=>b.ev-a.ev)}
+  rows.forEach((r,i)=>{const e=expPts(placeRec(r.n),stat,ptsFor(i+2));r.pts=e.pts;r.hist=e.n;r.avg=e.avg;r.ev=r.p*r.pts});
+  rows.sort((a,b)=>b.ev-a.ev);rows.off=off.filter(r=>rows.length&&r.p>=rows[0].p*.6).slice(0,4);return rows}
+// lineups for the matches with a goal or assist poll that start within two hours, looked at every minute while the page is open
+async function fcLineups(){if(LG!=="f"||!FCT||/[?&]track=/.test(location.search))return;const now=Date.now();let ch=false;
+  for(const g of Object.values(FCG)){const start=new Date(g.dt).getTime(),f=FCF[g.id];if(start<now||start-now>120*6e4||!f||!f.polls||!(f.polls.goal||f.polls.assist))continue;ch=(await lsLineup({id:g.id,g,start}))||ch}
+  if(ch){try{fcRender(true)}catch(e){}}}
+if(LG==="f"){setInterval(()=>{if(!document.hidden)fcLineups().catch(()=>{})},6e4);setTimeout(()=>fcLineups().catch(()=>{}),6000)}
+const fcLuText=g=>{const U=LSL[g.id]||{},n=[U.H&&fcAb(g.h,g.hk),U.A&&fcAb(g.a,g.ak)].filter(Boolean),t=U.at?new Date(U.at).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):"";
+  return n.length===2?"Both confirmed lineups are in ("+t+")":n.length?n[0]+"'s confirmed lineup is in ("+t+"), waiting for the other":"No confirmed lineup yet: clubs post them 60 to 75 minutes before kickoff"};
 function fcActual(e){try{const pl=PLACE&&PLACE.polls&&e.pollId&&PLACE.polls[String(e.pollId)];if(pl&&pl.r){const r=pl.r[fcKey(e.name)];return {pts:r?ptsFor(r):100,place:r||null}}}catch(x){}return {pts:e.pts,place:null,est:true}}
 function fcScored(e,f){const g=FCG[e.gid],sc=g&&g.sc;if(!sc)return null;const k=fcKey(e.name),last=k.slice(-6);
   const hit=sc.some(x=>{const q=fcKey(e.kind==="pgoal"?x.n:x.a);return q&&(q===k||(last.length>=5&&q.endsWith(last))||(q.length>=5&&k.endsWith(q.slice(-6))))});return hit?"W":"L"}
@@ -2393,7 +2419,7 @@ function fcRender(quiet){try{if(!$("tab-psp").hidden)dailyRender()}catch(e){}
       cell("Both teams score",m?pc(m.btts)+" yes":"—")+
       cell("Both-score pick",pc2("b",pk.btts))+
       (f.out&&(f.out[0]||f.out[1])?cell("Players out",`${esc(fcAb(g.h,g.hk))} ${f.out[0]} · ${esc(fcAb(g.a,g.ak))} ${f.out[1]}`):"")+
-      ["pgoal","passist"].map(k=>{const x=pk[k];return x?`<div style="grid-column:1/-1"><span class="gl">${k==="pgoal"?"Anytime goal":"Anytime assist"} poll (pick one player, a miss costs nothing)</span>`+x.rows.map((r,i)=>`<div>${i===0?"★ ":""}<b>${esc(r.n)}</b> <small>${r.side?esc(r.side==="H"?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" · ":""}${(r.p*100).toFixed(0)}% to ${k==="pgoal"?"score":"assist"} (${r.est?"estimated from goal prices":"sportsbook blend"})${r.q?" · doubtful":""} · ${r.avg!=null?"usually places "+r.avg.toFixed(1)+" ("+r.hist+" polls)":"no poll history, estimated"} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")+`</div>`:""}).join("")+
+      ["pgoal","passist"].map(k=>{const x=pk[k];return x?`<div style="grid-column:1/-1"><span class="gl">${k==="pgoal"?"Anytime goal":"Anytime assist"} poll (pick one player, a miss costs nothing)</span><div class="empty"><small>${esc(fcLuText(g))}.</small></div>`+x.rows.map((r,i)=>`<div>${i===0?"★ ":""}<b>${esc(r.n)}</b> <small>${r.side?esc(r.side==="H"?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" · ":""}${(r.p*100).toFixed(0)}% to ${k==="pgoal"?"score":"assist"} (${r.est?"estimated from goal prices":r.own!=null?(r.own?"his last "+r.own+" match"+(r.own>1?"es":""):"his position's average"):"sportsbook blend"})${r.go===1?' · <span class="pos">✓ confirmed starter</span>':""}${r.q?" · doubtful":""} · ${r.avg!=null?"usually places "+r.avg.toFixed(1)+" ("+r.hist+" polls)":"no poll history, estimated"} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")+(x.off&&x.off.length?`<div class="empty"><small>Not starting: ${x.off.map(r=>esc(r.n)).join(", ")}.</small></div>`:"")+`</div>`:""}).join("")+
       ((!pk.pgoal&&!pk.passist)?cell("Player picks: why none",`<small class="empty">Real polls: goal ${f.polls&&f.polls.goal?"yes":"not found"}, assist ${f.polls&&f.polls.assist?"yes":"not found"}${!f.ts?" (feed not loaded yet)":f.none?" (Real feed error: "+esc(f.st)+")":" (feed has: "+esc(f.hd||"nothing")+")"} · Sportsbook player prices: ${FCPP[g.id]?(FCPP[g.id].goal?"goal yes":"goal none")+", "+(FCPP[g.id].assist?"assist yes":"assist none"):(OKEY?"loading automatically":"needs your Odds API key")}</small>`):"")+
       (g.lu&&g.lu.out&&g.lu.out.length?cell("Out or doubtful",g.lu.out.slice(0,8).map(o=>esc(o.n)).join(", ")):"")+
 +`</div>`;

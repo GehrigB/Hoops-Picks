@@ -30,6 +30,18 @@ function Save-Espn([string]$lg) {
     if ($lg -ne "w") { $t = Get-Text "$base/injuries"; if ($t) { $parts += '"' + $p + '/injuries|":' + $t } }
     foreach ($d in ($days | Select-Object -Unique)) { $t = Get-Text "$base/scoreboard?limit=400&dates=$d$q"; if ($t) { $parts += '"' + $p + '/scoreboard|' + $d + '":' + $t } }
   }
+  if ($lg -eq "f") {   # soccer: the lineups of our matches that start within two hours
+    $b = "https://site.api.espn.com/apis/site/v2/sports/soccer/all"; $now = [DateTime]::UtcNow; $inv = [Globalization.CultureInfo]::InvariantCulture
+    $ours = @{}; foreach ($m in [regex]::Matches([IO.File]::ReadAllText((Join-Path $root "data/fc_games.json")), '"dt": ?"(20\d\d-\d\d-\d\dT\d\d:\d\d)')) { $ours[$m.Groups[1].Value] = 1 }
+    $near = @($ours.Keys | Where-Object { $u = [DateTime]::ParseExact($_, "yyyy-MM-ddTHH:mm", $inv); $u -gt $now -and $u -lt $now.AddHours(2) })
+    # the daily polls close at the first match, so nothing is needed once one of today's has started
+    if (@($ours.Keys | Where-Object { $u = [DateTime]::ParseExact($_, "yyyy-MM-ddTHH:mm", $inv); $u -le $now -and $u -gt $now.AddHours(-10) }).Count) { $near = @() }
+    foreach ($d in @($near | ForEach-Object { [DateTime]::ParseExact($_, "yyyy-MM-ddTHH:mm", $inv).AddHours(-5).ToString("yyyyMMdd") } | Select-Object -Unique)) {
+      $t = Get-Text "$b/scoreboard?limit=400&dates=$d"; if (-not $t) { continue }
+      $parts += '"soccer/all/scoreboard|' + $d + '":' + $t
+      foreach ($m in [regex]::Matches($t, '"id":"(\d+)","uid":"[^"]*~e:\d+","date":"(20\d\d-\d\d-\d\dT\d\d:\d\d)')) {
+        if ($near -notcontains $m.Groups[2].Value) { continue }
+        $s = Get-Text ("$b/summary?event=" + $m.Groups[1].Value); if ($s) { $parts += '"soccer/all/summary|' + $m.Groups[1].Value + '":' + $s } } } }
   [IO.File]::WriteAllText($inFile, "{" + ($parts -join ",") + "}", (New-Object Text.UTF8Encoding($false)))
 }
 $tmp = [IO.Path]::GetTempPath(); $bad = 0
