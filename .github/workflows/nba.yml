@@ -3,6 +3,8 @@ name: Update NBA games
 on:
   schedule:
     - cron: "20 */2 * * *"     # every two hours
+  push:
+    branches: [nba-tv-games]
   workflow_dispatch:
 
 permissions:

@@ -27,7 +27,8 @@ import urllib.request
 
 SPORTS = {
     # sport: (file suffix, state file, starting id blocks, player-poll extras)
-    "nba": ("_n", "nba_state.json", [[24000, 24700]], True),
+    # 23850-23999: the nationally televised games (opening week, Thanksgiving, Christmas, holidays), numbered before the rest of the season
+    "nba": ("_n", "nba_state.json", [[23850, 23999], [24000, 24700]], True),
     "nfl": ("_l", "nfl_state.json", [[19600, 19800]], True),      # 2026 season: ~19400-19730 (Week 11 = 19600)
     "ncaaf": ("_c", "ncaaf_state.json", [[48200, 48700]], True),  # bowls and playoff: ~48280 and up
     # NHL ids are the NHL's own game ids: 2026 season, 02 = regular season, then the game number (Dec 20 = 0576)
@@ -432,6 +433,10 @@ def main():
             state.update(json.loads(STATE.read_text()))
         except Exception:
             pass
+    # id blocks added since the state file was saved are walked too, first
+    known = {b[0] for b in state["blocks"]}
+    state["blocks"] = [list(b) for b in BLOCKS if b[0] not in known] + state["blocks"]
+    starts = {b[0] for b in state["blocks"]}
     now = datetime.datetime.now(datetime.timezone.utc)
     lo, hi = now - datetime.timedelta(days=2), now + datetime.timedelta(days=3)
     blocked = walked = 0
@@ -452,7 +457,7 @@ def main():
             g = parse(j) if st == 200 else None
             if g:
                 state["seen"][g["id"]] = g["start"]
-                if cur > blk[1] - 100:
+                if cur > blk[1] - 100 and blk[1] + 1 not in starts:   # a block that runs into the next one stays as it is
                     blk[1] += 200
             cur += 1
             time.sleep(PAUSE)
@@ -461,7 +466,7 @@ def main():
     if state["seen"]:
         newest = max(int(i) for i in state["seen"])
         for blk in state["blocks"]:
-            if state["cursor"].get(str(blk[0]), blk[0]) > blk[1] and newest + 1 <= blk[1] + 200:
+            if state["cursor"].get(str(blk[0]), blk[0]) > blk[1] and blk[1] + 1 not in starts and newest + 1 <= blk[1] + 200:
                 state["cursor"][str(blk[0])] = max(blk[0], newest - 40)
                 blk[1] = max(blk[1], newest + 200)
     games = []
