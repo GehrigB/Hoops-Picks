@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v120 (History: player stat picks and in-game player picks are separate, and saved picks show while they wait)</p>
+<p class="note" id="ver">Page version: v120 (History: player stat picks and in-game player picks are separate, and saved picks show while they wait; picks freeze at the start)</p>
 </main>
 
 <script>
@@ -587,8 +587,10 @@ function gkPick(rows){let best=null;rows.filter(r=>r.p>0).sort((a,b)=>b.p-a.p).f
   return best&&[best.r.name,Math.round(best.r.p*1e3)/1e3,Math.round(best.ev/best.r.p*10)/10,Math.round(best.ev*10)/10,best.r.pid||null]}
 const gkHist=(name,stat)=>{const x=placeRec(name);return (x&&x.r&&x.r[stat])||[]};
 const gkFrom=(rows,stat)=>gkPick(rows.map(r=>({name:r.name||r.n,p:r.p,pid:r.pid,h:gkHist(r.name||r.n,stat)})));
+// picks are frozen at the scheduled start: the schedule file can say "pre" for an hour after that, while the odds are already live
+const gOpen=g=>g.state==="pre"&&new Date(g.start).getTime()>Date.now();
 function logPoll(g,kind,v,ac,hc){try{
-  if(g.state!=="pre"||typeof PLOG==="undefined")return;
+  if(!gOpen(g)||typeof PLOG==="undefined")return;
   const k=g.id+"|"+kind,old=PLOG[k],r3=x=>x==null?null:Math.round(x*1000)/1000;
   const e={gid:g.id,kind,line:v.line,start:g.start,a:{name:g.away.name,abbr:g.away.abbr,conf:ac},h:{name:g.home.name,abbr:g.home.abbr,conf:hc},
     ms:v.ms||null,mp:r3(v.mp),mb:!!v.mb,bs:v.bs||null,bp:r3(v.bp),bb:!!v.bb,mn:v.mn||0,ao:v.ao==null?null:v.ao,
@@ -678,7 +680,7 @@ function gamePlayers(g){if(RTN!==roster.length){RTEAMS=new Map();roster.forEach(
   out.sort((a,b)=>b.n-a.n);const r=out.slice(0,80);GPC.set(ck,r);return r}
 function logPP(g,po,rs,ac,hc,proj,gc){try{
   if(po.assumed)return;
-  if(g.state!=="pre"||typeof PLOG==="undefined"||!byPlayer.size)return;
+  if(!gOpen(g)||typeof PLOG==="undefined"||!byPlayer.size)return;
   const k=g.id+"|player|"+po.key,old=PLOG[k];
   if(!rs.length){if(old){delete PLOG[k];savePLOG()}return}
   const t=rs[0],r3=x=>Math.round(x*1000)/1000;
@@ -790,7 +792,7 @@ function gpCheck(tries){if(/[?&]track=/.test(location.search))return;clearTimeou
   await lsCheck(dayKey(new Date(gs[0].start)),gs,gs[0].start)},tries?3000:300)}
 function gpRedraw(){const a=document.activeElement;if($("tab-today").hidden||(a&&/^(INPUT|SELECT)$/.test(a.tagName)&&$("tab-today").contains(a)))return;renderToday()}
 function nbLog(g,po,rs,ac,hc){try{
-  if(g.state!=="pre"||typeof PLOG==="undefined")return;const k=g.id+"|player|"+po.key,old=PLOG[k];
+  if(!gOpen(g)||typeof PLOG==="undefined")return;const k=g.id+"|player|"+po.key,old=PLOG[k];
   if(!rs.length){if(old){delete PLOG[k];savePLOG()}return}
   const t=rs[0],r3=x=>Math.round(x*1000)/1000;
   const e={gid:g.id,kind:"player",stat:po.stat,k:po.k,start:g.start,a:{name:g.away.name,abbr:g.away.abbr,conf:ac},h:{name:g.home.name,abbr:g.home.abbr,conf:hc},
@@ -1312,7 +1314,7 @@ const kfLead=x=>x.id==="page"?"–":`${x.lead>=0?"+":""}${x.lead.toFixed(1)} <sm
 const KGN={page:"EV formula",ce:"Closing Edge",grind:"Grind"};
 const kgSide=(e,s,b)=>(s==="D"?"Draw":s==="Y"?"Both score: Yes":s==="N"?"Both score: No":s==="O"||s==="U"?(s==="O"?"Over ":"Under ")+e.line:(s==="H"?e.h.abbr:e.a.abbr)+(e.kind==="spread"?" "+sgn(s==="H"?e.line:-e.line):" to win"))+(b?", bet 100":", bet "+(e.mn||0));
 const kgPoll=e=>e.a.abbr+" @ "+e.h.abbr+(e.kind==="player"?" "+stLabel(e.stat,e.k):e.kind==="pgoal"?" goal":e.kind==="passist"?" assist":{spread:" spread",total:" total",ml:" winner",win:" winner",tot:" total goals",btts:" both score"}[e.kind]);
-const kgIs=(e,fld)=>!e.ds&&(fld==="ing"?["player","pgoal","passist"].includes(e.kind)&&!!e.gk:["spread","total","ml","win","tot","btts"].includes(e.kind)&&!!e.gs&&!!e.bs);
+const kgIs=(e,fld)=>!e.ds&&!(e.ts>new Date(e.start).getTime())&&(fld==="ing"?["player","pgoal","passist"].includes(e.kind)&&!!e.gk:["spread","total","ml","win","tot","btts"].includes(e.kind)&&!!e.gs&&!!e.bs);
 function kgHtml(fld){kfLoad();const ing=fld==="ing",ids=ing?["page","grind"]:["page","ce","grind"],B=kfBoard(KLAB,fld,ids),N=B.find(x=>x.id==="page"),nm=id=>KGN[id];
   let h=`<p class="sub" style="font-size:12px;margin:6px 0">${ing?"Both formulas pick one player in every player poll inside a game. Karma uses Real's own places, so a poll counts once its places are saved.":"The EV formula is the site's EV blend. Grind averages it with Closing Edge, then takes the side and bet size worth the most karma. Winner polls count here too."} The site's picks always come from the EV formula. Grind is only saved and scored: its pick is frozen when the game starts, and no votes are cast.</p>`;
   h+=`<h3 style="margin:14px 0 4px">Results so far (all sports)</h3>`+(N?`<div class="wrap"><table><thead><tr><th>Formula</th><th>Polls</th><th>${ing?"Hits":"Right"}</th><th>Karma</th><th>Per poll</th><th>Lead on the EV formula</th></tr></thead><tbody>${B.map(x=>`<tr><td><b>${nm(x.id)}</b></td><td>${x.n}</td><td>${x.hits} <small>(${(x.hits/x.n*100).toFixed(0)}%)</small></td><td>${Math.round(x.karma)}</td><td>${x.avg.toFixed(1)}</td><td>${kfLead(x)}</td></tr>`).join("")}</tbody></table></div>`+kfWin(B,nm,N):'<p class="empty">Nothing has been scored yet. Finished games are scored each morning.</p>');
@@ -1451,7 +1453,7 @@ function ppSave(g,key,list){let e=DP[g.id];if(!e)e=DP[g.id]={ts:Date.now(),m:{},
 
 function dpGet(id){try{return DP[id]||null}catch(e){return null}}
 function setPollLine(g,f,v){let e=DP[g.id];if(!e)e=DP[g.id]={ts:Date.now(),m:{},pp:{}};e.ts=Date.now();e.m=e.m||{};e.pp=e.pp||{};e.a=g.away.name;e.h=g.home.name;e.gid=g.id;
-  if(v===""){delete e.m[f];try{const k=g.id+"|"+(f==="sppoll"?"spread":"total");if(PLOG[k]&&g.state==="pre"){delete PLOG[k];savePLOG()}}catch(x){}}else e.m[f]=v;saveDP();renderDPsum();if($("pgame").value===g.id)loadFields()}
+  if(v===""){delete e.m[f];try{const k=g.id+"|"+(f==="sppoll"?"spread":"total");if(PLOG[k]&&gOpen(g)){delete PLOG[k];savePLOG()}}catch(x){}}else e.m[f]=v;saveDP();renderDPsum();if($("pgame").value===g.id)loadFields()}
 function renderToday(){
   if(LG==="f"){try{fcRender()}catch(e){}return}
   const body=$("today");if(!body)return;
@@ -1556,7 +1558,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
       if(total!==null){lg.to=lg.to||{};Object.assign(lg.to,gkGame([blendAt("total",ol,total,PRO?PRO.sdT:sd),c1(ceProb("total",ol,total))],rodd("pidT",o=>/over/i.test(o.l)),rodd("pidT",o=>/under/i.test(o.l)),mbT))}
       const wk=g.id+"|ml";
       if(spread===null&&lg.sp&&lg.sp.bs){const rw=RL[g.id],pH=lg.sp.bs==="H"?lg.sp.bp:1-lg.sp.bp;Object.assign(lg.sp,gkGame([1-pH],rw.mlAway,rw.mlHome,mbS));lg.sp.line=null;lg.sp.mn=mbS;logPoll(g,"ml",lg.sp,ac,hc)}   // winner polls (hockey's usual one)
-      else if(spread!==null&&PLOG[wk]&&g.state==="pre"){delete PLOG[wk];savePLOG()}}catch(x){}
+      else if(spread!==null&&PLOG[wk]&&gOpen(g)){delete PLOG[wk];savePLOG()}}catch(x){}
     if(spread!==null){lg.sp=lg.sp||{};if(m){const pm=cdf((m.margin+spread)/sd);lg.sp.ms=pm>=0.5?"H":"A";lg.sp.mp=Math.max(pm,1-pm);lg.sp.mb=lg.sp.mp>=impl(betThr())}lg.sp.line=spread;lg.sp.mn=mbS;logPoll(g,"spread",lg.sp,ac,hc)}
     if(total!==null){lg.to=lg.to||{};if(m){const pm=cdf((m.total-total)/sd);lg.to.ms=pm>=0.5?"O":"U";lg.to.mp=Math.max(pm,1-pm);lg.to.mb=lg.to.mp>=impl(betThr())}lg.to.line=total;lg.to.mn=mbT;logPoll(g,"total",lg.to,ac,hc)}
     const mm=!m?"—":m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
