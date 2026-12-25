@@ -82,6 +82,20 @@ function tkGrindFit(R){const d=4,b=KFB.slice(),L=200,X=R.map(r=>[1,tkLg(tkCl(r.p
     X.forEach((x,n)=>{const q=tkEx(x.reduce((s,v,i)=>s+v*b[i],0)),v=q*(1-q);for(let i=0;i<d;i++){g[i]+=(q-R[n].y)*x[i];for(let j=0;j<d;j++)A[i][j]+=v*x[i]*x[j]}});
     const M=A.map((r,i)=>[...r,g[i]]);for(let i=0;i<d;i++)for(let j=0;j<d;j++)if(j!==i){const f=M[j][i]/M[i][i];for(let k=i;k<=d;k++)M[j][k]-=f*M[i][k]}
     let mv=0;for(let i=0;i<d;i++){const s=M[i][d]/M[i][i];b[i]-=s;mv+=Math.abs(s)}if(mv<1e-6)break}return b.every(isFinite)?b.map(x=>tkR(x,1e4)):KFB}
+// the same for the game polls and the player polls inside each game: the picks were saved in the pick log (data/plog_X.json) before each game.
+// A player poll is scored once Real's places for it are saved; np counts the finished ones without places: [polls, hits by the EV formula, hits by Grind]
+async function tkGames(out,old){PLOG=(await tkGet("data/plog"+SF+".json"))||{};HIST=(await tkGet("data/history"+SF+".json"))||HIST;if(PRO)NBBOX=((await tkGet(LG==="n"?"data/nba_box_n.json":"data/box"+SF+".json"))||{}).games||NBBOX;await loadPlace();
+  out.game=Object.assign({},old.game);out.ing=Object.assign({},old.ing);out.np=[0,0,0];let ch=0;const fc=LG==="f";
+  Object.entries(PLOG).forEach(([id,e])=>{const key=dayKey(new Date(e.start))+"|"+id;
+    if(kgIs(e,"game")&&!out.game[key]){const f=fc?FCFIN[e.gid]:finalOf(e.gid);if(!f)return;
+      const one=(s,p,b,ao)=>{const w=fc?fcGrade(Object.assign({},e,{bs:s}),f):e.kind==="ml"?(f.home===f.away?"P":(f.home>f.away)===(s==="H")?"W":"L"):gradeSide(e.kind,s,e.line,f);
+        return [kgSide(e,s,b),p,w==="W"?1:0,null,w==="W"?tkR((b?100:Math.max(10,e.mn||0))*payM(ao),10):w==="L"?(b?-100:-(e.mn||0)||0):0]};
+      const r={page:one(e.bs,e.bp,e.bb,e.ao),grind:one(e.gs,e.gp,e.gb,e.gao)};if(e.cs)r.ce=one(e.cs,e.cp,e.cb,e.cao);out.game[key]={t:kgPoll(e),r};ch++}
+    if(kgIs(e,"ing")&&!out.ing[key]){const f=fc?FCFIN[e.gid]:finalOf(e.gid);if(!f)return;const G=Object.assign({},e,{name:e.gk[0],p:e.gk[1],pts:e.gk[2],pid:e.gk[4]});
+      const own=x=>{const v=tkActual([x.name],{s:e.start,a:e.a.name,h:e.h.name,aa:e.a.abbr,ha:e.h.abbr},e.kind==="pgoal"?"Goals":"Assists");return v===undefined?null:v>=1?"W":"L"};   // soccer: ESPN's match records
+      const one=x=>{const r=fc?own(x)||fcScored(x,f):(ppResult(x)||{}).res;if(!r)return null;const a=fc?fcActual(x):plActual(x),y=r==="W"?1:0;return {est:a.est,r:[x.name,x.p,y,a.place||(a.est?null:"last"),y?a.pts:0]}},A=one(e),B=one(G);if(!A||!B)return;
+      if(A.est||B.est){out.np[0]++;out.np[1]+=A.r[2];out.np[2]+=B.r[2];return}out.ing[key]={t:kgPoll(e),r:{page:A.r,grind:B.r}};ch++}});
+  return ch||JSON.stringify(old.np||[0,0,0])!==JSON.stringify(out.np)}
 async function tkLab(days){const old=(await tkGet("data/lab"+SF+".json"))||{polls:{}},out={updated:new Date().toISOString(),b:KFB,wait:0,polls:Object.assign({},old.polls)},past=[],pd=new Set(),recent=tkAdd(dayKey(new Date()),-4);let ch=0;
   const fit=()=>pd.size>=3&&past.length>=300?tkGrindFit(past):KFB;
   for(const T of days){if(T.late)continue;const b=fit(),add=[];
@@ -93,7 +107,7 @@ async function tkLab(days){const old=(await tkGet("data/lab"+SF+".json"))||{poll
       const o=out.polls[key]=out.polls[key]||{k:po.k,n:R.length,r:{}};
       Object.keys(KF).forEach(id=>{if(o.r[id])return;const t=kfTop(id,R,{sd:po.sd,mx:po.mx||plMax(po.stat),b},3),pay=r=>r.y?plPay(r.pl):0;o.r[id]=[t[0].name,t[0].p,t[0].y,t[0].pl,pay(t[0]),tkR(avg(t.map(pay)),10)];ch++})});
     if(add.length){past.push(...add);pd.add(T.day)}}
-  out.b=fit();return ch||JSON.stringify(old.b)!==JSON.stringify(out.b)||old.wait!==out.wait?out:null}
+  out.b=fit();const gm=await tkGames(out,old);return ch||gm||JSON.stringify(old.b)!==JSON.stringify(out.b)||old.wait!==out.wait?out:null}
 async function tkMain(what){const files=[],log=[],today=dayKey(new Date()),dir="data/track/"+LG+"/",ready=()=>DST&&(LG==="f"?FCT&&Object.keys(FCG||{}).length:PRO?FRM&&ROS&&SCHED:byPlayer.size&&SCHED);
   for(let i=0;i<120&&!ready();i++)await new Promise(r=>setTimeout(r,500));await new Promise(r=>setTimeout(r,2500));
   if(!DST||!(LG==="f"?FCT:PRO?FRM:byPlayer.size))return {err:"the data did not load"};
@@ -101,7 +115,7 @@ async function tkMain(what){const files=[],log=[],today=dayKey(new Date()),dir="
   if(what!=="record"){const days=[];let ch=0,open=0,n=0;
     for(let i=1;i<=60;i++){const d=tkAdd(today,-i),T=await tkGet(dir+d+".json");if(!T)continue;const old=T.open;if(i<=10){const c=tkGrade(T);if(c||old!==T.open){ch++;files.push([dir+d+".json",T])}n+=c;open+=T.open}days.push(T)}
     days.sort((a,b)=>a.day<b.day?-1:1);if(ch||!CAL||Date.now()-new Date(CAL.updated)>20*36e5)files.push(["data/calib"+SF+".json",tkCalib(days)]);   // nothing new: leave the file alone
-    const lab=await tkLab(days);if(lab){files.push(["data/lab"+SF+".json",lab]);log.push("contest: "+Object.keys(lab.polls).length+" polls scored, "+lab.wait+" waiting")}
+    const lab=await tkLab(days);if(lab){files.push(["data/lab"+SF+".json",lab]);log.push("contest: "+Object.keys(lab.polls).length+" daily polls scored, "+lab.wait+" waiting; "+Object.keys(lab.game).length+" game polls; "+Object.keys(lab.ing).length+" in-game player polls, "+lab.np[0]+" without places")}
     log.push("graded: "+n+" new results on "+ch+" days, "+open+" still waiting for a box score")}
   return {files:files.map(f=>[f[0],JSON.stringify(f[1])]),log}}
 tkMain(new URLSearchParams(location.search).get("do")).catch(e=>({err:String(e&&e.stack||e)})).then(o=>{const p=document.createElement("pre");p.id="trackout";p.textContent="TRACK["+btoa(unescape(encodeURIComponent(JSON.stringify(o))))+"]TRACK";document.body.appendChild(p)});
