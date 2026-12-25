@@ -1,6 +1,6 @@
 [
  {
-  "pid": 418920,
+  "pid": 418939,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -23,8 +23,8 @@
   "info": {
    "stat": "points",
    "type": "player",
-   "period": 2,
-   "pollId": 418920,
+   "period": 1,
+   "pollId": 418939,
    "isHeadToHead": true,
    "commentsDisabled": false
   },
