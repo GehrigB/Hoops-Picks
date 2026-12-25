@@ -12,7 +12,7 @@ const tkAdd=(day,n)=>new Date(new Date(day+"T12:00:00Z").getTime()+n*864e5).toIS
 const tkSrc=r=>r.dk?1:/^his last/.test(r.src)?0:/^Real/.test(r.src)?3:2;
 // ESPN's site does not answer a browser with nobody at it, so track.ps1 downloads its injury list and scoreboards the way the other jobs do and leaves them here
 let TKIN=null;const tkFetch=window.fetch.bind(window);
-window.fetch=(u,o)=>{const s=String(u);if(TKIN&&s.startsWith(ESPNB)){const q=new URL(s),k=q.pathname.split("/sports/")[1]+"|"+(q.searchParams.get("dates")||"");return Promise.resolve(TKIN[k]?new Response(JSON.stringify(TKIN[k])):new Response("",{status:404}))}return tkFetch(u,o)};
+window.fetch=(u,o)=>{const s=String(u);if(TKIN&&s.startsWith(ESPNB)){const q=new URL(s),k=q.pathname.split("/sports/")[1]+"|"+(q.searchParams.get("dates")||q.searchParams.get("event")||"");return Promise.resolve(TKIN[k]?new Response(JSON.stringify(TKIN[k])):new Response("",{status:404}))}return tkFetch(u,o)};
 let TKDK="";
 async function tkRecord(day){const all=dsGames(day),gs=all.filter(x=>x.start>Date.now()+6e4);if(!gs.length)return null;
   const old=await tkGet("data/track/"+LG+"/"+day+".json"),lock=Math.min(...all.map(x=>x.start));
