@@ -1,0 +1,41 @@
+name: Track every player
+
+on:
+  schedule:
+    - cron: "37 * * * *"            # every hour: save every player's chance until the day's polls close
+    - cron: "52 12,14,17 * * *"     # mornings, after "Update game history": grade yesterday and learn from it (tried three times, since jobs can start late)
+  workflow_dispatch:                # run by hand from the Actions tab (records and grades)
+
+permissions:
+  contents: write
+
+concurrency:
+  group: track                      # its own group: a waiting job in the shared one would be dropped
+  cancel-in-progress: false
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: America/Los_Angeles       # the page's days are the user's days
+    steps:
+      - uses: actions/checkout@v4
+      - name: Save, grade and learn
+        shell: pwsh
+        run: |
+          $srv = Start-Process python3 -ArgumentList "-m", "http.server", "8790", "--bind", "127.0.0.1" -PassThru -RedirectStandardOutput /tmp/srv.log -RedirectStandardError /tmp/srv.err
+          Start-Sleep -Seconds 2
+          $do = if ("${{ github.event.schedule }}" -eq "37 * * * *") { "record" } elseif ("${{ github.event.schedule }}") { "grade" } else { "" }
+          ./tools/track.ps1 -Do $do
+      - name: Save changes
+        if: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          for f in data/track data/calib*.json; do [ -e "$f" ] && git add "$f"; done
+          git diff --cached --quiet || git commit -m "Track every player"
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && break
+            sleep 5
+          done

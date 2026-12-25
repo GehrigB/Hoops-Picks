@@ -203,12 +203,13 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v114 (daily picks: DraftKings' player lines now set the hit chances and show who is expected to play)</p>
+<p class="note" id="ver">Page version: v115 (daily picks: every tracked player is saved, graded and used to correct the hit chances)</p>
 </main>
 
 <script>
 /* ---------- league: men's or women's (separate data files and saved settings) ---------- */
 let LG="m";try{const _l=localStorage.getItem("hp-league");if(["w","f","n","l","c","h"].includes(_l))LG=_l}catch(e){}
+const TRK=new URLSearchParams(location.search).get("track");if(["m","w","f","n","l","c","h"].includes(TRK))LG=TRK;   // ?track=X: the job that records every player (tools/track.js)
 const SF=LG==="m"?"":"_"+LG;                 // data file suffix
 const LK=n=>n+(LG==="m"?"":"-"+LG);         // per-league localStorage key
 // leagues whose games come from Real's feed and whose picks come from the sportsbook blend (no Torvik ratings)
@@ -786,6 +787,9 @@ const dsPay=p=>p<=20?10*p:200+(p-20);
 const DSLET={"ø":"o","ł":"l","đ":"d","ð":"d","ı":"i","ß":"ss","æ":"ae","œ":"oe","þ":"th"};
 const dsK=n=>String(n||"").toLowerCase().replace(/[øłđðıßæœþ]/g,c=>DSLET[c]).normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");
 let DST=null,DSI={},DSPL={};
+// what the full record of every tracked player has taught so far (tools/track.js, each morning): a correction per stat, used only while it is "on"
+let CAL=null;const calP=(p,c)=>c&&c.on&&p>0&&p<1?Math.max(.003,Math.min(.985,1/(1+Math.exp(-(c.a+c.b*Math.log(p/(1-p))))))):p;
+fetch("data/calib"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.stats){CAL=j;try{dailyRender()}catch(e){}try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}}).catch(()=>{});
 function dsStat(t){t=String(t).toLowerCase();
   if(LG==="h")return /shot/.test(t)?"Shots on goal":/point/.test(t)?"Points":/hit/.test(t)?"Hits":/save/.test(t)?"Saves":/goal/.test(t)?"Goals":/assist/.test(t)?"Assists":null;
   if(LG==="l"||LG==="c")return /total yards|rushing \+ receiving/.test(t)?"Rush+Rec yards":/reception/.test(t)?"Receptions":/\btd\b|touchdown/.test(t)?"Anytime TD":/receiving yards/.test(t)?"Receiving yards":/rushing yards/.test(t)?"Rushing yards":/passing yards/.test(t)?"Passing yards":null;
@@ -1069,7 +1073,7 @@ function lsStatus(r,x,stat){const inj=LSI.by[r.key],L=LSR[x.id],me=L&&L.pl&&L.pl
   if(O)return {s:O.s==="O"?"out":"wait",t:(/portal/i.test(O.w)?"entering the transfer portal, so he may not play":/draft/i.test(O.w)?"skipping the bowl for the NFL draft":/^(out|questionable|doubtful)/i.test(O.w)?"listed "+O.w:O.w.toLowerCase())+" (Covers)"};
   const F=lsFive(r,x);
   if(F&&F.out)return {s:"out",t:"inactive on the NBA's own list"};
-  if(F&&F.five){r.play=Math.max(r.play||0,F.c?.99:.97);return {s:"ok",t:`in the ${F.c?"confirmed":"expected"} starting five`}}
+  if(F&&F.five){r.five=1;r.play=Math.max(r.play||0,F.c?.99:.97);return {s:"ok",t:`in the ${F.c?"confirmed":"expected"} starting five`}}
   if(F&&F.usual)return {s:"wait",t:`usually starts but is not in the ${F.c?"confirmed":"expected"} starting five`};
   if(r.play!=null&&r.play<(FB?.5:.75))return {s:"wait",t:`only ${Math.round(r.play*100)}% likely to ${FB?"get the ball":"play"}${r.why?": "+r.why:""}`};
   const lk=r.play!=null?`, ${r.line?"has a DraftKings line, ":""}${Math.round(r.play*100)}% likely to ${FB?"get the ball":"play"}${r.why&&r.play<.9?" ("+r.why+")":""}`:"";
@@ -1246,13 +1250,14 @@ function dsCands(po,games){const out=new Map(),now=Date.now(),nGames=games.lengt
     if(DSMK[po.stat]&&st){Object.values(st).forEach(a=>{const p=nbHit(po.stat,po.k,a.rows);add(x,a.n,p,a.rows.length+" book"+(a.rows.length>1?"s":""))});return}
     // DraftKings' line where he has one, else (NBA, NHL and football) his own recent games
     const dk=(DKP[x.id]||{stats:{}}).stats[po.stat],dn=new Set();if(dk)Object.values(dk).forEach(a=>{const p=nbHit(po.stat,po.k,a.rows);if(p!=null){dn.add(dsK(a.n));add(x,a.n,p,"DraftKings line "+a.rows[0].L,{dk:1,miss:0,v:null})}});
-    const fm=fmCands(x,po.stat,po.k);if(fm){fm.forEach(o=>{const c=dn.has(dsK(o.name))&&out.get(dsK(o.name));if(c){c.miss=FMS[po.stat].g?0:o.miss;c.v=o.v}else add(x,o.name,o.p,"his last "+o.n+" games",{fb:!has&&!dk&&!!DSMK[po.stat],miss:FMS[po.stat].g?0:o.miss,v:o.v})});return}
+    const fm=fmCands(x,po.stat,po.k);if(fm){fm.forEach(o=>{const c=dn.has(dsK(o.name))&&out.get(dsK(o.name));if(c){c.miss=FMS[po.stat].g?0:o.miss;c.v=o.v;c.own=o.p}else add(x,o.name,o.p,"his last "+o.n+" games",{fb:!has&&!dk&&!!DSMK[po.stat],miss:FMS[po.stat].g?0:o.miss,v:o.v})});return}
     // no game history either: his hit rate in Real's past daily polls (at least 2 of them), from the players the books list,
     // or with no prices at all (often the day before), from the healthy players on the two teams' rosters
     const names=has?[...new Set(Object.values(d.stats).flatMap(s=>Object.values(s).map(a=>a.n)))]:dsRoster(x);
     names.forEach(n=>{const e=dsEmp(dsK(n),po.stat,po.k);if(e&&e.n>=2)add(x,n,e.p,"Real's past polls ("+e.n+")"+(has?"":", no sportsbook prices yet"),{fb:!has})})});
   // live check: only players listed active and playing can be picked; the likeliest ones left out are kept to show why
-  const gx=new Map(games.map(x=>[x.id,x])),all=[...out.values()];all.forEach(r=>{const x=gx.get(r.gid),q=dkPlay(r,x,dsPlays(r,x,po.stat));if(q){r.play=q.p;r.why=q.why;r.line=q.line}r.live=lsStatus(r,gx.get(r.gid),po.stat)});
+  const gx=new Map(games.map(x=>[x.id,x])),all=[...out.values()];all.forEach(r=>{const x=gx.get(r.gid),q=dkPlay(r,x,dsPlays(r,x,po.stat));if(q){r.play0=q.p;r.play=calP(q.p,CAL&&CAL.play);r.why=q.why;r.line=q.line}r.live=lsStatus(r,gx.get(r.gid),po.stat);
+    r.p0=r.p;const c=((CAL&&CAL.stats)||{})[po.stat];if(c)r.p=calP(r.p,r.dk?c.dk:/^his last/.test(r.src)?c.own:null)});
   const rows=all.filter(r=>r.live.s==="ok"||r.live.s==="?"),left=all.filter(r=>r.live.s==="out"||r.live.s==="wait").sort((a,b)=>b.p-a.p);
   rows.sort((a,b)=>b.p-a.p);   // value = hit chance x karma if he hits (a miss costs nothing); his popularity sets the karma
   rows.forEach((r,i)=>{const sh=dsShare(r.key,po.stat,dsRankShare(po.stat,i)),py=dsPayAt(sh.s,po.stat,nGames);r.share=sh.s;r.hist=sh.n;r.places=sh.places;r.sat=sh.sat;r.place=py.place;r.pts=py.pay;r.ev=r.p*r.pts});
@@ -1279,6 +1284,14 @@ function dsHistSection(){const all=Object.values(PLOG||{}).filter(e=>e.ds&&perOk
     `<div class="wrap" style="margin-top:8px"><table><thead><tr><th>Date</th><th>Poll</th><th>Pick</th><th>Hit chance</th><th>Result</th><th>Place</th><th>Karma</th></tr></thead><tbody>`+
     it.slice(-30).reverse().map(i=>`<tr><td>${i.date}</td><td>${esc(dsLabel(i.e.stat,i.r.k||i.e.k))}</td><td>${esc(i.e.name)}</td><td>${(i.e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'}</td><td>${i.a.place?"#"+i.a.place:"–"}</td><td>${i.r.res==="W"?'<span class="pos">+'+Math.round(i.a.pts)+"</span>":"0"}</td></tr>`).join("")+`</tbody></table></div>`;
   return h}
+// the full record: how every tracked player's chance compared with what he did (data/calib_X.json), for the History tab
+function calHist(){const C=CAL,n=C?Object.values(C.sum||{}).reduce((s,x)=>s+x.n,0):0;let h='<h3 style="margin:18px 0 4px">Every tracked player</h3>';
+  const on=C?Object.entries(C.stats).flatMap(([s,x])=>[["own",s+" (from his own games)"],["dk",s+" (from DraftKings' line)"]].filter(([k])=>x[k]&&x[k].on).map(([k,t])=>t)).concat(C.play&&C.play.on?["the chance he plays"]:[]):[];
+  h+=`<p class="note">Every player the page has a chance for is saved before the games, in every poll, not only the top pick, and graded the next morning from ESPN's box scores (someone who did not play counts as a miss). The results are used to correct the chances, stat by stat, but only where that came closer on days it had not seen. ${C?`Checked so far: <b>${n.toLocaleString()}</b> saved chances on ${C.days} day${C.days===1?"":"s"}, plus ${C.replayed.toLocaleString()} worked out again for past games. Corrections in use: ${on.length?"<b>"+on.map(esc).join(", ")+"</b>":"none, because the chances already match what happens"}.`:"Nothing graded yet."}</p>`;
+  if(!n)return h;const pc=x=>(x*100).toFixed(1)+"%";
+  h+=`<div class="wrap"><table><thead><tr><th>Poll</th><th>Chances</th><th>Said</th><th>Hit</th><th>Did not play</th><th>Top 5 each day: said</th><th>Top 5: hit</th><th>Top 5: karma (expected)</th></tr></thead><tbody>${Object.entries(C.sum).filter(([,x])=>x.n).map(([s,x])=>`<tr><td><b>${esc(s)}</b></td><td>${x.n}</td><td>${pc(x.said/x.n)}</td><td>${pc(x.hit/x.n)}</td><td>${x.dnp}</td><td>${x.top.n?pc(x.top.said/x.top.n):"–"}</td><td>${x.top.n?pc(x.top.hit/x.top.n)+` <small>(${x.top.hit} of ${x.top.n})</small>`:"–"}</td><td>${x.top.n?`+${x.top.karma} <small>(${x.top.ev})</small>${x.top.open?` <small>${x.top.open} waiting on Real's places</small>`:""}`:"–"}</td></tr>`).join("")}</tbody></table></div>`+
+    `<div class="wrap" style="margin-top:8px"><table><thead><tr><th>Chance given</th><th>Players</th><th>Said</th><th>Hit</th></tr></thead><tbody>${C.bk.map((b,i)=>b[0]?`<tr><td>${i*10} to ${i*10+10}%</td><td>${b[0]}</td><td>${pc(b[1]/b[0])}</td><td>${pc(b[2]/b[0])}</td></tr>`:"").join("")}</tbody></table></div>`;
+  return h}
 const dsActual=(e,r)=>({pts:r&&r.place?dsPay(r.place):e.pts,place:r&&r.place||null,est:!(r&&r.place)});
 const dsOrd=n=>n+(n%100>=11&&n%100<=13?"th":["th","st","nd","rd"][n%10]||"th");
 const dlLeft=ms=>{const m=Math.max(0,Math.round(ms/6e4));return m>=60?Math.floor(m/60)+"h "+(m%60)+"m":m+"m"};
@@ -1303,6 +1316,8 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
     else html+=`<div class="empty"><small>${PRO?(games.some(x=>DSPR[x.id])&&games.every(x=>!DSPR[x.id]||!Object.keys(DSPR[x.id].stats||{}).length)?"The sportsbooks have not posted player prices for these games yet (they usually do the day of the games). Press Load player prices again later.":DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"No recent matches saved for these teams yet.":"No players found yet: the player data or schedule is still loading."}</small></div>`;
     html+=`</div>`});
   if(!closed&&games.length&&PLM)html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${PLM.ok?`Placement projection: learned from ${PLM.days} days of Real's results. On days it had not seen, its karma guess was off by ${PLM.miss.toFixed(0)} on average, against ${PLM.old.toFixed(0)} for the plain vote-share formula, and ${(PLM.inr*100).toFixed(0)}% of players landed inside the likely range.${PLM.trim<.99?` EV is hit chance × karma, cut by ${Math.round((1-PLM.trim)*100)}% because the card's top picks have earned less than that so far (${PLM.np} checked).`:""}`:"The placement projection is not beating the plain vote-share formula on recent days, so the formula is used until it does."}</p>`;
+  if(CAL){const on=Object.entries(CAL.stats).filter(([,x])=>(x.own&&x.own.on)||(x.dk&&x.dk.on)).map(([s])=>s);
+    html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Every tracked player is saved before the games and graded from ESPN's box scores, not only the picks above. ${on.length||(CAL.play&&CAL.play.on)?`What that taught is correcting ${[...on.map(esc),...(CAL.play&&CAL.play.on?["the chance he plays"]:[])].join(", ")}.`:"The chances have matched what happened so far, so nothing is being corrected."}</p>`}
   if(!closed&&games.length){dsGameCounts();const gc=Object.keys((DST&&DST.days)||{}).sort().slice(-10).map(dsGameN).filter(Boolean),ga=gc.length?avg(gc):0,gr=ga?games.length/ga:1;
     if(ga&&(gr>1.25||gr<.8))html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${gr>1?"Bigger":"Smaller"} day than usual: ${games.length} game${games.length>1?"s":""}, against about ${Math.round(ga)} on recent poll days. ${gr>1?"Votes spread over more players, so the same player usually lands further down the list and pays more.":DSSLATE[1]?"Votes bunch up on fewer players, so everyone usually lands higher on the list and pays less.":"Even small college days have plenty of players, so the places hardly change."} The karma guesses include this.</p>`;
     setTimeout(()=>lsCheck(day,[...chk.values()].filter(Boolean),lock),50);
@@ -1651,7 +1666,8 @@ function ptRows(q){q=String(q||"").trim().toLowerCase();const out=[];
   out.sort((a,b)=>b.n-a.n||a.avg-b.avg);
   return out.slice(0,q?200:60).map(r=>`<tr><td><b>${esc(r.name)}</b></td><td>${esc(STSHORT[r.st]||r.st)}</td><td>${r.n}</td><td>${r.avg.toFixed(1)}</td><td>${esc(r.recent)}</td><td>~${Math.round(ptsFor(Math.round(r.avg)))}</td></tr>`).join("")||`<tr><td colspan="6" class="empty">No match.</td></tr>`}
 const TIPW=()=>LG==="l"||LG==="c"?"kickoff":LG==="h"?"puck drop":"tip-off";
-function placeTracker(){
+function placeTracker(){return calHist()+placeTable()}
+function placeTable(){
   const P=(PLACE&&PLACE.players)||{},polls=(PLACE&&PLACE.polls)||{},np=Object.keys(polls).length,npl=Object.keys(P).length;
   const by={};Object.values(polls).forEach(p=>{by[p.stat]=(by[p.stat]||0)+1});
   const mine=Object.values(PLOG||{}).filter(e=>(e.kind==="player"||e.kind==="pgoal"||e.kind==="passist")&&e.pollId&&(LG==="f"?FCFIN[e.gid]:finalOf(e.gid)));
@@ -2511,6 +2527,7 @@ showTab((location.hash||"").slice(1));
 $("lg-"+LG).classList.add("on");
 ["m","w","f","n","l","c","h"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
 if(LG==="w"){document.title="WCBB "+document.title;$("dstat").textContent+=" (women's)"}
+if(TRK===LG){const s=document.createElement("script");s.src="tools/track.js";document.body.appendChild(s)}
 </script>
 </body>
 </html>
