@@ -1265,7 +1265,7 @@ const KFB=[0,1,0,-.2];   // Grind's starting settings: chances and places as giv
 function kfGrind(r,q){const b=q.b||KFB,p=Math.min(.985,Math.max(.004,r.p)),l=Math.log(Math.max(1,r.place||20)),sd=q.sd||.65,z0=b[0]+b[1]*Math.log(p/(1-p))+b[2]*(l-3.5);
   return PLZ.reduce((s,z)=>s+(q.sd?plPay(Math.min((q.mx||200)*1.15,Math.exp(l+z*sd))):r.pts)/(1+Math.exp(-(z0+b[3]*z*sd))),0)/PLZ.length}
 const KF={page:["Current page","chance × karma",r=>r.ev],
-  grind:["Grind","chance × karma, worked out place by place, because players the crowd skips hit a bit less often",kfGrind],
+  grind:["Grind","chance × karma, place by place",kfGrind],
   safe:["Past 16th","the likeliest hitter projected 16th or lower",r=>(r.place>=16?1:0)+r.p],
   bold:["Bolder","leans toward the bigger payouts",r=>Math.pow(Math.max(0,r.p),.8)*r.pts],
   sure:["Surer","leans toward the likelier hitters",r=>Math.pow(Math.max(0,r.p),1.5)*r.pts],
