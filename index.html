@@ -74,6 +74,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 
 <div class="tabs" role="tablist">
 <button id="tb-today" class="on" data-tab="today" type="button">Today's games</button>
+<button id="tb-live" data-tab="live" type="button">Live polls</button>
 <button id="tb-ev" data-tab="ev" type="button">EV calculator</button>
 <button id="tb-psp" data-tab="psp" type="button">Player Stat Pick</button>
 <button id="tb-hist" data-tab="hist" type="button">History</button>
@@ -98,6 +99,13 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div class="wrap"><table><thead><tr><th style="width:5.5em">Time</th><th>Matchup</th></tr></thead><tbody id="today"></tbody></table></div>
 <details id="noodds" style="margin-top:10px" hidden><summary class="empty" id="nosum"></summary><div id="nolist" class="empty" style="margin-top:6px"></div></details>
 <details id="thid" style="margin-top:10px" hidden><summary class="empty" id="thsum"></summary><div id="thlist" class="empty" style="margin-top:6px"></div></details>
+</section>
+</div>
+<div id="tab-live" hidden>
+<section class="card" style="margin-top:16px">
+<h2>Live polls</h2>
+<p class="empty" style="margin-top:0">For the polls Real posts during a game. Type in the poll and see who is likeliest to get there, from ESPN's live box score, the time left and each player's usual numbers. It updates every 20 seconds. ESPN can run behind the game, so check the score and that the player is still playing before you pick.</p>
+<div id="livebody"><p class="empty">Loading live games…</p></div>
 </section>
 </div>
 <div id="tab-ev" hidden>
@@ -203,7 +211,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v120 (History: player stat picks and in-game player picks are separate, and saved picks show while they wait; picks freeze at the start)</p>
+<p class="note" id="ver">Page version: v121 (Live polls: chances during a game from ESPN's live box score and clock, and DraftKings' live line)</p>
 </main>
 
 <script>
@@ -1193,7 +1201,7 @@ function ffTeamCands(id,opp,home,stat,k,before){const S=FMS[stat],T=FRM[id];if(!
 function fmTeamCands(id,opp,home,stat,k,before){if(FB)return FRM&&FMS[stat]?ffTeamCands(id,opp,home,stat,k,before):[];const S=FMS[stat],T=FRM&&FRM[id];if(!S||!T)return [];const L=fmLeague(stat,before),M=before?T.m.filter(m=>m.d<before):T.m;if(M.length<4)return [];
   const a=L.al[opp]||[],of=1+(S.g?1:.7)*(((a.reduce((x,y)=>x+y,0)+6*L.team)/(a.length+6))/L.team-1),P={};
   M.forEach((m,i)=>m.p.forEach(p=>{if(fmGoalie(p)!==!!S.g)return;const o=P[p[0]]=P[p[0]]||{name:p[0],s:0,mw:0,ms:0,mv:0,n:0,miss:i};const w=Math.pow(.98,o.n),u=Math.pow(S.g?.95:.85,o.n);o.s+=w*S.f(p);o.mw+=w*p[3];o.ms+=u*p[3];o.mv+=u;o.n++;if(S.f(p)>=k)o.h=(o.h||0)+1}));
-  return Object.values(P).filter(o=>o.n>=4).map(o=>{const mu=(o.s+L.rate*S.K)/(o.mw+S.K)*(o.ms/o.mv)*of*(S.g?1:home?1.02:.98);return {name:o.name,n:o.n,miss:o.miss,mu,p:hitMix(Math.max(.003,Math.min(.97,cntTail(k,mu,S.a*mu+S.b*mu*mu))),o.h||0,o.n,S.hc)}})}
+  return Object.values(P).filter(o=>o.n>=4).map(o=>{const mu=(o.s+L.rate*S.K)/(o.mw+S.K)*(o.ms/o.mv)*of*(S.g?1:home?1.02:.98);return {name:o.name,n:o.n,miss:o.miss,mu,mn:o.ms/o.mv,p:hitMix(Math.max(.003,Math.min(.97,cntTail(k,mu,S.a*mu+S.b*mu*mu))),o.h||0,o.n,S.hc)}})}
 const fmId=s=>{if(!FRM)return null;if(LG==="c"){const E=Object.entries(FRM),cn=t=>canon(t.l).replace(/^southern miss$/,"southern mississippi"),c=cn({l:s.name}),b=canon(s.abbr);   // "Miami" must not find "Miami (OH)": the whole school name first
     const e=E.find(([,t])=>cn(t)===c)||E.find(([,t])=>cn(t)===b),m=e?[e]:E.filter(([,t])=>teamMatch(s.name,t.n));return m.length===1?m[0][0]:null}
   const f=lsTeam(s),L=Object.entries(FRM),e=L.find(([,t])=>t.n===f)||L.find(([,t])=>teamMatch(t.n,s.name)||teamMatch(s.name,t.n));return e?e[0]:null};
@@ -1729,14 +1737,15 @@ $("psd").addEventListener("input",renderToday);
 
 /* ---------- History tab: how the model did vs the sportsbook line (data/history.json) ---------- */
 let HIST=null;
-const TABS=["today","ev","psp","hist","data"];
+const TABS=["today","live","ev","psp","hist","data"];
 function showTab(t){
-  if(!TABS.includes(t))t="today";
+  if(!TABS.includes(t)||(t==="live"&&LG==="f"))t="today";
   TABS.forEach(k=>{$("tab-"+k).hidden=k!==t;$("tb-"+k).classList.toggle("on",k===t)});
   try{history.replaceState(null,"","#"+t)}catch(e){}
   if(t==="hist")renderHist();
   if(t==="psp")try{dailyRender()}catch(e){}
   if(t==="ev")renderEV();
+  if(t==="live"&&typeof lvOpen==="function")lvOpen();
 }
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 
@@ -2657,6 +2666,8 @@ showTab((location.hash||"").slice(1));
 $("lg-"+LG).classList.add("on");
 ["m","w","f","n","l","c","h"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
 if(LG==="w"){document.title="WCBB "+document.title;$("dstat").textContent+=" (women's)"}
+$("tb-live").hidden=LG==="f";
+if(LG!=="f"&&!TRK){const s=document.createElement("script");s.src="live.js?v=121";s.onload=()=>{if(!$("tab-live").hidden)lvOpen()};document.body.appendChild(s)}
 if(TRK===LG){const s=document.createElement("script");s.src="tools/track.js";document.body.appendChild(s)}
 </script>
 </body>
