@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v120 (History: player stat picks and in-game player picks are separate, and saved picks show while they wait; picks freeze at the start)</p>
+<p class="note" id="ver">Page version: v121 (today's and tomorrow's picks are both saved while the page is open, with free ESPN lines when the paid odds run out; an open page updates itself)</p>
 </main>
 
 <script>
@@ -751,11 +751,11 @@ function propAcc(j,KIND,W){const acc={};
 async function nbProps(){
   if(!PRO||!OKEY||!ODDS||!SCHED||!SCHED.games)return;
   const now=Date.now(),W=getW();
-  if(ODDS.left!=null&&parseFloat(ODDS.left)<40)return;   // keep a reserve of credits
+  if(oLow())return;   // keep a reserve of credits
   const want=g=>[...new Set(RL[g.id].pp.map(x=>x.stat))].filter(s=>NBMK[s]).sort();
-  // load again after 3 hours, or sooner when Real has posted a poll on a stat that was not loaded yet
+  // games over 12 hours away only while Tomorrow is on screen, to save credits; load again after 3 hours, or sooner when Real has posted a poll on a stat that was not loaded yet
   const todo=SCHED.games.filter(g=>g.state==="pre"&&new Date(g.start).getTime()>now&&new Date(g.start).getTime()-now<30*36e5&&nbEvent(g)&&RL[g.id]&&RL[g.id].pp&&want(g).length&&
-    (!NBP[g.id]||now-NBP[g.id].ts>3*36e5||(NBP[g.id].asked&&want(g).some(s=>!NBP[g.id].asked.includes(s)))));
+    (new Date(g.start).getTime()-now<12*36e5||DAYOFF)&&(!NBP[g.id]||now-NBP[g.id].ts>3*36e5||(NBP[g.id].asked&&want(g).some(s=>!NBP[g.id].asked.includes(s)))));
   if(!todo.length)return;
   $("ostat").textContent=`Loading player prices for ${todo.length} games…`;let got=0,fail=0,left=null,cost=0;
   for(const g of todo){const e=nbEvent(g),stats=want(g);if(!stats.length)continue;
@@ -922,7 +922,7 @@ async function dsProps(){
   if(LG==="f"){FCDSALL=true;try{await fcPlayerPrices()}catch(e){}return}
   if(!PRO||!OKEY||!ODDS||dsBusy)return;
   const now=Date.now(),W=getW(),want=[...new Set(dsPolls(dsDay()).map(p=>DSMK[p.stat]).filter(Boolean))].sort();if(!want.length)return;
-  if(ODDS.left!=null&&parseFloat(ODDS.left)<40)return;   // keep a reserve of credits
+  if(oLow())return;   // keep a reserve of credits
   Object.keys(DSPR).forEach(k=>{if(now-DSPR[k].ts>2*864e5)delete DSPR[k]});
   const day=dsGames(dsDay()).filter(x=>x.start>now&&x.g);
   if(day.some(x=>!dsEvent(x.g))&&(!DSEV||DSEV.sport!==PRO.odds||now-DSEV.ts>36e5)){   // the events list costs no credits
@@ -1349,7 +1349,7 @@ function dsBase(po,games,props){const out=new Map();props=props||DSPR;
   const add=(x,name,p,src,extra)=>{if(p==null||!(p>0))return;const key=LG==="f"?fcListed(dsK(name)):dsK(name),o=out.get(key);if(o&&o.p>=p)return;out.set(key,Object.assign({key,name,p,src,gid:x.id,a:x.a,h:x.h,start:x.start},extra||{}))};
   games.forEach(x=>{
     if(!PRO&&LG!=="f"){   // college: our own game-log model, scaled by the sportsbook total and spread
-      const oe=ODDS?findOdds(x.g):null,env=gameEnv(x.g,oe?bookLines(oe):null),f=STATF[po.stat];if(!f)return;
+      const oe=findOdds(x.g),env=gameEnv(x.g,oe?bookLines(oe):null),f=STATF[po.stat];if(!f)return;
       const GP=gamePlayers(x.g),tn=[...new Set(GP.map(p=>p.team))];
       GP.forEach(pl=>{const rows=byPlayer.get(pl.pid);if(!rows||rows.length<3)return;if(avg(rows.slice(-8).map(f))<po.k*0.5)return;
         const tm=rows[rows.length-1].team,sd=tm?sideOf(x.g,tm):null,fac=env&&sd?env.fac(sd,po.stat):1;
@@ -1488,9 +1488,9 @@ function renderToday(){
     if(useConf&&(a||h)&&!(inConf(a)||inConf(h))){hidden.push(`${g.away.name}${a&&a.conf?" ("+a.conf+")":""} @ ${g.home.name}${h&&h.conf?" ("+h.conf+")":""}`);return null}
     if(g.state==="post")return {t:t0,best:-8,fin:true,html:`<tr><td>Final</td><td>${title} <span class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</span></td></tr>`};
     const m=(a&&h)?modelTeams(a,h,g.neutral):null;let best=-1,sp="—",tp="—",spl="—",tpl="—",mkS=null,mkT=null,lbS="",lbT="";
-    const oe=ODDS?findOdds(g):null,ol=oe?bookLines(oe):null;
+    const oe=findOdds(g),ol=oe?bookLines(oe):null;
     if(oe)usedEv.add(oe.id);
-    if(g.state!=="post"){if(!ODDS)noOdds.push(`${g.away.name} @ ${g.home.name}: odds not loaded (press Refresh odds)`);else if(!oe)noOdds.push(`${g.away.name} @ ${g.home.name}: no matching game in the odds data`);else if(!ol||!BOOKKEYS.some(b=>ol[b]&&(ol[b].spread||ol[b].total)))noOdds.push(`${g.away.name} @ ${g.home.name}: game found, but no book has posted a spread or total yet`)}
+    if(g.state!=="post"){if(!ODDS&&!oe)noOdds.push(`${g.away.name} @ ${g.home.name}: odds not loaded (press Refresh odds)`);else if(!oe)noOdds.push(`${g.away.name} @ ${g.home.name}: no matching game in the odds data`);else if(!ol||!BOOKKEYS.some(b=>ol[b]&&(ol[b].spread||ol[b].total)))noOdds.push(`${g.away.name} @ ${g.home.name}: game found, but no book has posted a spread or total yet`)}
     const mini=(kind,used)=>{if(!ol||!SHOWBK)return "";const parts=[];
       const espnV=kind==="spread"?g.spread:g.total;
       if(used==="espn"&&espnV!==null&&espnV!==undefined)parts.push(`<b>ESPN ${kind==="spread"?sgn(espnV):espnV}</b>`);
@@ -1597,6 +1597,23 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
   if(hidden.length){$("thsum").textContent=`${hidden.length} game${hidden.length>1?"s":""} hidden (no team from the selected conferences)`;$("thlist").innerHTML=hidden.map(esc).join("<br>")}
 }
 /* ---------- sportsbook odds (bring your own The Odds API key) ---------- */
+// credits left on the odds key, shared by all sports (each used to remember only its own last answer, so the reserve of 40 could be spent). They renew each month
+{const f=window.fetch.bind(window);window.fetch=(u,o)=>{const p=f(u,o);if(String(u&&u.url||u).startsWith("https://api.the-odds-api.com/"))p.then(r=>{const n=parseFloat(r.headers.get("x-requests-remaining"));
+  if(!isNaN(n))try{localStorage.setItem("hp-oleft",JSON.stringify({n,m:new Date().toISOString().slice(0,7)}))}catch(e){}}).catch(()=>{});return p}}
+const oLow=()=>{try{const x=JSON.parse(localStorage.getItem("hp-oleft")||"null");return !!x&&x.m===new Date().toISOString().slice(0,7)&&x.n<40}catch(e){return false}};
+// free lines: DraftKings' spread, total and moneyline from ESPN's scoreboard, used for a game the paid odds do not have or when those are over 12 hours old
+let EODDS=null,EOT=0;
+async function espnOdds(){const P=LSPATH||{m:"basketball/mens-college-basketball",w:"basketball/womens-college-basketball"}[LG];if(!P||document.hidden||Date.now()-EOT<10*6e4||/[?&]track=/.test(location.search))return;EOT=Date.now();const ev=[];let ok=false;
+  for(const n of [0,1])try{const r=await fetch(ESPNB+P+"/scoreboard?limit=400&dates="+dayKey(new Date(Date.now()+n*864e5)).replace(/-/g,"")+(LG==="c"?"&groups=80":LG==="m"||LG==="w"?"&groups=50":""));if(!r.ok)continue;ok=true;
+    ((await r.json()).events||[]).forEach(e=>{const c=e.competitions&&e.competitions[0],o=c&&c.odds&&c.odds[0],st=e.status&&e.status.type&&e.status.type.state;if(!o||st!=="pre"||!/draft/i.test((o.provider||{}).name||""))return;
+      const T=s=>(c.competitors.find(x=>x.homeAway===s)||{team:{}}).team.displayName,H=T("home"),A=T("away"),num=x=>{const v=/^even$/i.test(x)?100:parseFloat(String(x==null?"":x).replace(/^[ou]/i,""));return isNaN(v)?null:v},cl=(m,s,k)=>num(((((o[m]||{})[s]||{}).close)||{})[k]);
+      const mk=[],ml=[cl("moneyline","home","odds"),cl("moneyline","away","odds")],sp=[cl("pointSpread","home","line"),cl("pointSpread","home","odds"),cl("pointSpread","away","line"),cl("pointSpread","away","odds")],to=[cl("total","over","line"),cl("total","over","odds"),cl("total","under","odds")];
+      if(ml.every(x=>x!=null))mk.push({key:"h2h",outcomes:[{name:H,price:ml[0]},{name:A,price:ml[1]}]});
+      if(sp.every(x=>x!=null))mk.push({key:"spreads",outcomes:[{name:H,point:sp[0],price:sp[1]},{name:A,point:sp[2],price:sp[3]}]});
+      if(to.every(x=>x!=null))mk.push({key:"totals",outcomes:[{name:"Over",point:to[0],price:to[1]},{name:"Under",point:to[0],price:to[2]}]});
+      if(mk.length&&H&&A)ev.push({id:"espn"+e.id,home_team:H,away_team:A,commence_time:e.date,bookmakers:[{key:"draftkings",markets:mk}]})})}catch(e){}
+  if(ok){EODDS={fetched:Date.now(),events:ev};try{const a=document.activeElement;if(!(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)))renderToday()}catch(e){}}}
+setTimeout(espnOdds,3000);setInterval(espnOdds,6e4);
 let ODDS=null,OKEY="";
 try{OKEY=localStorage.getItem("hp-okey")||"";const c=JSON.parse(localStorage.getItem(LK("hp-odds"))||"null");if(c&&Array.isArray(c.events))ODDS=c;const sb=localStorage.getItem(LK("hp-bk"));if(sb)$("bk").value=sb}catch(e){}
 const BOOKS=[["pinnacle","PIN"],["fanduel","FD"],["bovada","BOV"],["betmgm","MGM"],["draftkings","DK"]];
@@ -1647,9 +1664,10 @@ const tmT=(t,o)=>teamMatch(t.name,o)||(!!t.abbr&&t.abbr!==t.name&&teamMatch(t.ab
 const tmN=(t,o)=>teamNear(t.name,o)||(!!t.abbr&&teamNear(t.abbr,o));
 // the event as seen from our side: when the feeds list home and away the other way round (neutral sites), flip it
 const flipEv=e=>Object.assign({},e,{home_team:e.away_team,away_team:e.home_team,flipped:true});
-function findOdds(g){
-  if(!ODDS)return null;let best=null,bs=0,bd=1e18;const t=new Date(g.start).getTime();
-  ODDS.events.forEach(e=>{
+function findOdds(g){const e=ODDS&&findOddsIn(ODDS,g);if(e&&Date.now()-ODDS.fetched<12*36e5)return e;return (EODDS&&findOddsIn(EODDS,g))||e||null}
+function findOddsIn(O,g){
+  let best=null,bs=0,bd=1e18;const t=new Date(g.start).getTime();
+  O.events.forEach(e=>{
     const d=Math.abs(new Date(e.commence_time).getTime()-t);if(d>3*3600e3)return;
     const hh=tmT(g.home,e.home_team),aa=tmT(g.away,e.away_team),ha=tmT(g.home,e.away_team),ah=tmT(g.away,e.home_team);
     let s=0,fl=false;
@@ -1715,7 +1733,7 @@ function autoOdds(){try{
   if(LG==="f")return;
   if(!OKEY||!OAUTO||document.hidden||oBusy)return;
   if(ODDS&&Date.now()-ODDS.fetched<OAUTO*60e3)return;
-  if(ODDS&&ODDS.left!=null&&parseFloat(ODDS.left)<40)return;     // keep a reserve of credits
+  if(oLow())return;     // keep a reserve of credits
   const now=Date.now(),near=SCHED&&SCHED.games.some(g=>g.state!=="post"&&Math.abs(new Date(g.start).getTime()-now)<10*3600e3);
   if(!near)return;
   loadOdds()}catch(e){}}
@@ -2082,6 +2100,15 @@ let PLOG={};try{PLOG=JSON.parse(localStorage.getItem(LK("hp-plog"))||"{}")||{}}c
 Object.keys(PLOG).forEach(k=>{if(!PLOG[k]||Date.now()-PLOG[k].ts>150*864e5)delete PLOG[k]});
 let plogDirty=false;
 const savePLOG=()=>{plogDirty=true;try{localStorage.setItem(LK("hp-plog"),JSON.stringify(PLOG))}catch(e){}schedPush()};
+// the same pick saved on two devices: one saved before the start beats one saved after it, then the newer wins. A device still on an old version
+// does not save Grind's pick, so it is carried over when the poll is the same
+function plogMerge(remote){let ch=false;
+  Object.keys(remote).forEach(k=>{const l=PLOG[k],q=remote[k];if(!q)return;if(!l){PLOG[k]=q;ch=true;return}
+    const late=e=>e.start&&e.ts>new Date(e.start).getTime()?1:0,win=late(l)!==late(q)?(late(q)?l:q):q.ts>l.ts?q:l,o=win===q?l:q;let e=win;
+    if(!late(o)&&o.start===win.start&&(o.pollId||null)===(win.pollId||null)&&(o.line==null?null:o.line)===(win.line==null?null:win.line)){
+      if(!win.gk&&o.gk)e=Object.assign({},win,{gk:o.gk});else if(!win.gs&&o.gs)e=Object.assign({},win,{gs:o.gs,gp:o.gp,gb:o.gb,gao:o.gao})}
+    if(e!==l){PLOG[k]=e;ch=true}if(e!==q)plogDirty=true});
+  return ch}
 /* ---------- sync poll lines through the GitHub repo (works across browsers) ---------- */
 let GH={repo:"GehrigB/Hoops-Picks",token:""};
 try{const g=JSON.parse(localStorage.getItem("hp-gh")||"null");if(g){GH.repo=g.repo||GH.repo;GH.token=g.token||""}}catch(e){}
@@ -2115,13 +2142,13 @@ async function ghSync(push){
         if(w.status===409||w.status===422){r=await ghGet();ghSha=r.sha;dpPrune(r.data);if(ghMerge(r.data))afterSync();continue}
         throw new Error(w.status===401||w.status===403||w.status===404?"Could not save (check token and repo)":"GitHub error "+w.status)}
     }
-    // the pick log: merge (newer entry wins), then save if this device changed it
-    {let rl=await ghGet(ghPathL()),ch=false;Object.keys(rl.data).forEach(k=>{const l=PLOG[k],q=rl.data[k];if(q&&(!l||q.ts>l.ts)){PLOG[k]=q;ch=true}});
+    // the pick log: merge (plogMerge), then save if this device changed it
+    {let rl=await ghGet(ghPathL()),ch=false;ch=plogMerge(rl.data);
      if(ch){try{localStorage.setItem(LK("hp-plog"),JSON.stringify(PLOG))}catch(e){}try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}
      if(push&&GH.token&&plogDirty){let sha=rl.sha;
        for(let n=0;n<3;n++){const w=await fetch(ghUrl(ghPathL()),{method:"PUT",headers:{...ghHead(),"Content-Type":"application/json"},body:JSON.stringify({message:"Save pick log",content:b64e(JSON.stringify(PLOG)),...(sha?{sha}:{})})});
          if(w.ok){plogDirty=false;break}
-         if(w.status===409||w.status===422){const r2=await ghGet(ghPathL());sha=r2.sha;Object.keys(r2.data).forEach(k=>{const l=PLOG[k],q=r2.data[k];if(q&&(!l||q.ts>l.ts))PLOG[k]=q});continue}
+         if(w.status===409||w.status===422){const r2=await ghGet(ghPathL());sha=r2.sha;plogMerge(r2.data);continue}
          throw new Error("Could not save the pick log ("+w.status+")")}}}
     syncMsg((push&&GH.token?"saved ":"synced ")+new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+(GH.token?"":" (read only, add a token to save)"));
   }catch(e){syncMsg(String(e.message||e))}
@@ -2592,7 +2619,7 @@ async function fcPlayerPrices(){
   const now=Date.now(),keyD=[0,1].map(n=>dayKey(new Date(now+n*864e5)));
   const todo=Object.values(FCG).filter(g=>new Date(g.dt).getTime()>now&&keyD.includes(dayKey(new Date(g.dt)))&&fcBookEvent(g)&&(FCDSALL||FCF[g.id]&&FCF[g.id].polls&&(FCF[g.id].polls.goal||FCF[g.id].polls.assist))&&(!FCPP[g.id]||now-FCPP[g.id].ts>3*36e5));
   if(!todo.length)return;
-  if(FCODDS&&FCODDS.left!=null&&parseFloat(FCODDS.left)<40)return;   // keep a reserve of credits
+  if(oLow())return;   // keep a reserve of credits
   $("ostat").textContent=`Loading player prices for ${todo.length} matches…`;let left=null,cost=0,got=0,fail=0;
   for(const g of todo){const e=fcBookEvent(g),sport=FCL[g.conf][1];
     try{const r=await fetch(`https://api.the-odds-api.com/v4/sports/${sport}/events/${e.id}/odds?apiKey=${encodeURIComponent(OKEY)}&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=player_goal_scorer_anytime,player_assists&oddsFormat=american`);
@@ -2613,7 +2640,7 @@ async function fcAuto(){   // keeps the sportsbook prices fresh by itself, insid
   if(FCAUTO||!OKEY||!OAUTO||document.hidden)return;FCAUTO=true;
   try{const now=Date.now();
     if(!Object.values(FCG).some(g=>{const t=new Date(g.dt).getTime();return t>now&&t<now+24*36e5}))return;
-    if(FCODDS&&FCODDS.left!=null&&parseFloat(FCODDS.left)<40)return;
+    if(oLow())return;
     if(!FCODDS||now-FCODDS.fetched>OAUTO*60e3)await fcOdds();
     await fcPlayerPrices()}catch(e){}finally{FCAUTO=false}}
 function fcInit(){
@@ -2653,6 +2680,18 @@ if(PRO){document.title=PRO.name+" "+document.title;
   if(PRO){setInterval(()=>{if(!document.hidden)nbProps()},300000);setTimeout(nbProps,5000)}
   document.querySelectorAll('#hsub button[data-hs="model"],#hsub button[data-hs="both"]').forEach(b=>b.hidden=true);try{if(HSEC==="model"||HSEC==="both")HSEC="blend"}catch(e){}}
 if(LG==="f")try{fcInit()}catch(e){console.error(e)}
+if(!TRK){
+  // both days' picks are saved while the page is open, whichever day is on screen: the other day is drawn for a moment and the screen put back
+  const both=()=>{const a=document.activeElement;if(document.hidden||(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)))return;const d=DAYOFF,y=scrollY;
+    try{DAYOFF=1-d;renderToday()}catch(e){}finally{DAYOFF=d;try{renderToday()}catch(e){}[0,1].forEach(n=>{try{dsLogDay(dsDay(n))}catch(e){}});if(scrollY!==y)scrollTo(0,y)}};
+  [12,30,60].forEach(s=>setTimeout(both,s*1e3));setInterval(both,5*6e4);
+  // a page left open picks up a new version by itself, so an old one does not keep saving
+  const vn=t=>+((String(t).match(/Page version: v(\d+)/)||[])[1]||0);let last=Date.now();
+  const fresh=async()=>{const a=document.activeElement;if(document.hidden||Date.now()-last<15*6e4||(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)))return;last=Date.now();
+    try{const r=await fetch(location.pathname+"?t="+Date.now(),{cache:"no-store"});if(!r.ok||vn(await r.text())<=vn($("ver").textContent))return;
+      for(let i=0;i<30&&(ghBusy||(plogDirty&&GH.token));i++)await new Promise(r=>setTimeout(r,1e3));   // let a sync and unsaved picks finish first
+      const b=document.activeElement;if(!(b&&/^(INPUT|SELECT|TEXTAREA)$/.test(b.tagName)))location.reload();else last=0}catch(e){}};
+  setInterval(fresh,6e4);document.addEventListener("visibilitychange",()=>{if(!document.hidden)fresh()})}
 showTab((location.hash||"").slice(1));
 $("lg-"+LG).classList.add("on");
 ["m","w","f","n","l","c","h"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
