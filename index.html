@@ -211,7 +211,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v121 (Live polls: chances during a game from ESPN's live box score and clock, and DraftKings' live line)</p>
+<p class="note" id="ver">Page version: v122 (Live polls, with player against player and pasted polls: chances during a game from ESPN's live box score and clock, and DraftKings' live line)</p>
 </main>
 
 <script>
@@ -2667,7 +2667,7 @@ $("lg-"+LG).classList.add("on");
 ["m","w","f","n","l","c","h"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
 if(LG==="w"){document.title="WCBB "+document.title;$("dstat").textContent+=" (women's)"}
 $("tb-live").hidden=LG==="f";
-if(LG!=="f"&&!TRK){const s=document.createElement("script");s.src="live.js?v=121";s.onload=()=>{if(!$("tab-live").hidden)lvOpen()};document.body.appendChild(s)}
+if(LG!=="f"&&!TRK){const s=document.createElement("script");s.src="live.js?v=122";s.onload=()=>{if(!$("tab-live").hidden)lvOpen()};document.body.appendChild(s)}
 if(TRK===LG){const s=document.createElement("script");s.src="tools/track.js";document.body.appendChild(s)}
 </script>
 </body>

@@ -11,8 +11,9 @@ const LVS=LVBB?{"Points":{B:40,a:1.4,b:.06,v:[.06,.58,.36],r:.42},"Rebounds":{B:
   :{"Rush+Rec yards":{G:8,a:LG==="l"?20:26,b:.32},"Receptions":{G:8.5,a:1.3,b:.05},"Anytime TD":{G:18,a:1,b:.6}};
 /* Tuned on older finished games replayed play by play and compared with later ones: 142 NBA (Dec 2 to 24, 2026), 156 NHL (Dec 2 to 22) and 127 NFL games
    (Oct 22 to Dec 21). Chances given and what happened were mostly within 3 points; NFL yards run a few points low. College players use the NBA and NFL settings and
-   were not checked. The spreads of the final margin and total come from 142 NBA, 170 college, 146 NFL, 180 college football and 149 NHL games (women's is a guess). */
-let LVE=[],LVID=null,LVD=null,LVTS=0,LVBUSY=false,LVERR="",LVPC={},LVIN={};
+   were not checked. The spreads of the final margin and total come from 142 NBA, 170 college, 146 NFL, 180 college football and 149 NHL games (women's is a guess).
+   Player against player: 1,960 NBA pairs at halftime of 140 games; the side given 65% won 65%, 85% won 87%. */
+let LVMSG="",LVE=[],LVID=null,LVD=null,LVTS=0,LVBUSY=false,LVERR="",LVPC={},LVIN={};
 const lvNum=x=>{const v=parseFloat(String(x==null?"":x).replace(/^[ou]/i,""));return isFinite(v)?v:null};
 
 /* ---------- the formulas ---------- */
@@ -20,7 +21,8 @@ const lvNum=x=>{const v=parseFloat(String(x==null?"":x).replace(/^[ou]/i,""));re
 function lvClock(per,clock,plays){const g=LVG,p=String(clock||"0:00").split(":"),full=g.q*g.n,ot=per>g.n;let left=p.length>1?+p[0]+(+p[1])/60:(+p[0]||0)/60;
   if(LG==="h"&&plays&&plays.length){const z=plays[plays.length-1],c=z&&z.period&&z.period.number===per&&String((z.clock||{}).displayValue||"").split(":");if(c&&c.length===2)left=Math.max(0,(ot?g.ot:g.q)-(+c[0]+(+c[1])/60))}   // hockey's play list counts up
   const len=ot?g.ot:g.q,el=ot?full+(per-g.n-1)*g.ot+(len-left):(per-1)*g.q+(g.q-left),rem=ot?left:full-el;
-  return {el:Math.max(0,el),rem:Math.max(0,rem),per,left:Math.max(0,left),full,ot}}
+  const brk=!ot&&per<g.n&&left<.05;   // between periods: the next one is what counts now
+  return {el:Math.max(0,el),rem:Math.max(0,rem),per,left:brk?g.q:Math.max(0,left),full,ot,brk}}
 // basketball: his expected share of the next w minutes. Starts from his usual minutes and today's; stars play more in a close finish and sit in a blowout;
 // and whoever is on the court now (on: 1, 0, null not known) most likely stays there for the next few minutes
 const LVM={A:3.4,h0:.8,h1:.3,mid:.44,tau:2};
@@ -87,8 +89,8 @@ function lvRows(D,stat,k,w,from){const pr=PRO?lvPrior(D.ids,stat):null,out=[],se
   return out.sort((a,b)=>b.p-a.p||b.mu-a.mu)}
 const LVB=(j,which)=>{const p=(j.pickcenter||[]).find(p=>p.pointSpread||p.total||p.moneyline);if(!p)return null;const x=(a,s)=>((((p[a]||{})[s]||{})[which])||{}),o={sp:lvNum(x("pointSpread","home").line),so:lvNum(x("pointSpread","home").odds),sa:lvNum(x("pointSpread","away").odds),
   t:lvNum(x("total","over").line),to:lvNum(x("total","over").odds),tu:lvNum(x("total","under").odds),mh:lvNum(x("moneyline","home").odds),ma:lvNum(x("moneyline","away").odds)};return o.sp==null&&o.t==null&&o.mh==null?null:o};
-function lvParse(j){const c=j.header.competitions[0],H=c.competitors.find(x=>x.homeAway==="home"),A=c.competitors.find(x=>x.homeAway==="away"),s=c.status;
-  return {ids:[String(H.team.id),String(A.team.id)],h:H.team.abbreviation,a:A.team.abbreviation,hs:+H.score||0,as:+A.score||0,state:s.type.state,detail:s.type.shortDetail||s.type.detail,ck:lvClock(s.period||1,s.displayClock,j.plays),box:lvBox(j),on:LVBB?lvCourt(j.plays,s.period||1):{},live:null,pre:LVB(j,"close")}}
+function lvParse(j){const c=j.header.competitions[0],H=c.competitors.find(x=>x.homeAway==="home"),A=c.competitors.find(x=>x.homeAway==="away"),s=c.status,ck=lvClock(s.period||1,s.displayClock,j.plays);
+  return {ids:[String(H.team.id),String(A.team.id)],h:H.team.abbreviation,a:A.team.abbreviation,hs:+H.score||0,as:+A.score||0,state:s.type.state,detail:s.type.shortDetail||s.type.detail,ck,box:lvBox(j),on:LVBB&&!ck.brk?lvCourt(j.plays,s.period||1):{},live:null,pre:LVB(j,"close")}}
 
 /* DraftKings' live line. The one inside ESPN's game summary can sit unchanged for ten minutes, so it is never used; this feed moves with the game.
    A line that stays exactly the same for 2.5 game minutes while points are scored is treated as old too. */
@@ -98,6 +100,25 @@ async function lvLine(id){try{const r=await fetch(`https://sports.core.api.espn.
   const o={sp:n(h.pointSpread),so:n(h.spread),sa:n(a.spread),t:n(c.total),to:n(c.over),tu:n(c.under),mh:n(h.moneyLine),ma:n(a.moneyLine)};return o.sp==null&&o.t==null&&o.mh==null?null:o}catch(e){return null}}
 function lvFresh(id,o,D){if(!o)return null;const k=JSON.stringify(o),pts=D.hs+D.as,s=LVSEEN[id];if(!s||s.k!==k){LVSEEN[id]={k,el:D.ck.el,pts}}else if(D.ck.el-s.el>2.5&&pts!==s.pts)return null;
   if(o.t!=null&&o.t<pts)return null;return o}
+
+// player against player: chance that a ends with more than b (w), fewer (l) or the same (t). a, b: {mu: how much more is expected, cur: what counts already}
+function lvDist(stat,mu){const S=LVS[stat],T=k=>k<=0?1:mu<=0?0:S.v?lvPts(k,mu,S):cntTail(k,mu,S.a*mu+S.b*mu*mu),n=Math.ceil(mu+6*Math.sqrt(S.a*mu+S.b*mu*mu)*(S.v?2:1)+3),o=[];let p=1;for(let k=0;k<n;k++){const q=T(k+1);o.push(Math.max(0,p-q));p=q}o[n-1]+=Math.max(0,p);return o}
+function lvDuel(stat,a,b){const A=lvDist(stat,a.mu),B=lvDist(stat,b.mu),o={w:0,l:0,t:0},c=Math.round(b.cur-a.cur),cum=[0];B.forEach((p,i)=>cum.push(cum[i]+p));
+  A.forEach((p,i)=>{const j=i-c,lo=j<=0?0:cum[Math.min(j,B.length)],eq=j>=0&&j<B.length?B[j]:0;o.w+=p*lo;o.t+=p*eq;o.l+=p*Math.max(0,1-lo-eq)});return o}
+// a poll copied from Real: which game, stat, players and bet limits. Real does not say in it what the question counts
+const lvAb=(a,b)=>{const f=x=>({WAS:"WSH",WSH:"WSH"}[String(x).toUpperCase()]||String(x).toUpperCase());a=f(a);b=f(b);return a===b||(Math.min(a.length,b.length)>=2&&(a.startsWith(b)||b.startsWith(a)))};
+const lvWho=(box,label)=>{const m=String(label||"").trim().match(/^(\S+?)\.?\s+(.+)$/);if(!m)return null;const l=dsK(m[2]),L=box.filter(r=>dsK(r.name)[0]===dsK(m[1])[0]&&dsK(r.name.split(" ").slice(1).join(" "))===l);return L.length===1?L[0]:null};
+const lvStatOf=s=>{s=String(s||"").toLowerCase();const t=/three|3/.test(s)?"3-pointers made":/field.?goal/.test(s)?"Made field goals":/^(point|pts)/.test(s)?"Points":/reb/.test(s)?"Rebounds":/assist/.test(s)?"Assists":/shot/.test(s)?"Shots on goal":/save/.test(s)?"Saves":/hit/.test(s)?"Hits":/goal/.test(s)?"Goals":/recep/.test(s)?"Receptions":/touchdown|td/.test(s)?"Anytime TD":/rush.*rec|scrimmage|total.?yard/.test(s)?"Rush+Rec yards":null;return t&&LVS[t]?t:null};
+async function lvPaste(txt){let p;try{p=JSON.parse(txt);p=p.poll||p}catch(e){return "That is not a whole poll. Copy it again from the first { to the last }."}
+  if(!p||!Array.isArray(p.options))return "There is no poll in that text.";const sp=PRO?PRO.sport:LG==="w"?null:"ncaam";if(sp&&p.sport&&p.sport!==sp)return `That is a ${String(p.sport).toUpperCase()} poll. Switch to that league at the top and paste it again.`;
+  const e=LVE.find(e=>e.state==="in"&&lvAb(e.h,p.homeTeamKey)&&lvAb(e.a,p.awayTeamKey));if(!e)return `${p.awayTeamKey} @ ${p.homeTeamKey} is not live on ESPN right now.`;
+  if(e.id!==LVID||!LVD||LVD.id!==e.id){LVID=e.id;for(let i=0;i<40&&LVBUSY;i++)await new Promise(r=>setTimeout(r,250));await lvLoad(true);if(!LVD||LVD.id!==e.id)return "ESPN did not answer. Try again."}
+  const I=lvIn(),x=p.additionalInfo||{},n=v=>typeof v==="number"&&isFinite(v)?v:null;I.max=p.canWager===false?0:n(p.maxWager)!=null?p.maxWager:100;I.min=n(p.minWager)||0;I.lock=p.locksAt?+new Date(p.locksAt):null;
+  const bet=I.max>0?`bets from ${I.min} to ${I.max}`:"no betting";
+  if(!x.isHeadToHead||p.options.length!==2){I.d1=I.d2=null;return `Bet limits loaded (${bet}). This kind of poll can't be read in full yet, so fill in the rest by hand.`}
+  const st=lvStatOf(x.stat),A=p.options.map(o=>lvWho(LVD.box,o.label));if(!st)return `Bet limits loaded (${bet}), but this tab has no "${x.stat}" stat.`;
+  const od=p.options.map(o=>n(o.odds)!=null?o.odds:n((o.additionalInfo||{}).odds));Object.assign(I,{ds:st,d1:A[0]?A[0].name:null,d2:A[1]?A[1].name:null,do1:od[0],do2:od[1]});
+  const no=p.options.filter((o,i)=>!A[i]).map(o=>o.label);return no.length?`Could not match ${no.join(" and ")} to ESPN's box score. Choose by hand below.`:`Loaded: ${A[0].name} or ${A[1].name}, ${st.toLowerCase()}, ${bet}.`}
 
 /* ---------- the tab ---------- */
 async function lvList(){const d=new Date(),day=x=>new Date(x).toLocaleDateString("en-CA",{timeZone:"America/New_York"}).replace(/-/g,""),grp=LG==="m"||LG==="w"?"&groups=50":LG==="c"?"&groups=80":"";
@@ -111,10 +132,10 @@ async function lvLoad(force){if(!LVPATH||LVBUSY||(!force&&Date.now()-LVTS<15e3))
     if(LVID){const [r,line]=await Promise.all([fetch(ESPNB+LVPATH+"/summary?event="+LVID,{cache:"no-store"}),lvLine(LVID)]);if(!r.ok)throw 0;const D=lvParse(await r.json());D.live=lvFresh(LVID,line,D);D.id=LVID;D.at=Date.now();LVD=D}else LVD=null;
     LVERR=""}catch(e){LVERR="ESPN did not answer, trying again shortly."}
   LVTS=Date.now();LVBUSY=false;if(want&&LVID!==want&&LVE.some(e=>e.id===want&&e.state==="in"))return lvLoad(true);lvDraw()}
-const lvPct=p=>(p*100).toFixed(p>.995||p<.005?1:0)+"%",lvIn=()=>LVIN[LVID]=LVIN[LVID]||{win:100,miss:100};
-// even money unless the poll shows other odds: the better of a 100 bet and the free minimum
-function lvBet(w,l,o){const p=w/(w+l||1),m=payM(o),go=goBet(p,o,0),ev=go?100*(w*m-l):10*m*w;return {go,ev}}
-function lvSide(name,x,o){const b=lvBet(x.w,x.l,o);return `<tr><td>${esc(name)}</td><td><b>${lvPct(x.w/(x.w+x.l||1))}</b></td><td class="${b.go?"pos":"empty"}">${b.go?"Bet 100":"Bet 0"}</td><td>${b.ev>=0?"+":""}${b.ev.toFixed(0)}</td></tr>`}
+const lvPct=p=>(p*100).toFixed(p>.995||p<.005?1:0)+"%",lvIn=()=>LVIN[LVID]=LVIN[LVID]||{win:100,miss:100,max:100,min:0};
+// even money unless the poll shows other odds: the better of the biggest bet and the smallest one (a free pick still wins 10)
+function lvBet(w,l,o){const I=lvIn(),p=w/(w+l||1),m=payM(o),M=I.max==null?100:I.max,n=I.min||0,hi=M*(w*m-l),lo=Math.max(10,n)*m*w-n*l,go=M>n&&hi>lo&&p>=impl(betThr());return {go,ev:go?hi:lo,bet:go?M:n}}
+function lvSide(name,x,o){const b=lvBet(x.w,x.l,o);return `<tr><td>${esc(name)}</td><td><b>${lvPct(x.w/(x.w+x.l||1))}</b></td><td class="${b.go?"pos":"empty"}">Bet ${b.bet}</td><td>${b.ev>=0?"+":""}${b.ev.toFixed(0)}</td></tr>`}
 function lvGameHtml(){const D=LVD,I=lvIn(),o=lvGame(D,D.ck),flip=x=>({w:x.l,l:x.w}),tb=(t,rows)=>`<div class="wrap" style="margin-top:6px"><table><thead><tr><th>${t}</th><th>Chance</th><th>Bet</th><th>Expected karma</th></tr></thead><tbody>${rows}</tbody></table></div>`;let h="";
   const sp=I.sp!=null?I.sp:D.live&&D.live.sp,to=I.to!=null?I.to:D.live&&D.live.t;
   if(o.w!=null)h+=tb("Winner",lvSide(D.a+" to win",{w:1-o.w,l:o.w},I.oa)+lvSide(D.h+" to win",{w:o.w,l:1-o.w},I.oh));
@@ -128,24 +149,39 @@ function lvPlayHtml(){const D=LVD,I=lvIn(),stat=I.stat&&LVS[I.stat]?I.stat:Objec
   return (done.length?`<p class="empty" style="margin:6px 0"><small>Already there: ${done.map(r=>`${esc(r.name)} (${r.cur})`).join(", ")}.</small></p>`:"")+(L.length?`<div class="wrap" style="margin-top:6px"><table><thead><tr><th>Player</th><th>Chance</th><th>So far</th><th>Needs</th>${LVBB?"<th>Min</th>":""}<th>Expected karma</th></tr></thead><tbody>${L.map(r=>{const ev=r.p*win-(1-r.p)*miss;
     return `<tr><td>${esc(r.name)} <small class="empty">${esc(r.tid===D.ids[0]?D.h:D.a)}${r.known?"":", few games on file"}</small></td><td><b>${lvPct(r.p)}</b></td><td>${r.cur}</td><td>${r.need} more</td>${LVBB?`<td>${r.min}${r.on===1?` <small class="pos">on court</small>`:r.on===0?` <small class="empty">bench</small>`:""}${r.pf>=(LG==="n"?4:3)?` <small class="neg">${r.pf} fouls</small>`:""}</td>`:""}<td class="${ev>=0?"pos":"neg"}">${ev>=0?"+":""}${ev.toFixed(0)}</td></tr>`}).join("")}</tbody></table></div>`:`<p class="empty">Nobody else has a real chance at that number.</p>`)+
     (miss>0?`<p class="empty" style="margin:6px 0 0"><small>With ${win} for a hit and ${miss} lost on a miss, a pick needs better than ${lvPct(miss/(win+miss||1))}.</small></p>`:"")}
-function lvOut(){if(!LVD)return;const a=$("lvgame"),b=$("lvplay");if(a)a.innerHTML=lvGameHtml();if(b)b.innerHTML=lvPlayHtml()}
+function lvDuelHtml(){const D=LVD,I=lvIn(),st=I.ds&&LVS[I.ds]?I.ds:Object.keys(LVS)[0];if(PRO&&!FRM)return "";if(!I.d1||!I.d2)return `<p class="empty">Choose two players, or paste the poll above.</p>`;if(I.d1===I.d2)return `<p class="empty">Choose two different players.</p>`;
+  const f=(from,w)=>{const R=lvRows(D,st,1,w,from),z=[I.d1,I.d2].map(n=>R.find(r=>r.name===n));if(!z[0]||!z[1])return null;const [a,b]=z.map(r=>({mu:r.mu,cur:from?0:r.cur}));return {z,d:lvDuel(st,a,b)}};
+  const T=(t,q)=>q?`<div class="wrap" style="margin-top:6px"><table><thead><tr><th>${t}</th><th>Chance</th><th>Bet</th><th>Expected karma</th></tr></thead><tbody>${lvSide(I.d1,q.d,I.do1)}${lvSide(I.d2,{w:q.d.l,l:q.d.w},I.do2)}</tbody></table></div><p class="empty" style="margin:2px 0 0"><small>A tie: ${lvPct(q.d.t)}, counted as no win and no loss.</small></p>`:"";
+  const g=f(false,D.ck.rem),n=f(true,D.ck.rem),q=D.ck.left>0&&D.ck.left<D.ck.rem?f(true,D.ck.left):null;if(!g)return `<p class="empty">One of them is out of the game or has not played, so there is no fair chance to give.</p>`;
+  return `<p class="empty" style="margin:6px 0 0">So far: ${g.z.map(r=>`${esc(r.name)} ${r.cur}`).join(", ")}.${I.lock?` The pasted poll ${I.lock>Date.now()?"closes":"closed"} at ${new Date(I.lock).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}.`:""} Use the table that matches the poll's question.</p>`+T("Whole game total",g)+T("Only from now to the end",n)+(q?T("Only from now to the end of "+(D.ck.brk?"the next ":"this ")+(LG==="h"?"period":LG==="m"?"half":"quarter"),q):"")}
+function lvOut(){if(!LVD)return;const a=$("lvgame"),b=$("lvplay");if(a)a.innerHTML=lvGameHtml();if(b)b.innerHTML=lvPlayHtml();const c=$("lvduel");if(c)c.innerHTML=lvDuelHtml()}
 function lvHead(){const D=LVD,e=$("lvhead");if(e)e.innerHTML=`<b style="font-size:20px">${esc(D.a)} ${D.as}, ${esc(D.h)} ${D.hs}</b> <span class="empty">${esc(D.detail)}, read ${new Date(D.at).toLocaleTimeString([],{hour:"numeric",minute:"2-digit",second:"2-digit"})}</span>`}
 function lvDraw(){const box=$("livebody");if(!box||$("tab-live").hidden)return;const live=LVE.filter(e=>e.state==="in"),next=LVE.find(e=>e.state==="pre"&&e.start>Date.now()-36e5);
   const bar=live.map(e=>`<button type="button" class="${e.id===LVID?"p":""}" data-lv="${esc(e.id)}">${esc(e.a)} ${esc(e.as)} @ ${esc(e.h)} ${esc(e.hs)} <small>${esc(e.det)}</small></button>`).join("");
   if(!LVD){box.dataset.id="";box.innerHTML=`<p class="empty">${LVERR||(LVE.length||LVTS?`No games are live right now.${next?` Next: ${esc(next.a)} @ ${esc(next.h)}, ${new Date(next.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}.`:""}`:"Loading live games…")}</p>`;return}
   if(box.dataset.id!==LVD.id){const I=lvIn(),v=x=>x==null?"":esc(x),op=(L,s)=>L.map(([a,b])=>`<option value="${a}"${a===s?" selected":""}>${b}</option>`).join(""),per=LG==="h"?"period":LG==="m"?"half":"quarter";box.dataset.id=LVD.id;
     box.innerHTML=`<div class="btns" id="lvbar" style="margin:0 0 12px"></div><p id="lvhead" style="margin:0 0 4px"></p><p class="empty" id="lverr" style="margin:0"></p>
+<details id="lvpbox" style="margin:12px 0 0"><summary style="cursor:pointer">Paste a poll from Real</summary><textarea id="lv-paste" placeholder='{"poll": ...}' style="margin-top:8px"></textarea><div class="btns" style="margin-top:8px"><button type="button" class="p" id="lv-go">Read poll</button></div></details><p class="empty" id="lvpst" style="margin:6px 0 0"></p>
+<div class="row"><div><label for="lv-max">Biggest bet the poll allows</label><input id="lv-max" type="number" min="0" step="1" value="${v(I.max)}"></div><div><label for="lv-min">Smallest bet</label><input id="lv-min" type="number" min="0" step="1" value="${v(I.min)}"></div></div>
+<h3 style="margin:16px 0 4px">Player against player</h3>
+<div class="row"><div><label for="lv-d1">Player</label><select id="lv-d1"></select></div><div><label for="lv-d2">Against</label><select id="lv-d2"></select></div></div>
+<div class="row"><div><label for="lv-ds">Who gets more</label><select id="lv-ds">${op(Object.keys(LVS).map(s=>[s,s]),I.ds)}</select></div><div></div></div>
+<div id="lvduel"></div>
 <h3 style="margin:16px 0 4px">Player to get X+</h3>
 <div class="row"><div><label for="lv-stat">Stat</label><select id="lv-stat">${op(Object.keys(LVS).map(s=>[s,s]),I.stat)}</select></div><div><label for="lv-k">Number in the poll (5 for 5+)</label><input id="lv-k" type="number" min="1" step="1" value="${v(I.k)}"></div></div>
-<div class="row"><div><label for="lv-by">By the end of</label><select id="lv-by">${op([["game","the game"],["per","this "+per]],I.by)}</select></div><div><label for="lv-from">Counting</label><select id="lv-from">${op([["all","his whole game so far"],["now","only from now on"]],I.from)}</select></div></div>
+<div class="row"><div><label for="lv-by">By the end of</label><select id="lv-by">${op([["game","the game"],["per","this "+per+" (the next one during a break)"]],I.by)}</select></div><div><label for="lv-from">Counting</label><select id="lv-from">${op([["all","his whole game so far"],["now","only from now on"]],I.from)}</select></div></div>
 <div class="row"><div><label for="lv-win">Karma for a hit</label><input id="lv-win" type="number" min="0" step="1" value="${v(I.win)}"></div><div><label for="lv-miss">Karma lost on a miss</label><input id="lv-miss" type="number" min="0" step="1" value="${v(I.miss)}"></div></div>
 <div id="lvplay"></div>
 <h3 style="margin:20px 0 4px">Game polls</h3>
 <div class="row">${LG==="h"?"":`<div><label for="lv-sp">Real's live spread, ${esc(LVD.h)}'s number</label><input id="lv-sp" type="number" step="0.5" value="${v(I.sp)}" placeholder="blank = DraftKings"></div>`}<div><label for="lv-to">Real's live total</label><input id="lv-to" type="number" step="0.5" value="${v(I.to)}" placeholder="blank = DraftKings"></div></div>
 <div class="row"><div><label for="lv-oa">Poll odds, ${esc(LVD.a)} to win (blank = even)</label><input id="lv-oa" type="number" step="1" value="${v(I.oa)}" placeholder="+100"></div><div><label for="lv-oh">Poll odds, ${esc(LVD.h)} to win (blank = even)</label><input id="lv-oh" type="number" step="1" value="${v(I.oh)}" placeholder="+100"></div></div>
 <div id="lvgame"></div>`;
-    ["stat","by","from"].forEach(f=>$("lv-"+f).onchange=e=>{lvIn()[f]=e.target.value;lvOut()});["k","win","miss","sp","to","oa","oh"].forEach(f=>{const e=$("lv-"+f);if(e)e.oninput=()=>{lvIn()[f]=lvNum(e.value);lvOut()}})}
+    ["ds","d1","d2"].forEach(f=>$("lv-"+f).onchange=e=>{const I=lvIn();I[f]=e.target.value||null;if(f!=="ds"){I.do1=I.do2=null}lvOut()});
+    $("lv-go").onclick=async()=>{const m=await lvPaste($("lv-paste").value);LVMSG=m;$("livebody").dataset.id="";lvDraw()};
+    ["stat","by","from"].forEach(f=>$("lv-"+f).onchange=e=>{lvIn()[f]=e.target.value;lvOut()});["k","win","miss","max","min","sp","to","oa","oh"].forEach(f=>{const e=$("lv-"+f);if(e)e.oninput=()=>{lvIn()[f]=lvNum(e.value);lvOut()}})}
   $("lvbar").innerHTML=bar;$("lvbar").querySelectorAll("[data-lv]").forEach(b=>b.onclick=()=>{LVID=b.dataset.lv;LVE.ts=Date.now();lvLoad(true)});
-  $("lverr").textContent=LVERR;lvHead();lvOut()}
+  $("lverr").textContent=LVERR;$("lvpst").textContent=LVMSG;
+  const PL=LVD.box.filter(r=>!r.out&&(r.min||!LVBB)).sort((a,b)=>a.tid===b.tid?b.min-a.min:a.tid===LVD.ids[1]?-1:1),sig=PL.map(r=>r.name).sort().join();["d1","d2"].forEach(f=>{const e=$("lv-"+f),s=lvIn()[f];if(e.dataset.s===sig||document.activeElement===e)return;e.dataset.s=sig;
+    e.innerHTML=`<option value="">Choose</option>`+PL.map(r=>`<option value="${esc(r.name)}">${esc(r.name)} (${esc(r.tid===LVD.ids[0]?LVD.h:LVD.a)})</option>`).join("");e.value=s||""});lvHead();lvOut()}
 function lvOpen(){lvDraw();lvLoad()}
 setInterval(()=>{const t=$("tab-live");if(t&&!t.hidden&&!document.hidden)lvLoad()},20e3);
