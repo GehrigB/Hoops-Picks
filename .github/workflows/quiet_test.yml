@@ -1,0 +1,51 @@
+name: Quiet day test
+on:
+  push:
+    branches: [quiet-day-ok]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Old version fails today
+        run: |
+          git show origin/main:fetch_today.py > old.py
+          if python old.py; then exit 1; fi
+      - name: New version passes (men's)
+        run: python fetch_today.py
+      - name: New version passes (women's)
+        run: python fetch_today.py
+        env: {LEAGUE: womens}
+      - name: ESPN down still fails
+        run: |
+          if python -c "import fetch_today as f; f.time.sleep=lambda s:0; f.get=lambda u:None; f.main()"; then exit 1; fi
+      - name: One day unanswered still fails, a day with games passes
+        run: |
+          cat > t.py <<'P'
+          import sys, fetch_today as f
+          f.time.sleep = lambda s: 0
+          f.harvest_placements = f.poll_info = lambda g: None
+          n = [0]
+          def part(u):
+              n[0] += 1
+              return None if n[0] == 2 else {"events": []}
+          f.get = part
+          try:
+              f.main()
+          except SystemExit as e:
+              assert e.code, "should fail"
+          else:
+              sys.exit("one day missing did not fail")
+          team = lambda s, n: {"homeAway": s, "team": {"location": n, "abbreviation": n[:3]}, "score": "0"}
+          ev = {"id": "1", "date": "2026-12-27T20:00Z", "status": {"type": {"state": "pre"}},
+                "competitions": [{"competitors": [team("home", "Duke"), team("away", "Kansas")]}]}
+          f.get = lambda u: {"events": [ev]}
+          f.main()
+          assert len(f.json.loads((f.DATA / "schedule.json").read_text())["games"]) == 1
+          P
+          python t.py
