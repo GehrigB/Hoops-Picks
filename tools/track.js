@@ -86,10 +86,11 @@ function tkGrindFit(R){const d=4,b=KFB.slice(),L=200,X=R.map(r=>[1,tkLg(tkCl(r.p
 // A player poll is scored once Real's places for it are saved; np counts the finished ones without places: [polls, hits by the EV formula, hits by Grind]
 async function tkGames(out,old){PLOG=(await tkGet("data/plog"+SF+".json"))||{};HIST=(await tkGet("data/history"+SF+".json"))||HIST;if(PRO)NBBOX=((await tkGet(LG==="n"?"data/nba_box_n.json":"data/box"+SF+".json"))||{}).games||NBBOX;await loadPlace();
   out.game=Object.assign({},old.game);out.ing=Object.assign({},old.ing);out.np=[0,0,0];let ch=0;const fc=LG==="f";
+  if(NOMIN)Object.values(out.game).forEach(q=>Object.values(q.r).forEach(r=>{if(!/, bet 10$/.test(r[0]))return;r[0]=r[0].replace(/bet 10$/,"bet 0");if(r[4]<0)r[4]=0;ch++}));   // scored with a minimum bet of 10 before v125: a miss cost nothing
   Object.entries(PLOG).forEach(([id,e])=>{const key=dayKey(new Date(e.start))+"|"+id;
     if(kgIs(e,"game")&&!out.game[key]){const f=fc?FCFIN[e.gid]:finalOf(e.gid);if(!f)return;
       const one=(s,p,b,ao)=>{const w=fc?fcGrade(Object.assign({},e,{bs:s}),f):e.kind==="ml"?(f.home===f.away?"P":(f.home>f.away)===(s==="H")?"W":"L"):gradeSide(e.kind,s,e.line,f);
-        return [kgSide(e,s,b),p,w==="W"?1:0,null,w==="W"?tkR((b?e.mx||100:Math.max(10,e.mn||0))*payM(ao),10):w==="L"?(b?-(e.mx||100):-(e.mn||0)||0):0]};
+        return [kgSide(e,s,b),p,w==="W"?1:0,null,w==="W"?tkR((b?e.mx||100:Math.max(10,minOf(e)))*payM(ao),10):w==="L"?(b?-(e.mx||100):-minOf(e)||0):0]};
       const r={page:one(e.bs,e.bp,e.bb,e.ao),grind:one(e.gs,e.gp,e.gb,e.gao)};if(e.cs)r.ce=one(e.cs,e.cp,e.cb,e.cao);out.game[key]={t:kgPoll(e),r};ch++}
     if(kgIs(e,"ing")&&!out.ing[key]){const f=fc?FCFIN[e.gid]:finalOf(e.gid);if(!f)return;const G=Object.assign({},e,{name:e.gk[0],p:e.gk[1],pts:e.gk[2],pid:e.gk[4]});
       const own=x=>{const v=tkActual([x.name],{s:e.start,a:e.a.name,h:e.h.name,aa:e.a.abbr,ha:e.h.abbr},e.kind==="pgoal"?"Goals":"Assists");return v===undefined?null:v>=1?"W":"L"};   // soccer: ESPN's match records

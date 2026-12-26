@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v124 (College football: winner polls without a spread, bets up to 200. Soccer: odds on both-teams-to-score polls)</p>
+<p class="note" id="ver">Page version: v125 (No minimum bet in college football, NBA, NFL, FC or NHL)</p>
 </main>
 
 <script>
@@ -436,6 +436,8 @@ function playerModel(pid,stat,k,fac){fac=fac||1;
 function invcdf(p){let lo=-8,hi=8;for(let i=0;i<60;i++){const m=(lo+hi)/2;if(cdf(m)<p)lo=m;else hi=m}return (lo+hi)/2}
 // what a win pays per 1 staked at the odds Real shows (10 on -200 wins 5); a poll with no odds on screen pays even money
 const payM=o=>(typeof o==="number"&&isFinite(o)&&o!==0)?(o>0?o/100:100/-o):1;
+// no smallest bet in these sports: every poll can be skipped (the user confirmed it, Dec 26, 2026). Only the two college basketball tabs keep the min 10 setting
+const NOMIN=["n","l","c","h","f"].includes(LG),minOf=e=>NOMIN?0:(e.mn||0);
 // the biggest bet Real takes on a game poll: 100, and 200 on college football's bowl polls (seen Dec 26, 2026: a closed bowl poll's average bet was 149)
 const BMX=LG==="c"&&[11,0].includes(new Date().getMonth())?200:100;
 // Bet the most when it beats the smallest bet Real allows (a 0 bet wins 10 times the payout and loses nothing) and clears your bar
@@ -1314,7 +1316,7 @@ const SPN={m:"CBB",w:"WCBB",f:"FC",n:"NBA",l:"NFL",c:"CFB",h:"NHL"},kfWin=(show,
 const kfLead=x=>x.id==="page"?"–":`${x.lead>=0?"+":""}${x.lead.toFixed(1)} <small>${x.days>=5?"± "+x.se.toFixed(1):"(too early to judge)"}</small>${x.ok?x.lead>0?' <span class="pos">proven better</span>':' <span class="neg">proven worse</span>':""}`;
 // Grind against the EV formula on the game polls ("game") and the player polls inside each game ("ing"). Picks come from the pick log, results from data/lab_X.json
 const KGN={page:"EV formula",ce:"Closing Edge",grind:"Grind"};
-const kgSide=(e,s,b)=>(s==="D"?"Draw":s==="Y"?"Both score: Yes":s==="N"?"Both score: No":s==="O"||s==="U"?(s==="O"?"Over ":"Under ")+e.line:(s==="H"?e.h.abbr:e.a.abbr)+(e.kind==="spread"?" "+sgn(s==="H"?e.line:-e.line):" to win"))+(b?", bet "+(e.mx||100):", bet "+(e.mn||0));
+const kgSide=(e,s,b)=>(s==="D"?"Draw":s==="Y"?"Both score: Yes":s==="N"?"Both score: No":s==="O"||s==="U"?(s==="O"?"Over ":"Under ")+e.line:(s==="H"?e.h.abbr:e.a.abbr)+(e.kind==="spread"?" "+sgn(s==="H"?e.line:-e.line):" to win"))+(b?", bet "+(e.mx||100):", bet "+minOf(e));
 const kgPoll=e=>e.a.abbr+" @ "+e.h.abbr+(e.kind==="player"?" "+stLabel(e.stat,e.k):e.kind==="pgoal"?" goal":e.kind==="passist"?" assist":{spread:" spread",total:" total",ml:" winner",win:" winner",tot:" total goals",btts:" both score"}[e.kind]);
 const kgIs=(e,fld)=>!e.ds&&!(e.ts>new Date(e.start).getTime())&&(fld==="ing"?["player","pgoal","passist"].includes(e.kind)&&!!e.gk:["spread","total","ml","win","tot","btts"].includes(e.kind)&&!!e.gs&&!!e.bs);
 function kgHtml(fld){kfLoad();const ing=fld==="ing",ids=ing?["page","grind"]:["page","ce","grind"],B=kfBoard(KLAB,fld,ids),N=B.find(x=>x.id==="page"),nm=id=>KGN[id];
@@ -1518,7 +1520,7 @@ function renderToday(){
     let mbS=0,mbT=0;{const rw0=!RLOFF&&RL[g.id],ov=(dpe&&dpe.mb!=null)?dpe.mb:null,rm=k=>{const x=rw0&&rw0[k]&&RLMW[rw0[k]];return x&&typeof x.mw==="number"?x.mw:null};
       const own=k=>(dpe&&dpe[k]!=null)?dpe[k]:null;
       mbS=own("mbS")!=null?own("mbS"):rm("pidS")!=null?rm("pidS"):ov!=null?ov:((rw0&&rw0.winner&&spread===null)?10:0);
-      mbT=own("mbT")!=null?own("mbT"):rm("pidT")!=null?rm("pidT"):ov!=null?ov:0;MB=mbS}
+      mbT=own("mbT")!=null?own("mbT"):rm("pidT")!=null?rm("pidT"):ov!=null?ov:0;if(NOMIN)mbS=mbT=0;MB=mbS}
     const rodd=(k,test)=>{const rw0=!RLOFF&&RL[g.id],x=rw0&&rw0[k]&&RLMW[rw0[k]];const o=x&&x.o&&x.o.find(test);return o&&isFinite(o.o)?o.o:null};
     const lg={sp:null,to:null};
     const ac=a&&a.conf||null,hc=h&&h.conf||null;
@@ -1578,9 +1580,9 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
     const isOpen=TOPEN.has(String(g.id));
     const PP=ppBlock(g,ac,hc,ol);
     const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pill=(n,l,v,mn,k)=>{if(mn==null)mn=MB;return v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet "+BMX:"Bet "+mn}${mn>0?" (Real minimum bet "+mn+")":""}">${esc(sh(l))} ${v?BMX:mn}</span>`+
-      (k?`<button type="button" class="mbt${mn>0?" on":""}" data-gid="${esc(g.id)}" data-k="${k}" title="${mn>0?"Real makes you bet at least "+mn+" on this poll. Tap if this poll lets you skip (min 0).":"Tap if Real makes you bet at least 10 on this poll."}">${mn>0?"min "+mn:"min 0"}</button>`:"")};
+      (k&&!NOMIN?`<button type="button" class="mbt${mn>0?" on":""}" data-gid="${esc(g.id)}" data-k="${k}" title="${mn>0?"Real makes you bet at least "+mn+" on this poll. Tap if this poll lets you skip (min 0).":"Tap if Real makes you bet at least 10 on this poll."}">${mn>0?"min "+mn:"min 0"}</button>`:"")};
     const pills=(mkS===null&&mkT===null&&!PP.pills)?'<span class="pill none">no lines yet</span>':pill("Total",lbT,mkT,mbT,"mbT")+pill(lbS&&/ ML$/.test(lbS)?"Winner":"Spread",lbS,mkS,mbS,"mbS")+PP.pills;
-    const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div>${PP.none?"":`<div><span class="gl">Player pick</span>${PP.cell}</div>`}<div><span class="gl">Smallest bet Real allows</span>${[["mbS",lbS&&/ ML$/.test(lbS)?"Winner":"Spread",mbS],["mbT","Total",mbT]].map(([k,lab,v])=>`<label style="display:block;font-weight:400">${lab} <select class="mbsel" data-gid="${esc(g.id)}" data-k="${k}"><option value="0"${v===0?" selected":""}>0 (you can skip)</option><option value="10"${v===10?" selected":""}>10 (cannot skip)</option></select></label>`).join("")}</div>${PP.html}</div>`;
+    const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div>${PP.none?"":`<div><span class="gl">Player pick</span>${PP.cell}</div>`}${NOMIN?"":`<div><span class="gl">Smallest bet Real allows</span>${[["mbS",lbS&&/ ML$/.test(lbS)?"Winner":"Spread",mbS],["mbT","Total",mbT]].map(([k,lab,v])=>`<label style="display:block;font-weight:400">${lab} <select class="mbsel" data-gid="${esc(g.id)}" data-k="${k}"><option value="0"${v===0?" selected":""}>0 (you can skip)</option><option value="10"${v===10?" selected":""}>10 (cannot skip)</option></select></label>`).join("")}</div>`}${PP.html}</div>`;
     const started=g.state!=="pre"||new Date(g.start).getTime()<=Date.now();   // once a game starts the picks leave the screen (they stay saved in History)
     const stTxt=g.state==="post"?`<span class="pill none">Final${g.away.score!=null&&g.home.score!=null&&(g.away.score!==""||g.home.score!=="")?" "+esc(g.away.score)+"–"+esc(g.home.score):""}</span>`:'<span class="pill none">In progress</span>';
     if(started){STARTED++;return null}   // games that have started leave the list
@@ -1593,7 +1595,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
   try{realLoad(games);const nR=games.filter(g=>RL[g.id]&&(typeof RL[g.id].spread==="number"||typeof RL[g.id].total==="number")).length;if(!RLOFF){const rs=games.map(g=>({g,r:RL[g.id]})).filter(x=>x.r),bad=rs.filter(x=>x.r.none),ok=rs.filter(x=>!x.r.none),empty=ok.filter(x=>typeof x.r.spread!=="number"&&typeof x.r.total!=="number"&&!x.r.winner);
     if(PRO){const pre=games.filter(g=>g.state==="pre"),mt=pre.filter(g=>findOdds(g)),un=pre.filter(g=>!findOdds(g));
       info.textContent+=` Sportsbook odds: ${ODDS?ODDS.events.length+" games loaded ("+Math.max(0,Math.round((Date.now()-ODDS.fetched)/60000))+" min ago)":(OKEY?"not loaded yet (press Refresh odds)":"no key saved")}${ODDS?`, ${mt.length} of ${pre.length} upcoming games matched`:""}${ODDS&&un.length?`. No match for: ${un.slice(0,4).map(g=>g.away.name+" @ "+g.home.name).join("; ")}${ODDS.events.length?` (the service lists e.g. ${ODDS.events.slice(0,2).map(e=>e.away_team+" @ "+e.home_team).join("; ")})`:""}`:""}.`}
-    info.textContent+=` Real minimum bets: ${RLST.srv} from the update job, ${RLST.br} read directly (${RLST.np==null?"…":RLST.np} games with polls found)${RLST.bad.length?", "+RLST.bad.length+" failed ("+[...new Set(RLST.bad)].slice(0,2).join("; ")+")":""}.`+` Real feeds: ${ok.length} read, ${bad.length} failed.`+(LG==="w"?(RLSPORT?` Women's sport name in Real: ${RLSPORT}.`:RLTRIED.length?` Women's names tried: ${RLTRIED.join(", ")}.`:""):"")+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
+    info.textContent+=(NOMIN?"":` Real minimum bets: ${RLST.srv} from the update job, ${RLST.br} read directly (${RLST.np==null?"…":RLST.np} games with polls found)${RLST.bad.length?", "+RLST.bad.length+" failed ("+[...new Set(RLST.bad)].slice(0,2).join("; ")+")":""}.`)+` Real feeds: ${ok.length} read, ${bad.length} failed.`+(LG==="w"?(RLSPORT?` Women's sport name in Real: ${RLSPORT}.`:RLTRIED.length?` Women's names tried: ${RLTRIED.join(", ")}.`:""):"")+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
   if(!RLOFF)info.textContent+=` Lines marked in color come straight from Real's own polls (${nR} of ${games.length} games so far); type a number in a box to replace one.`}catch(e){}
   let slateHtml=null;
   if(shown.length>10){   // a big slate: split into an early and a late box, only the open one is drawn
@@ -1860,7 +1862,7 @@ function renderHist(){
   // a win pays the stake times the odds (a 0 bet counts as 10 on a win and loses nothing); entries saved before odds were tracked count as even money.
   // Closing Edge saves Real's odds for its own side; the model and blend only know the blend side's odds
   const mult=x=>{const e=x.i.e;if(x.u.ao!==undefined)return payM(x.u.ao);return e.ao===undefined?1:(x.u.side===e.bs?payM(e.ao):payM(null))};
-  const kar=x=>{const r=x.u.res;const mx=x.i.e.mx||100;if(r==="W")return Math.round((x.u.bet?mx:Math.max(10,x.i.e.mn||0))*mult(x)*10)/10;if(r==="L")return x.u.bet?-mx:-(x.i.e.mn||0);return 0};
+  const kar=x=>{const r=x.u.res;const mx=x.i.e.mx||100;if(r==="W")return Math.round((x.u.bet?mx:Math.max(10,minOf(x.i.e)))*mult(x)*10)/10;if(r==="L")return x.u.bet?-mx:-minOf(x.i.e);return 0};
   const pct=x=>x==null?"–":(x*100).toFixed(1)+"%";
   const unit=u=>{u=Math.round(u*10)/10;return `<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u}</span>`};
   const tally=arr=>{const w=arr.filter(x=>x.u.res==="W").length,l=arr.filter(x=>x.u.res==="L").length,p=arr.filter(x=>x.u.res==="P").length;return {w,l,p,pct:w+l?w/(w+l):null,k:arr.reduce((a,x)=>a+U(x.u.res),0)}};
@@ -1886,7 +1888,7 @@ function renderHist(){
   const ab=t=>t.abbr||t.name,c=x=>x==="W"?'<span class="pos">W</span>':x==="L"?'<span class="neg">L</span>':x||"–";
   const pk=x=>{const e=x.i.e,s=x.u.side;return e.kind==="ml"?ab(s==="H"?e.h:e.a)+" to win":e.kind==="spread"?(s==="H"?ab(e.h)+" "+sgn(e.line):ab(e.a)+" "+sgn(-e.line)):(s==="O"?"Over ":"Under ")+e.line};
   html+=`<h3 style="margin:18px 0 4px">Last 30 polls</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Poll</th><th>Pick</th><th>Chance</th><th>Bet</th><th>Result</th></tr></thead><tbody>`+
-   rows.slice(-30).reverse().map(x=>{const e=x.i.e;return `<tr><td>${x.i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${x.i.f.away}–${x.i.f.home}</td><td>${e.kind==="ml"?"Winner":e.kind==="spread"?"Spread "+esc(ab(e.h))+" "+sgn(e.line):"Total "+e.line}</td><td>${esc(pk(x))}</td><td>${x.u.p==null?"–":(x.u.p*100).toFixed(1)+"%"}</td><td>${x.u.bet?"Bet "+(e.mx||100):"Bet "+(e.mn||0)}${(x.u.ao!==undefined?x.u.ao:e.ao)!=null?" <small>("+fmtO(x.u.ao!==undefined?x.u.ao:e.ao)+")</small>":""}</td><td>${c(x.u.res)} <small>${unit(kar(x))}</small></td></tr>`}).join("")+`</tbody></table></div>`;
+   rows.slice(-30).reverse().map(x=>{const e=x.i.e;return `<tr><td>${x.i.date}</td><td>${esc(ab(e.a))} @ ${esc(ab(e.h))}</td><td>${x.i.f.away}–${x.i.f.home}</td><td>${e.kind==="ml"?"Winner":e.kind==="spread"?"Spread "+esc(ab(e.h))+" "+sgn(e.line):"Total "+e.line}</td><td>${esc(pk(x))}</td><td>${x.u.p==null?"–":(x.u.p*100).toFixed(1)+"%"}</td><td>${x.u.bet?"Bet "+(e.mx||100):"Bet "+minOf(e)}${(x.u.ao!==undefined?x.u.ao:e.ao)!=null?" <small>("+fmtO(x.u.ao!==undefined?x.u.ao:e.ao)+")</small>":""}</td><td>${c(x.u.res)} <small>${unit(kar(x))}</small></td></tr>`}).join("")+`</tbody></table></div>`;
   body.innerHTML=html;
 }
 // History → Compare models: every pregame model side by side, on all its own picks and on the polls they all picked
@@ -2426,7 +2428,7 @@ function fcAddPollOdds(txt){let j;try{j=JSON.parse(txt)}catch(e){return "That is
   try{localStorage.setItem(LK("hp-fcpo"),JSON.stringify(FCPO))}catch(e){}return n?`Prices added for ${n} polls.`:"No poll prices found in that text."}
 const fcPollOdd=(f,k,test)=>{const id=f&&f.polls&&f.polls[k],P=id&&id!==1?FCPO[String(id)]:null;if(!P)return null;const o=P.opts.find(test);return o&&isFinite(o.o)?o.o:null};
 // smallest bet Real allows on an FC poll: your min 10 tap (saved per poll, synced), else the poll's own minimum when its prices were pasted, else 0
-const fcMin=(g,f,k,mk)=>{const d=DP[g.id];if(d&&d[mk]!=null)return d[mk];const id=f&&f.polls&&f.polls[k],P=id&&id!==1?FCPO[String(id)]:null;return P&&typeof P.mw==="number"?P.mw:0};
+const fcMin=(g,f,k,mk)=>{if(NOMIN)return 0;const d=DP[g.id];if(d&&d[mk]!=null)return d[mk];const id=f&&f.polls&&f.polls[k],P=id&&id!==1?FCPO[String(id)]:null;return P&&typeof P.mw==="number"?P.mw:0};
 const fcPicks=(g,m)=>{if(!m)return {};const thr=impl(betThr()),f=FCF[g.id]||{},has=k=>!!(f.polls&&f.polls[k]),r={};
   if(has("win")){const i=m.p.indexOf(Math.max(...m.p));r.win={side:"HDA"[i],p:m.p[i],lab:i===1?"Draw":(i===0?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" win"}}
   if(has("tot")&&m.pOver!=null){const o=m.pOver>=.5;r.tot={side:o?"O":"U",p:o?m.pOver:1-m.pOver,line:m.L,lab:(o?"Over ":"Under ")+m.L}}
@@ -2506,8 +2508,7 @@ function fcRender(quiet){try{if(!$("tab-psp").hidden)dailyRender()}catch(e){}
   {const ks=Object.keys(FCPST);if(ks.length){const ok=ks.filter(x=>FCPST[x]===200).length;const bad=ks.filter(x=>FCPST[x]!==200).map(x=>FCPST[x]);info.textContent+=` Poll prices from Real: ${ok} read`+(bad.length?`, ${bad.length} failed (${[...new Set(bad)].slice(0,3).join("; ")})`:"")+"."}}
   if(!games.length){body.innerHTML="";if(!quiet)try{fcLoadFeeds()}catch(e){}return}
   const pillP=x=>x?`<span class="pill pos" title="Pick one player; a miss costs nothing. Expected karma ${x.ev.toFixed(1)}">${esc(x.lab)}</span>`:"";
-  const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(x.mn||0)}${x.mn?" (Real minimum bet "+x.mn+")":""}">${esc(sh(x.lab))}${x.ao!=null?" ("+(x.est?"~":"")+fmtO(x.ao)+")":""} ${x.bet?"100":(x.mn||0)}</span>`+
-      `<button type="button" class="mbt${x.mn>0?" on":""}" data-gid="${esc(x.g)}" data-k="${x.mk}" title="${x.mn>0?"Real makes you bet at least "+x.mn+" on this poll. Tap if this poll lets you skip (min 0).":"Tap if Real makes you bet at least 10 on this poll."}">${x.mn>0?"min "+x.mn:"min 0"}</button>`:"";
+  const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(x.mn||0)}${x.mn?" (Real minimum bet "+x.mn+")":""}">${esc(sh(x.lab))}${x.ao!=null?" ("+(x.est?"~":"")+fmtO(x.ao)+")":""} ${x.bet?"100":(x.mn||0)}</span>`:"";
   let FCST=0;
   const rows=games.map(g=>{
     const m=fcModel(g),pk=fcPicks(g,m),f=FCF[g.id]||{},mb=FCMB[g.id]||0;Object.values(pk).forEach(x=>x.g=g.id);
