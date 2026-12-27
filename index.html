@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v127 (Player picks: better projected placement, and football now learns it from Real's results)</p>
+<p class="note" id="ver">Page version: v128 (Players Real lists without Jr., II or III now get their past poll results)</p>
 </main>
 
 <script>
@@ -365,7 +365,7 @@ fetch("data/player_games"+SF+".json").then(r=>{if(!r.ok)throw 0;return r.json()}
   roster=[...byPlayer].map(([pid,g])=>{const l=g[g.length-1];return {pid,name:l.player,lname:l.player.toLowerCase(),team:l.team,n:g.length}}).sort((a,b)=>b.n-a.n);
   const last=rows.length?rows[rows.length-1].date:"?";
   $("dstat").textContent=`Player data loaded: ${byPlayer.size.toLocaleString()} players, games through ${last}.`;
-  try{renderPC();renderDPsum()}catch(e){}try{renderToday()}catch(e){}
+  if(DST)dsIndex();try{renderPC();renderDPsum()}catch(e){}try{renderToday()}catch(e){}
 try{if(!$("tab-hist").hidden)renderHist()}catch(e){}
 }).catch(()=>{if(LG!=="f"&&!PRO)$("dstat").textContent="Player data not found. You can still type game values by hand. Open this page from your GitHub Pages address to use the data."});
 function showSug(){
@@ -793,8 +793,8 @@ async function nbProps(){
 // Polls inside a game use the daily picks' model: the sportsbooks' or DraftKings' line where he has one, else his own recent games against this
 // opponent, with the same live check of who is playing. Checked on 134 finished polls (Dec 19 to 24, 2026): in college its chances were closer than
 // the old last-20-games blend (log loss .412 against .432), and ranking players by it guessed their places better (off by 20 karma, not 22).
-let PLK=null,PLKF=null;
-function placeRec(name){const P=(PLACE&&PLACE.players)||{};if(PLKF!==P){PLKF=P;PLK=new Map();Object.values(P).forEach(r=>{if(r&&r.name)PLK.set(dsK(r.name),r)})}
+let PLK=null,PLKF=null,PLKV=0;
+function placeRec(name){const P=(PLACE&&PLACE.players)||{};kn();if(PLKF!==P||PLKV!==KNV){PLKF=P;PLKV=KNV;PLK=new Map();const L=Object.values(P).filter(r=>r&&r.name),RN=new Set(L.map(r=>dsK(r.name)));L.forEach(r=>PLK.set(dsC(r.name,RN),r))}
   return PLK.get(dsK(name))||P[pkey(name)]||null}
 const gpGame=g=>({id:g.id,a:g.away,h:g.home,start:new Date(g.start).getTime(),g});
 function gpCands(g,po){const st=po.stat==="Anytime goal"?"Goals":po.stat,s=Object.assign({},(DSPR[g.id]||{}).stats);
@@ -860,9 +860,18 @@ fetch("data/played"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.
 // ESPN's box scores on other days but not this one. null if he played or the day is not saved.
 function dsSat(key,day){const D=PLY&&PLY[day];if(!D||!D.g)return null;if(D.o[key]&&!D.p.has(key))return D.o[key];
   return D.done&&!D.p.has(key)&&PLYK.has(key)?"did not play":null}
-function dsIndex(){DSI={};DSPL={};
+// Real and ESPN do not always agree on Jr., Sr., II, III or IV ("Kenneth Walker" on Real is "Kenneth Walker III" here), so his past polls
+// were not found. A name Real shows is read as the page's own player when only the ending differs, exactly one player fits, and that player is
+// not also in Real's lists under his full name. Two different endings (Byron Murphy Jr. and Byron Murphy II) are never joined.
+const SFXR=/[\s,]+(jr|sr|ii|iii|iv|v)\.?$/i,SFXS=["jr","sr","ii","iii","iv","v"];
+const sfxKeys=n=>{n=String(n||"").trim();return SFXR.test(n)?[dsK(n.replace(SFXR,""))]:SFXS.map(s=>dsK(n)+s)};
+let KN=new Set(),KNF=null,KNS=0,KNV=0;
+function kn(){if(KNF!==FRM||byPlayer.size>KNS){KNF=FRM;KNS=byPlayer.size;KNV++;KN=new Set();byPlayer.forEach(g=>{if(g.length)KN.add(dsK(g[g.length-1].player))});
+  Object.values(FRM||{}).forEach(t=>(t.m||[]).forEach(m=>(m.p||[]).forEach(p=>KN.add(dsK(p[0])))))}return KN}
+const dsC=(name,RN)=>{const k=dsK(name);if(!KN.size||KN.has(k))return k;const c=sfxKeys(name).filter(x=>KN.has(x)&&!RN.has(x));return c.length===1?c[0]:k};
+function dsIndex(){DSI={};DSPL={};const RN=new Set();Object.values((DST&&DST.days)||{}).forEach(D=>(D.polls||[]).forEach(po=>(po.r||[]).forEach(x=>RN.add(dsK(x[1])))));kn();
   Object.keys((DST&&DST.days)||{}).sort().forEach(d=>(DST.days[d].polls||[]).forEach(po=>{const q=dsParseT(po.t);if(!q||!po.r)return;const v=po.r.reduce((s,x)=>s+x[2],0)||1;
-    const rows=po.r.map(x=>({key:dsK(x[1]),name:x[1],place:x[0],votes:x[2],hit:!!x[3],share:x[2]/v,sat:x[3]?null:dsSat(dsK(x[1]),d)}));
+    const rows=po.r.map(x=>{const key=dsC(x[1],RN);return {key,name:x[1],place:x[0],votes:x[2],hit:!!x[3],share:x[2]/v,sat:x[3]?null:dsSat(key,d)}});
     (DSI[q.stat]=DSI[q.stat]||[]).push({day:d,t:po.t,stat:q.stat,k:q.k,v,rows,hits:rows.filter(r=>r.hit).length,np:rows.filter(r=>!r.sat).length});
     rows.forEach(r=>(DSPL[r.key]=DSPL[r.key]||[]).push({day:d,stat:q.stat,k:q.k,share:r.share,place:r.place,hit:r.hit,sat:r.sat}))}))}
 let DLN={days:{}};
@@ -1194,7 +1203,7 @@ function cbMiss(rows){if(!CBT||CBN!==byPlayer.size){CBT={};CBN=byPlayer.size;byP
 
 /* NBA, NHL and football: every player's chance from his own recent games (data/form_X.json, from ESPN's box scores), for when the sportsbooks have no price. */
 let FRM=null,FMC={};const FB=LG==="l"||LG==="c";
-if(LG==="n"||LG==="h"||FB)fetch("data/form"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.teams){FRM=j.teams;FMC={};try{dailyRender()}catch(e){}}}).catch(()=>{});
+if(LG==="n"||LG==="h"||FB)fetch("data/form"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.teams){FRM=j.teams;FMC={};if(DST)dsIndex();try{dailyRender()}catch(e){}}}).catch(()=>{});
 // tuned on December 2026 games. K: minutes of an average player mixed into his own record; a, b: spread around his average (variance = a x mean + b x mean squared)
 const FMS=LG==="h"?{"Shots on goal":{f:p=>p[6],K:50,a:1,b:.1},"Points":{f:p=>p[4]+p[5],K:200,a:1,b:.1},"Goals":{f:p=>p[4],K:300,a:1,b:.05},"Assists":{f:p=>p[5],K:200,a:1,b:.05},"Hits":{f:p=>p[7],K:20,a:1,b:.1},"Saves":{f:p=>p[4],K:500,a:2,b:.04,g:1}}
   :{"Points":{f:p=>p[4],K:50,a:2,b:.08,hc:80},"Rebounds":{f:p=>p[5],K:15,a:1,b:.05},"Assists":{f:p=>p[6],K:15,a:1,b:.05},"3-pointers made":{f:p=>p[7],K:30,a:1,b:.05}};
@@ -1820,7 +1829,7 @@ function ppResult(e){if(PRO){const b=NBBOX&&NBBOX[e.gid];if(!b||!f_ok(e))return 
 const f_ok=e=>!!finalOf(e.gid);
 function plActual(e){   // karma points the pick is worth if he hits: his real place in the closed poll when we have it
   try{const pl=PLACE&&PLACE.polls&&e.pollId&&PLACE.polls[String(e.pollId)];
-    if(pl&&pl.r){const r=pl.r[pkey(e.name)]||pl.r[dsK(e.name)];return {pts:r?ptsFor(r):100,place:r||null}}}catch(x){}
+    if(pl&&pl.r){let r=pl.r[pkey(e.name)]||pl.r[dsK(e.name)];if(!r){kn();const c=sfxKeys(e.name).filter(k=>pl.r[k]&&!KN.has(k));if(c.length===1)r=pl.r[c[0]]}return {pts:r?ptsFor(r):100,place:r||null}}}catch(x){}
   return {pts:e.pts,place:null,est:true}}
 
 /* ---------- History: time period, and the player placement tracker ---------- */
