@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v125 (No minimum bet in college football, NBA, NFL, FC or NHL)</p>
+<p class="note" id="ver">Page version: v126 (Player picks: better NFL, hockey and college basketball chances)</p>
 </main>
 
 <script>
@@ -726,17 +726,35 @@ const nbEvent=g=>{try{return ODDS&&ODDS.events&&ODDS.events.find(e=>(teamMatch(g
 const nbSd=(stat,mu)=>stat==="Points"&&LG!=="h"?Math.max(2.5,0.3*mu+0.7):/yards/.test(stat)?Math.max(8,(stat==="Passing yards"?0.22:0.55)*mu+(stat==="Passing yards"?15:6))
   :Math.sqrt(Math.max(.4,(stat==="Rebounds"?1.4:stat==="Assists"&&LG!=="h"?1.6:stat==="Receptions"?1.2:stat==="Shots on goal"?1.25:1.15)*mu+.1));
 // how far a game lands from a player's average, measured on this season's box scores (variance at an average of m)
-const cntVar=(stat,m)=>stat==="Points"&&LG!=="h"?10*Math.min(1,m/4)+1.95*m:m*(stat==="Rebounds"?1.35:stat==="Assists"&&LG!=="h"?1.2:stat==="Receptions"?1.2:stat==="Saves"?2.4:stat==="3-pointers made"?1.1:1.04);
+const cntVar=(stat,m)=>stat==="Points"&&LG!=="h"?10*Math.min(1,m/4)+1.95*m:m*(stat==="Rebounds"?1.35:stat==="Assists"&&LG!=="h"?1.2:stat==="Receptions"?1.2:stat==="Saves"?1.75:stat==="3-pointers made"?1.1:1.04);
+// Saves 1.75: checked on 628 goalie lines of Nov and Dec 2026; the 2.4 used before said 24% for 30 or more when 19% happened
 const LTC=new Map();
 function lineTail(stat,k,L,po){const key=stat+"|"+k+"|"+L+"|"+po.toFixed(3);if(LTC.has(key))return LTC.get(key);
   const T=(j,m)=>j<=0?1:cntTail(j,m,cntVar(stat,m)),over=m=>{const u=T(Math.floor(L)+1,m);return Number.isInteger(L)?u/(u+1-T(L,m)||1):u};   // a whole-number line gives the bet back on a tie
   let lo=.02,hi=L*3+5;for(let i=0;i<26;i++){const m=(lo+hi)/2;if(over(m)<po)lo=m;else hi=m}
-  const v=T(k,(lo+hi)/2);if(LTC.size>4000)LTC.clear();LTC.set(key,v);return v}
+  let v=T(k,(lo+hi)/2);
+  if(LG==="h"&&stat==="Points"&&k>=2&&L<1&&v>0&&v<1)v=1/(1+Math.exp(.146-Math.log(v/(1-v))));   // hockey, 2+ points from a line of 0.5: 14.4% said, 12.7% happened (5,711 players)
+  if(LTC.size>4000)LTC.clear();LTC.set(key,v);return v}
+/* NFL, fitted on DraftKings' lines and the results of 230 games of 2026, and each time checked on later weeks it had not seen:
+   - rushing plus receiving yards: the old bell curve said 42% where 46% happened. nflYd: a curve with the right tail, from the combined line, or for receivers
+     (who have no combined line) from their receiving line and catches line. Without it receivers were judged by their own past games only.
+   - catches: the line alone ran a little high (21% said, 19% happened); how many yards a catch is worth to him helps.
+   - touchdowns: his yardage lines and his team's points line, with his own past games, beat his own past games alone. Quarterbacks ran in more than the page said (14% said, 20% happened, 338 games). */
+const lgO=p=>Math.log(Math.max(.004,Math.min(.985,p))/(1-Math.max(.004,Math.min(.985,p)))),exO=z=>1/(1+Math.exp(-z));
+const nflYd=(k,L,po,rc)=>exO((rc===undefined?-.037+2.921*Math.log((L+3)/k):1.148+2.753*Math.log((L+3)/k)-.802*Math.log((rc==null?2.5:rc)+.5))+(po?lgO(po):0));
+// one player's chance from his DraftKings lines (D: the game's lines), or null
+function nflLine(D,stat,k,key,own){if(LG!=="l"||!D||!D.stats)return null;const g=s=>{const a=(D.stats[s]||{})[key];return a?a.rows[0].L:null},rr=g("Rush+Rec yards"),re=g("Receiving yards"),ru=g("Rushing yards"),rc=g("Receptions"),qb=g("Passing yards")!=null;
+  if(stat==="Rush+Rec yards"){if(rr!=null)return {p:nflYd(k,rr),L:rr};if(re!=null&&ru!=null)return {p:nflYd(k,re+ru),L:re+ru};return re!=null&&!qb?{p:nflYd(k,re,0,rc),L:re,t:"receiving line "}:null}   // a rushing line alone did not beat his own games
+  if(stat==="Receptions"){if(rc==null)return null;const z=lgO(nbHit(stat,k,[{w:1,L:rc,po:.5}]));return {p:exO(re!=null?-.226+.891*z+.591*Math.log((re+5)/(rc+.5)/10):-.195+.925*z),L:rc}}
+  if(stat==="Anytime TD"&&own!=null){if(qb)return {p:exO(lgO(own)+.3)};if(rr==null&&re==null&&ru==null)return null;const r=ru!=null?ru:rr!=null&&re!=null?Math.max(0,rr-re):0;
+    return {p:exO(-1.195+.156*lgO(own)+.928*Math.log(.0065*r+.0055*(re||0)+.02)+.559*Math.log((D.tt||{})[(D.at||{})[key]]||21)),yd:1}}
+  return null}
 function nbHit(stat,k,rows){   // rows: [{w,L,po}] one per book: chance of k or more, books weighted like the rest of the site
   if(ANYTIME(stat)||rows.every(r=>r.py!=null)){   // yes / no markets (anytime TD, anytime goal): the books' own chance
     let s=0,w=0;rows.forEach(r=>{if(r.py!=null){s+=r.w*r.py;w+=r.w}});return w?Math.min(.95,Math.max(.01,s/w)):null}
   if(!/yards/.test(stat)){   // counted stats: the average that makes the books' over price come out right, then the chance of k or more at that average
     let s=0,w=0;rows.forEach(r=>{if(r.L==null)return;s+=r.w*lineTail(stat,k,r.L,Math.min(.97,Math.max(.03,r.po)));w+=r.w});return w?Math.min(.97,Math.max(.01,s/w)):null}
+  if(LG==="l"&&stat==="Rush+Rec yards"){let s=0,w=0;rows.forEach(r=>{if(r.L==null)return;s+=r.w*nflYd(k,r.L,Math.min(.97,Math.max(.03,r.po)));w+=r.w});return w?Math.min(.97,Math.max(.01,s/w)):null}
   let s=0,w=0;rows.forEach(r=>{if(r.L==null)return;let mu=r.L;for(let i=0;i<4;i++){const sd=nbSd(stat,mu);mu=r.L-sd*invcdf(1-Math.min(.97,Math.max(.03,r.po)))}
     const sd=nbSd(stat,mu),p=1-cdf((k-0.5-mu)/sd);s+=r.w*p;w+=r.w});return w?Math.min(.97,Math.max(.01,s/w)):null}
 // one Odds API event response -> {stat:{playerKey:{n,rows:[{w,L,po} or {w,py}]}}}, books weighted like the rest of the site
@@ -1066,8 +1084,9 @@ async function dkEvent(x){const d=new Date(x.start-5*36e5).toISOString().slice(0
 async function dkLoad(x){if(!DKT||!ROS||x.start<Date.now())return false;const o=DKP[x.id];if(o&&Date.now()-o.ts<(x.start-Date.now()<36e5?5:15)*6e4)return false;
   DKP[x.id]=Object.assign({on:{},tm:{},stats:{}},o,{ts:Date.now()});
   try{const id=await dkEvent(x),it=[];if(!id)return false;for(let p=1,n=1;p<=n&&p<5;p++){const r=await fetch(`https://sports.core.api.espn.com/v2/sports/${DKL}/events/${id}/competitions/${id}/odds/100/propBets?limit=1000&page=${p}`);if(!r.ok)throw 0;const j=await r.json();n=j.pageCount||1;it.push(...(j.items||[]))}
-    const D={ts:Date.now(),on:{},tm:{},stats:{}},by={};
-    it.forEach(i=>{const id=(/athletes\/(\d+)/.exec((i.athlete||{}).$ref||"")||[])[1],w=id&&dkName(id);if(!w)return;const key=dsK(w.n);if(!D.on[key]){D.on[key]=w.n;D.tm[w.t]=(D.tm[w.t]||0)+1}
+    const D={ts:Date.now(),on:{},tm:{},stats:{},tt:{},at:{}},by={};
+    if(LG==="l")it.forEach(i=>{if(String((i.type||{}).id)!=="98")return;const t=FRM&&FRM[(/teams\/(\d+)/.exec(JSON.stringify(i))||[])[1]],L=((i.current||{}).target||{}).value;if(t&&L>0)D.tt[t.n]=Math.min(D.tt[t.n]||99,L)});   // points each team is expected to score
+    it.forEach(i=>{const id=(/athletes\/(\d+)/.exec((i.athlete||{}).$ref||"")||[])[1],w=id&&dkName(id);if(!w)return;const key=dsK(w.n);if(!D.on[key]){D.on[key]=w.n;D.at[key]=w.t;D.tm[w.t]=(D.tm[w.t]||0)+1}
       const st=DKT[(i.type||{}).id],L=((i.current||{}).target||{}).value;if(st&&L!=null){const q=by[st+"|"+key+"|"+L]=by[st+"|"+key+"|"+L]||{st,key,n:w.n,L,d:[]};q.d.push(+(((i.odds||{}).decimal||{}).value)||0)}});
     // over first, then under; the NFL feed has the line but no prices, so the line counts as even there
     Object.values(by).forEach(q=>{const [o,u]=q.d,po=o>1&&u>1?(1/o)/(1/o+1/u):LG==="l"?.5:null;if(po==null)return;const S=D.stats[q.st]=D.stats[q.st]||{},c=S[q.key];if(!c||Math.abs(po-.5)<Math.abs(c.rows[0].po-.5))S[q.key]={n:q.n,rows:[{w:1,L:q.L,po}]}});
@@ -1155,6 +1174,21 @@ function cbHit(rows,stat,k,opp,before,fac){const q=CBQ[stat],f=STATF[stat];if(!q
   L.forEach((r,i)=>{const w=Math.pow(q.w,i),u=Math.pow(q.u,i),m=+r.min||0;s+=w*(f(r)||0);mw+=w*m;ms+=u*m;mv+=u});if(!mw)return null;
   const o=fac&&stat==="Points"?fac:opp?1+q.op*(cbTeam(opp,stat,"al",before)-1):1,mu=Math.max(.01,(s+q.K*E.rate[stat])/(mw+q.K)*(ms+q.M*22)/(mv+q.M)*o);
   return Math.max(.003,Math.min(.98,cntTail(k,mu,q.a*mu+q.b*mu*mu)))}
+/* College: minutes left open by regulars who are out, as a share of a full game, less what his own recent games already show of it. On 37,000 men's and 43,000 women's
+   chances of December 2026, players hit less than said with everybody back (24% said, 21% happened) and more with several regulars out (24% said, 31% happened).
+   Before a game we know who is on the out list; of regulars who missed the last game about 55% miss the next one too. CBF: how much it counts, kept low because of that. */
+const CBF={"Points":.25,"Rebounds":.2,"Assists":.15};let CBG=null,CBO={};
+function cbFree(pid,team,x){if(!team)return null;
+  if(!CBG||CBG.n!==byPlayer.size){CBG={n:byPlayer.size,t:{}};CBO={};byPlayer.forEach(g=>g.forEach(r=>{const t=CBG.t[r.team]=CBG.t[r.team]||{},q=t[r.game]=t[r.game]||{d:r.date,p:{}};q.p[r.pid]=+r.min||0}));
+    Object.keys(CBG.t).forEach(t=>CBG.t[t]=Object.values(CBG.t[t]).sort((a,b)=>a.d<b.d?1:-1).slice(0,12))}   // each team's last 12 games, newest first
+  const L=CBG.t[team]||[],mine=L.filter(q=>pid in q.p);if(L.length<4||mine.length<3)return null;
+  const ck=team+"|"+x.id+"|"+(COUT.upd||"");let O=CBO[ck];
+  if(!O){const U={};L.forEach(q=>Object.entries(q.p).forEach(([k,m])=>(U[k]=U[k]||[]).push(m)));
+    O=CBO[ck]=Object.entries(U).filter(([,a])=>a.length>=3&&avg(a)>=10).map(([k,a])=>{const g=byPlayer.get(k)||byPlayer.get(+k),nm=g&&g.length?g[g.length-1].player:"",w=nm?lsOutRow({key:dsK(nm),name:nm,pid:g[0].pid},x):null;
+      return {k,nm,m:avg(a),o:w?(w.s==="O"?1:.6):k in L[0].p?0:k in L[1].p?.6:.85}})}
+  let W=0;mine.forEach((q,i)=>W+=Math.pow(.9,i));let f=0;const n=[];
+  O.forEach(u=>{if(u.k===String(pid))return;let ms=0;mine.forEach((q,i)=>{if(!(u.k in q.p))ms+=Math.pow(.9,i)});const d=u.m*(u.o-ms/W)/40;f+=d;if(d>.15&&u.o>=.8)n.push([d,u.nm])});
+  return {f:Math.max(-.6,Math.min(1.2,f)),n:n.sort((a,b)=>b[0]-a[0]).map(q=>q[1])}}
 function cbMiss(rows){if(!CBT||CBN!==byPlayer.size){CBT={};CBN=byPlayer.size;byPlayer.forEach(g=>g.forEach(r=>{(CBT[r.team]=CBT[r.team]||{})[r.game]=r.date}))}
   const l=rows[rows.length-1];return Object.values(CBT[l.team]||{}).filter(d=>d>l.date).length}
 
@@ -1358,7 +1392,8 @@ function dsBase(po,games,props){const out=new Map();props=props||DSPR;
       GP.forEach(pl=>{const rows=byPlayer.get(pl.pid);if(!rows||rows.length<3)return;if(avg(rows.slice(-8).map(f))<po.k*0.5)return;
         const tm=rows[rows.length-1].team,sd=tm?sideOf(x.g,tm):null,fac=env&&sd?env.fac(sd,po.stat):1;
         let p=cbHit(rows,po.stat,po.k,tn.length===2?tn.find(t=>t!==pl.team):null,null,env&&sd?fac:0);if(p==null)p=playerModel(pl.pid,po.stat,po.k,fac).p;
-        if(p!=null)add(x,pl.name,p,"his last "+Math.min(20,rows.length)+" games",{pid:pl.pid,team:tm,miss:cbMiss(rows)})});return}
+        const fr=p!=null?cbFree(pl.pid,tm,x):null;if(fr)p=exO(lgO(p)+(CBF[po.stat]||0)*fr.f);
+        if(p!=null)add(x,pl.name,p,"his last "+Math.min(20,rows.length)+" games"+(fr&&fr.f>=.2&&fr.n.length?", more to do with "+fr.n.slice(0,2).join(" and ")+" out":""),{pid:pl.pid,team:tm,miss:cbMiss(rows)})});return}
     if(LG==="f"){const pp=FCPP[x.id],kind=po.stat==="Goals"?"goal":po.stat==="Assists"?"assist":null;
       if(pp&&kind&&po.k===1&&pp[kind])Object.values(pp[kind]).forEach(a=>add(x,a.n,a.p,"books"));
       else fcfCands(x,po.stat,po.k).forEach(o=>add(x,o.name,o.p,(o.xi?"starting, ":"")+(o.n?"his last "+o.n+" match"+(o.n>1?"es":""):"no recent matches saved, so his position's average"),{v:o.v}));
@@ -1366,8 +1401,11 @@ function dsBase(po,games,props){const out=new Map();props=props||DSPR;
     const d=props[x.id],has=d&&d.stats&&Object.keys(d.stats).length,st=has&&d.stats[po.stat];
     if(DSMK[po.stat]&&st){Object.values(st).forEach(a=>{const p=nbHit(po.stat,po.k,a.rows);add(x,a.n,p,a.rows.length+" book"+(a.rows.length>1?"s":""))});return}
     // DraftKings' line where he has one, else (NBA, NHL and football) his own recent games
-    const dk=(DKP[x.id]||{stats:{}}).stats[po.stat],dn=new Set();if(dk)Object.values(dk).forEach(a=>{const p=nbHit(po.stat,po.k,a.rows);if(p!=null){dn.add(dsK(a.n));add(x,a.n,p,"DraftKings line "+a.rows[0].L,{dk:1,miss:0,v:null})}});
-    const fm=fmCands(x,po.stat,po.k);if(fm){fm.forEach(o=>{const c=dn.has(dsK(o.name))&&out.get(dsK(o.name));if(c){c.miss=FMS[po.stat].g?0:o.miss;c.v=o.v;c.own=o.p}else add(x,o.name,o.p,"his last "+o.n+" games",{fb:!has&&!dk&&!!DSMK[po.stat],miss:FMS[po.stat].g?0:o.miss,v:o.v})});return}
+    const DD=DKP[x.id]||{stats:{}},dn=new Set(),NF=LG==="l"&&/^(Rush\+Rec yards|Receptions)$/.test(po.stat);let dk=DD.stats[po.stat];
+    if(NF)Object.keys(DD.on||{}).forEach(key=>{const q=nflLine(DD,po.stat,po.k,key);if(q){dn.add(key);add(x,DD.on[key],q.p,"DraftKings "+(q.t||"line ")+q.L,{dk:1,miss:0,v:null})}});
+    else if(dk)Object.values(dk).forEach(a=>{const p=nbHit(po.stat,po.k,a.rows);if(p!=null){dn.add(dsK(a.n));add(x,a.n,p,"DraftKings line "+a.rows[0].L,{dk:1,miss:0,v:null})}});
+    const fm=fmCands(x,po.stat,po.k);if(fm){let c1;fm.forEach(o=>{const c=dn.has(dsK(o.name))&&out.get(dsK(o.name));if(c){c.miss=FMS[po.stat].g?0:o.miss;c.v=o.v;c.own=o.p}else if(LG==="l"&&po.stat==="Anytime TD"&&(c1=nflLine(DD,po.stat,po.k,dsK(o.name),o.p)))add(x,o.name,c1.p,c1.yd?"DraftKings yardage lines and his last "+o.n+" games":"his last "+o.n+" games",{dk:c1.yd,own:o.p,miss:o.miss,v:o.v});
+      else add(x,o.name,o.p,"his last "+o.n+" games",{fb:!has&&!dk&&!!DSMK[po.stat],miss:FMS[po.stat].g?0:o.miss,v:o.v})});return}
     // no game history either: his hit rate in Real's past daily polls (at least 2 of them), from the players the books list,
     // or with no prices at all (often the day before), from the healthy players on the two teams' rosters
     const names=has?[...new Set(Object.values(d.stats).flatMap(s=>Object.values(s).map(a=>a.n)))]:dsRoster(x);
