@@ -52,6 +52,7 @@ function tkReplay(back){const out=[],pol={};(DSDEF[LG]||[]).forEach(([s,k])=>pol
         const v=LG==="f"?a[FCIX[s]]:FMS[s].f(a);if(v>=0||LG!=="f")out.push({d:day,stat:s,k,p:o.p,y:v>=k?1:0,n:o.name})})}))}))})}
   finally{if(LG==="f"){FCT=F;fcfReset()}}
   return out}
+// (hockey and NFL lines are read differently from v126 on, so chances saved up to Dec 27, 2026 say nothing about today's formula)
 // corrected chance = curve(a + b x the chance on the log-odds scale); a pull toward "no change" (a 0, b 1) keeps a few odd nights from moving it
 function tkFit(R,L){let a=0,b=1;for(let i=0;i<12;i++){let g0=L*a,g1=L*(b-1),h0=L,h1=L,h2=0;R.forEach(r=>{const w=r.w||1,q=tkEx(a+b*r.z),e=w*(q-r.y),v=w*q*(1-q);g0+=e;g1+=e*r.z;h0+=v;h1+=v*r.z*r.z;h2+=v*r.z});
     const D=h0*h1-h2*h2;if(!(D>0))break;const da=(h1*g0-h2*g1)/D,db=(h0*g1-h2*g0)/D;a-=da;b-=db;if(Math.abs(da)+Math.abs(db)<1e-6)break}return {a,b}}
@@ -67,7 +68,7 @@ function tkLearn(R){const L=30,out={n:R.length,days:new Set(R.map(r=>r.d)).size}
 function tkCalib(days){const back={m:21,w:21,l:100,c:75}[LG]||40,live=[],play=[],sum={},bk=Array.from({length:10},()=>[0,0,0]);
   days.forEach(T=>T.polls.forEach(po=>{const S=sum[po.stat]=sum[po.stat]||{n:0,said:0,hit:0,dnp:0,top:{n:0,said:0,hit:0,ev:0,karma:0,open:0}};
     po.r.filter(r=>r.length>12).forEach(r=>{const v=r[12],y=v!=null&&v>=po.k?1:0,ok=r[8]!=="out"&&r[8]!=="wait";
-      if(r[4]!=null&&(v!=null||LG==="f")&&r[6]<2)live.push({d:T.day,stat:po.stat,src:r[6]?"dk":"own",z:tkLg(tkCl(r[4])),y});
+      if(r[4]!=null&&(v!=null||LG==="f")&&r[6]<2&&!(r[6]&&(LG==="h"||LG==="l")&&T.day<="2026-12-27"))live.push({d:T.day,stat:po.stat,src:r[6]?"dk":"own",z:tkLg(tkCl(r[4])),y});
       if(r[5]!=null&&(r[8]==="ok"||r[8]==="?"))play.push({d:T.day,z:tkLg(tkCl(r[5])),y:v!=null?1:0,n:r[0]});
       if(!ok)return;S.n++;S.said+=r[3];S.hit+=y;if(v==null)S.dnp++;const b=bk[Math.min(9,Math.floor(r[3]*10))];b[0]++;b[1]+=r[3];b[2]+=y});
     po.r.filter(r=>r[8]!=="out"&&r[8]!=="wait").slice(0,5).forEach(r=>{if(r.length<13)return;const y=r[12]!=null&&r[12]>=po.k,t=S.top;t.n++;t.said+=r[3];if(y)t.hit++;if(!y||r[13]){t.ev+=r[11]||0;if(y)t.karma+=plPay(r[13])}else t.open++})}));
