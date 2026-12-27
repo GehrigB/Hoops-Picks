@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v126 (Player picks: better NFL, hockey and college basketball chances)</p>
+<p class="note" id="ver">Page version: v127 (Player picks: better projected placement, and football now learns it from Real's results)</p>
 </main>
 
 <script>
@@ -1006,7 +1006,7 @@ function fcfTeam(T,opp,stat,k,goals,xi){   // [{name,p,n}] for one team against 
     return {name:o.name,n:o.n,v:o.v,xi:o.xi,p:xi?hitMix(fcTail(k,l),o.h1||0,o.c1||0,(o.c1||0)>=4?FCHC[stat]:0):hitMix(o.st/sw*fcTail(k,l)+o.sb/sw*fcTail(k,l*FCSUBW),o.h||0,o.c||0,(o.c||0)>=4?FCHC[stat]:0)}}).filter(o=>o&&o.p>.01)}
 // Real and ESPN sometimes spell a player differently: use the one listed player with the same ending and first letter
 function fcListed(key){if(DSPL[key]||key.length<5)return key;const c=Object.keys(DSPL).filter(k=>k[0]===key[0]&&fcSame(k,key));return c.length===1?c[0]:key}
-function fcfCands(x,stat,k){const g=x.g,H=fcTeam(g.h),W=fcTeam(g.a);let m=null;try{m=fcModel(g)}catch(e){}
+function fcfCands(x,stat,k){if(!FCT)return [];const g=x.g,H=fcTeam(g.h),W=fcTeam(g.a);let m=null;try{m=fcModel(g)}catch(e){}
   const ros=(FCF[g.id]&&FCF[g.id].roster)||[],U=LSL[x.id]||{};
   return [[H,W,0,"H"],[W,H,1,"A"]].flatMap(([T,O,i,t])=>{const gl=m?m.lam[i]:null,xi=U[t];let L=fcfTeam(T,O,stat,k,gl,xi||null);
     if(xi)L=L.concat(fcfTeam(T,O,stat,k,gl).filter(o=>fcStarts(x,o.name)===0));   // the ones left on the bench stay in, only to show why they are not picked
@@ -1243,19 +1243,27 @@ function fmCands(x,stat,k){const A=fmId(x.a),H=fmId(x.h);if(!A||!H||!FMS[stat])r
    Learned in the page from Real's own past results, again each time new ones are saved. For every player who could have been picked on a past
    day it looks at what was known before that day (his share of past votes in this stat and in others, how often he is listed, his hit chance and
    how it ranked that day, his last games, how big a star he is, how many games were on) and fits the place he ended up in (ridge regression on
-   the logarithm of the place). It is only used while it beats the plain vote-share formula on days it was not trained on. */
+   the logarithm of the place). It is only used while it beats the plain vote-share formula on days it was not trained on.
+   v127 added how crowded his spot is: his rank in hit chance in his own game and on his own team, and how many players are about as likely to hit
+   (in college basketball that cut the karma error on all 8 test days). Football and soccer have few poll days, so they start from what the NBA, NHL and
+   college basketball polls taught together (PLP) and move away from it as their own results come in. */
 let PLM=null,PLMK="";
+// starting point for sports with few poll days: usual size, spread and weight of each thing plFeat looks at (first weight: the average), fitted on 115 polls of Dec 14-26, 2026
+const PLP={mu:[3.913,-.725,3.914,2.754,-5.808,-6.014,.458,.511,.388,.386,1.945,.667,1.469,.983,4.329],sd:[.792,1.156,1.322,.949,.85,.835,.292,.353,.487,.341,1.075,.26,.941,.791,1.078],
+  B:[3.954,.434,.059,.147,.044,-.214,-.012,-.125,-.028,-.03,-.063,-.037,.004,.083,.002,.193]};
+// how far past the longest list seen so far a place may go: big nights make longer lists (NBA lists are always about as long)
+const PLCAP=LG==="n"?1.15:1.5;
 const PLZ=[-1.65,-1.04,-.67,-.39,-.13,.13,.39,.67,1.04,1.65],plPay=pl=>pl<=1?10:pl<=20?10*pl:180+pl;
 // karma averaged over the places he could land in (l: logarithm of the projected place, sd: how far off projections usually are, mx: longest list)
-const plKarma=(l,sd,mx)=>PLZ.reduce((a,z)=>a+plPay(Math.min(mx*1.15,Math.exp(l+z*sd))),0)/PLZ.length;
+const plKarma=(l,sd,mx)=>PLZ.reduce((a,z)=>a+plPay(Math.min(mx*PLCAP,Math.exp(l+z*sd))),0)/PLZ.length;
 const plSig=(v,k,star)=>v.length?{l1:v[0]>=k?1:0,l3:v.slice(0,3).filter(x=>x>=k).length/3,hot:Math.log(1+avg(v.slice(0,2))/Math.max(.3,avg(v))),star:Math.log(1+star)}:null;   // v: his games in this stat, newest first
 // each player's games in one stat: {key: {v, star}}. before: only games before that day
-function plGames(stat,before){const out=new Map(),put=(n,v,star)=>{const k=LG==="f"?fcListed(dsK(n)):dsK(n),o=out.get(k);if(v.length&&(!o||v.length>o.v.length))out.set(k,{v,star})};
-  if((LG==="n"||LG==="h"||FB)&&FRM&&FMS[stat]){const f=FMS[stat].f;Object.values(FRM).forEach(t=>{const P={};t.m.forEach(m=>{if(!before||m.d<before)m.p.forEach(p=>{if(fmGoalie(p)===!!FMS[stat].g)(P[p[0]]=P[p[0]]||[]).push(p)})});
-    Object.entries(P).forEach(([n,a])=>put(n,a.map(f),avg(a.map(p=>LG==="n"?p[4]:p[4]+p[5]))))})}
-  else if(LG==="f"&&FCT&&FCIX[stat]){const ix=FCIX[stat];Object.values(FCT).forEach(t=>{const P={};t.m.forEach(m=>{if(!before||m.d<before)m.p.forEach(p=>(P[p[0]]=P[p[0]]||[]).push(p))});
-    Object.entries(P).forEach(([n,a])=>put(n,a.filter(p=>p[ix]>=0).map(p=>p[ix]),avg(a.map(p=>p[3]+p[4]))))})}
-  else if((LG==="m"||LG==="w")&&STATF[stat]&&!before)byPlayer.forEach(g=>{if(g.length)put(g[g.length-1].player,g.map(STATF[stat]).reverse(),avg(g.map(r=>r.pts)))});
+function plGames(stat,before){const out=new Map(),put=(n,v,star,tm)=>{const k=LG==="f"?fcListed(dsK(n)):dsK(n),o=out.get(k);if(v.length&&(!o||v.length>o.v.length))out.set(k,{v,star,tm})};
+  if((LG==="n"||LG==="h"||FB)&&FRM&&FMS[stat]){const f=FMS[stat].f;Object.entries(FRM).forEach(([id,t])=>{const P={};t.m.forEach(m=>{if(!before||m.d<before)m.p.forEach(p=>{if(fmGoalie(p)===!!FMS[stat].g)(P[p[0]]=P[p[0]]||[]).push(p)})});
+    Object.entries(P).forEach(([n,a])=>put(n,a.map(f),avg(a.map(p=>LG==="n"?p[4]:p[4]+p[5])),id))})}
+  else if(LG==="f"&&FCT&&FCIX[stat]){const ix=FCIX[stat];Object.entries(FCT).forEach(([id,t])=>{const P={};t.m.forEach(m=>{if(!before||m.d<before)m.p.forEach(p=>(P[p[0]]=P[p[0]]||[]).push(p))});
+    Object.entries(P).forEach(([n,a])=>put(n,a.filter(p=>p[ix]>=0).map(p=>p[ix]),avg(a.map(p=>p[3]+p[4])),id))})}
+  else if((LG==="m"||LG==="w")&&STATF[stat]&&!before)byPlayer.forEach(g=>{if(g.length)put(g[g.length-1].player,g.map(STATF[stat]).reverse(),avg(g.map(r=>r.pts)),g[g.length-1].team)});
   return out}
 // how often he reached a line in his last 20 games (from ESPN's box scores), and in his last 5: {h, n, h5, n5}
 let L20C={};
@@ -1275,33 +1283,35 @@ function plPast(){const S=[],FULL=FCT,real=LG==="m"||LG==="w"?plDays():null;
     if(real){recs=[];byPlayer.forEach(g=>{const i=g.findIndex(r=>real[r.game]===day);if(i>=4)recs.push([g,i])})}
     if(LG==="f"){const cut={};Object.entries(FULL).forEach(([id,t])=>cut[id]={n:t.n,m:t.m.filter(m=>m.d<day)});FCT=cut;fcfReset()}
     DST.days[day].polls.forEach(po=>{const q=dsParseT(po.t);if(!q)return;const P=(DSI[q.stat]||[]).find(x=>x.day===day);if(!P)return;const C=[],by=new Map(P.rows.map(r=>[r.key,r])),G=real?null:plGames(q.stat,day);
-      const push=(name,p,game,sig,hit)=>{const key=LG==="f"?fcListed(dsK(name)):dsK(name),row=by.get(key),g=G&&G.get(key);C.push({key,p,game,row:!!row,hit:row?(row.hit?1:0):hit?1:0,place:row?row.place:P.rows.length+1,sig:sig||(g?plSig(g.v,q.k,g.star):null)})};
-      if(LG==="n"||LG==="h"){if(FMS[q.stat])Object.entries(FRM).forEach(([id,t])=>t.m.forEach(m=>{if(m.d!==day)return;const on=new Map(m.p.map(p=>[p[0],p]));fmTeamCands(id,m.v,m.h,q.stat,q.k,day).forEach(o=>{const a=on.get(o.name);if(a)push(o.name,o.p,m.e,null,FMS[q.stat].f(a)>=q.k)})}))}
-      else if(real){const f=STATF[q.stat];if(f)recs.forEach(([g,i])=>{const h=g.slice(0,i);if(avg(h.slice(-8).map(f))<q.k*.5)return;const op=(cbEnv().opp[g[i].game]||{})[g[i].team];let p=cbHit(h,q.stat,q.k,op,g[i].date);if(p==null){byPlayer.set("__pl",h);p=playerModel("__pl",q.stat,q.k,1).p}if(p!=null)push(g[i].player,p,g[i].game,plSig(h.map(f).reverse(),q.k,avg(h.map(r=>r.pts))),f(g[i])>=q.k)})}
+      const push=(name,p,game,sig,hit,tm)=>{const key=LG==="f"?fcListed(dsK(name)):dsK(name),row=by.get(key),g=G&&G.get(key);C.push({key,p,game,tm,row:!!row,hit:row?(row.hit?1:0):hit?1:0,place:row?row.place:P.rows.length+1,sig:sig||(g?plSig(g.v,q.k,g.star):null)})};
+      if(LG==="n"||LG==="h"||FB){if(FMS[q.stat])Object.entries(FRM).forEach(([id,t])=>t.m.forEach(m=>{if(m.d!==day)return;const on=new Map(m.p.map(p=>[p[0],p]));fmTeamCands(id,m.v,m.h,q.stat,q.k,day).forEach(o=>{const a=on.get(o.name);if(a)push(o.name,o.p,m.e,null,FMS[q.stat].f(a)>=q.k,id)})}))}
+      else if(real){const f=STATF[q.stat];if(f)recs.forEach(([g,i])=>{const h=g.slice(0,i);if(avg(h.slice(-8).map(f))<q.k*.5)return;const op=(cbEnv().opp[g[i].game]||{})[g[i].team];let p=cbHit(h,q.stat,q.k,op,g[i].date);if(p==null){byPlayer.set("__pl",h);p=playerModel("__pl",q.stat,q.k,1).p}if(p!=null)push(g[i].player,p,g[i].game,plSig(h.map(f).reverse(),q.k,avg(h.map(r=>r.pts))),f(g[i])>=q.k,g[i].team)})}
       else if(LG==="f"&&FCIX[q.stat])Object.entries(FULL).forEach(([id,t])=>t.m.forEach(m=>{if(m.d!==day||!FCT[id])return;const on=new Map(m.p.map(p=>[p[0],p]));
-        fcfTeam({id,m:FCT[id].m},FCT[m.v]?{id:m.v,m:FCT[m.v].m}:null,q.stat,q.k,null).forEach(o=>{const a=on.get(o.name);if(a)push(o.name,o.p,id<m.v?id+m.v:m.v+id,null,a[FCIX[q.stat]]>=q.k)})}));
+        fcfTeam({id,m:FCT[id].m},FCT[m.v]?{id:m.v,m:FCT[m.v].m}:null,q.stat,q.k,null).forEach(o=>{const a=on.get(o.name);if(a)push(o.name,o.p,id<m.v?id+m.v:m.v+id,null,a[FCIX[q.stat]]>=q.k,id)})}));
       const ok=new Set(C.filter(c=>c.row).map(c=>c.game)),D=C.filter(c=>ok.has(c.game)).sort((a,b)=>b.p-a.p);if(D.length>=15)S.push({day,stat:q.stat,C:D,G:dsGameN(day)||ok.size})})})}
   finally{byPlayer.delete("__pl");if(LG==="f"){FCT=FULL;fcfReset()}}
   return S}
 // what the projection looks at, for one poll's candidates sorted by hit chance. use: the days it may look at (never the poll's own day)
 function plFeat(C,stat,G,day,use){const on=X=>X.day!==day&&(!use||use.has(X.day));let past=(DSI[stat]||[]).filter(on);if(!past.length)past=Object.values(DSI).flat().filter(on);if(!past.length)return false;
   const td=new Date(day).getTime(),L=past.slice(-14).map(X=>({f:dsSlate(G,X.day),s:X.rows.map(r=>r.share),n:X.rows.length})),lp=p=>{p=Math.min(.99,Math.max(.003,p));return Math.log(p/(1-p))};
-  C.forEach((r,i)=>{const a=L.map(X=>i<X.n?X.s[i]:DSPRIOR).sort((x,y)=>x-y),pr=Math.max(DSPRIOR,a[Math.floor(a.length/2)]);let ws=0,wt=0,sa=0,sn=0,so=0,sm=0;
+  const gr={},tr={};let near=0;   // his rank in his game and on his team, and how many players have at least 80% of his chance
+  C.forEach((r,i)=>{const gk=r.game||r.gid,tk=gk+"|"+r.tm;gr[gk]=(gr[gk]||0)+1;tr[tk]=(tr[tk]||0)+1;while(near<C.length&&C[near].p>r.p*.8)near++;
+    const a=L.map(X=>i<X.n?X.s[i]:DSPRIOR).sort((x,y)=>x-y),pr=Math.max(DSPRIOR,a[Math.floor(a.length/2)]);let ws=0,wt=0,sa=0,sn=0,so=0,sm=0;
     (DSPL[r.key]||[]).forEach(x=>{if(x.sat||!on(x))return;const w=Math.pow(.88,Math.abs(td-new Date(x.day).getTime())/864e5),l=Math.log(Math.max(1e-4,x.share)),q=w*(x.stat===stat?1:.35);ws+=q*l;wt+=q;if(x.stat===stat){sa+=w*l;sn+=w}else{so+=w*l;sm+=w}});
     const sh=Math.exp((ws+Math.log(pr))/(wt+1))+1e-9;let tl=0,tp=0;L.forEach(X=>{let c=0;for(const s of X.s)if(s>sh)c++;const pl=c*X.f+1;tl+=Math.log(pl);tp+=plPay(pl)});
-    const g=r.sig;r.base=tp/L.length;r.x=[tl/L.length,lp(r.p),Math.log(i+1),Math.log(Math.max(1,G)),(sa-6)/(sn+1),(so-6)/(sm+1),sn/(sn+1),sm/(sm+1),g?g.l1:NaN,g?g.l3:NaN,g?g.star:NaN,g?g.hot:NaN]});
+    const g=r.sig;r.base=tp/L.length;r.x=[tl/L.length,lp(r.p),Math.log(i+1),Math.log(Math.max(1,G)),(sa-6)/(sn+1),(so-6)/(sm+1),sn/(sn+1),sm/(sm+1),g?g.l1:NaN,g?g.l3:NaN,g?g.star:NaN,g?g.hot:NaN,Math.log(gr[gk]),r.tm==null?NaN:Math.log(tr[tk]),Math.log(Math.max(1,near))]});
   return true}
-function plFit(R){const d=13,W=R.map(r=>.2+r.p),J=[...Array(12).keys()],ok=isFinite;   // likelier hitters count more: those are the ones we pick from
-  const mu=J.map(j=>{let a=0,b=0;R.forEach((r,i)=>{if(ok(r.x[j])){a+=W[i]*r.x[j];b+=W[i]}});return b?a/b:0}),sd=J.map(j=>{let a=0,b=0;R.forEach((r,i)=>{if(ok(r.x[j])){a+=W[i]*(r.x[j]-mu[j])**2;b+=W[i]}});return Math.sqrt(a/(b||1))||1});
+function plFit(R,P){const d=16,W=R.map(r=>.2+r.p),J=[...Array(15).keys()],ok=isFinite;   // likelier hitters count more: those are the ones we pick from
+  const mu=P?P.mu:J.map(j=>{let a=0,b=0;R.forEach((r,i)=>{if(ok(r.x[j])){a+=W[i]*r.x[j];b+=W[i]}});return b?a/b:0}),sd=P?P.sd:J.map(j=>{let a=0,b=0;R.forEach((r,i)=>{if(ok(r.x[j])){a+=W[i]*(r.x[j]-mu[j])**2;b+=W[i]}});const q=Math.sqrt(a/(b||1));return q>1e-6?q:1});   // the same on every day so far (say, 2 games): no spread to measure
   const vec=x=>[1,...J.map(j=>ok(x[j])?(x[j]-mu[j])/sd[j]:0)],A=[...Array(d)].map(()=>Array(d+1).fill(0));let tw=0;
-  R.forEach((r,i)=>{const v=vec(r.x),y=Math.log(r.place);tw+=W[i];for(let a=0;a<d;a++){for(let b=0;b<d;b++)A[a][b]+=W[i]*v[a]*v[b];A[a][d]+=W[i]*v[a]*y}});for(let a=1;a<d;a++)A[a][a]+=100;
+  R.forEach((r,i)=>{const v=vec(r.x),y=Math.log(r.place)-(P?v.reduce((s,z,a)=>s+z*P.B[a],0):0);tw+=W[i];for(let a=0;a<d;a++){for(let b=0;b<d;b++)A[a][b]+=W[i]*v[a]*v[b];A[a][d]+=W[i]*v[a]*y}});for(let a=0;a<d;a++)A[a][a]+=a?(P?100:30):P?3:0;
   for(let a=0;a<d;a++){let p=a;for(let b=a+1;b<d;b++)if(Math.abs(A[b][a])>Math.abs(A[p][a]))p=b;[A[a],A[p]]=[A[p],A[a]];for(let b=0;b<d;b++)if(b!==a){const f=A[b][a]/A[a][a];for(let c=a;c<=d;c++)A[b][c]-=f*A[a][c]}}
-  const B=A.map((r,a)=>r[d]/r[a]),pred=x=>Math.max(0,vec(x).reduce((s,v,a)=>s+v*B[a],0));let e=0;R.forEach((r,i)=>e+=W[i]*(Math.log(r.place)-pred(r.x))**2);return {pred,B,sd:Math.sqrt(e/tw)}}
+  const B=A.map((r,a)=>r[d]/r[a]+(P?P.B[a]:0)),pred=x=>Math.max(0,vec(x).reduce((s,v,a)=>s+v*B[a],0));let e=0;R.forEach((r,i)=>e+=W[i]*(Math.log(r.place)-pred(r.x))**2);return {pred,B,sd:Math.sqrt(e/tw)}}
 const plMax=(stat,use)=>Math.max(30,...(DSI[stat]||[]).filter(X=>!use||use.has(X.day)).map(X=>X.rows.length));
-function plTrain(){const ready=DST&&Object.keys(DST.days||{}).length>=3&&PLY&&((LG==="n"||LG==="h")?FRM:LG==="f"?FCT:LG==="m"||LG==="w"?byPlayer.size:null);if(!ready)return;
-  const key=[LG,DST.updated,Object.keys(DST.days).length,byPlayer.size,Object.keys(PLY).length].join("|");if(key===PLMK)return;PLMK=key;PLM=null;
+function plTrain(){const ready=DST&&Object.keys(DST.days||{}).length>=3&&(PLY||FB)&&((LG==="n"||LG==="h"||FB)?FRM:LG==="f"?FCT:LG==="m"||LG==="w"?byPlayer.size:null);if(!ready)return;
+  const key=[LG,DST.updated,Object.keys(DST.days).length,byPlayer.size,Object.keys(PLY||DSGC).length].join("|");if(key===PLMK)return;PLMK=key;PLM=null;
   try{const S=plPast(),days=[...new Set(S.map(s=>s.day))].sort();if(days.length<3)return;
-    const fit=use=>{const R=[];S.forEach(s=>{if(use.has(s.day)&&plFeat(s.C,s.stat,s.G,s.day,use))s.C.forEach(r=>{if(r.p>.06)R.push({x:r.x,p:r.p,place:r.place})})});return R.length>=250?plFit(R):null};
+    const PR=FB||LG==="f"?PLP:null,fit=use=>{const R=[];S.forEach(s=>{if(use.has(s.day)&&plFeat(s.C,s.stat,s.G,s.day,use))s.C.forEach(r=>{if(r.p>.06)R.push({x:r.x,p:r.p,place:r.place})})});return R.length>=(PR?60:250)?plFit(R,PR):null};
     // check: project each of the last days from the days before it only (a player who flops gets fewer votes afterwards, so later days would give the
     // result away), and compare the karma with what the places really paid. said, real: value the card gave its 8 best picks, and the karma they earned
     let n=0,em=0,eb=0,inr=0,said=0,real=0,np=0,fwd=days.slice(2).slice(-6);const test=(D,use)=>{const M=use.size?fit(use):null;if(!M)return;S.filter(s=>s.day===D).forEach(s=>{if(!plFeat(s.C,s.stat,s.G,D,use))return;const mx=plMax(s.stat,use);
@@ -1312,16 +1322,16 @@ function plTrain(){const ready=DST&&Object.keys(DST.days||{}).length>=3&&PLY&&((
     // the best-looking picks are partly the luckiest guesses, so their value is trimmed to what such picks have really earned (60 picks at face value mixed in)
     const M=fit(new Set(days));if(M&&n)PLM=Object.assign(M,{ok:em<eb,miss:em/n,old:eb/n,inr:inr/n,n,np,trim:np?Math.max(.5,Math.min(1,(real+60*said/np)/(said+60*said/np))):1,days:days.length})}catch(e){PLM=null}}
 // place and karma for today's candidates (rows sorted by hit chance)
-function plApply(rows,po,G){if(!PLM||!PLM.ok||!rows.length)return;const H=plGames(po.stat);rows.forEach(r=>{const g=H.get(r.key);r.sig=g?plSig(g.v,po.k,g.star):null});
+function plApply(rows,po,G){if(!PLM||!PLM.ok||!rows.length)return;const H=plGames(po.stat);rows.forEach(r=>{const g=H.get(r.key);r.sig=g?plSig(g.v,po.k,g.star):null;r.tm=r.team||(g?g.tm:null)});
   if(!plFeat(rows,po.stat,G,po.day))return;const mx=plMax(po.stat);
-  rows.forEach(r=>{const l=PLM.pred(r.x),cap=x=>Math.max(1,Math.min(mx*1.15,x));r.place=cap(Math.exp(l));r.lo=cap(Math.exp(l-.84*PLM.sd));r.hi=cap(Math.exp(l+.84*PLM.sd));r.pts=plKarma(l,PLM.sd,mx);r.ev=r.p*r.pts*PLM.trim;delete r.x;delete r.sig})}
+  rows.forEach(r=>{const l=PLM.pred(r.x),cap=x=>Math.max(1,Math.min(mx*PLCAP,x));r.place=cap(Math.exp(l));r.lo=cap(Math.exp(l-.84*PLM.sd));r.hi=cap(Math.exp(l+.84*PLM.sd));r.pts=plKarma(l,PLM.sd,mx);r.ev=r.p*r.pts*PLM.trim;delete r.x;delete r.sig;delete r.tm})}
 /* ---- the karma contest: rival formulas pick a player in every daily poll from the same saved chances and places, before the games
    (tools/track.js scores them each morning into data/lab_X.json). The site itself runs only on the EV formula ("page" below): nothing here changes its picks. Shown in History, Compare models.
    A row r has p (chance to hit), place, pts (karma if he hits) and ev; q has sd (how far off projected places are), mx (longest list) and b (Grind's settings). */
 const KFB=[0,1,0,-.2];   // Grind's starting settings: chances and places as given, and a player the crowd likes more than expected hits a bit more often
 // Grind: go through the places he could land in; the lower the crowd puts him, the bigger the prize but the smaller the chance, so the two are multiplied place by place
 function kfGrind(r,q){const b=q.b||KFB,p=Math.min(.985,Math.max(.004,r.p)),l=Math.log(Math.max(1,r.place||20)),sd=q.sd||.65,z0=b[0]+b[1]*Math.log(p/(1-p))+b[2]*(l-3.5);
-  return PLZ.reduce((s,z)=>s+(q.sd?plPay(Math.min((q.mx||200)*1.15,Math.exp(l+z*sd))):r.pts)/(1+Math.exp(-(z0+b[3]*z*sd))),0)/PLZ.length}
+  return PLZ.reduce((s,z)=>s+(q.sd?plPay(Math.min((q.mx||200)*PLCAP,Math.exp(l+z*sd))):r.pts)/(1+Math.exp(-(z0+b[3]*z*sd))),0)/PLZ.length}
 const KF={page:["EV formula","chance × karma (what the site uses)",r=>r.ev],
   grind:["Grind","chance × karma, place by place",kfGrind],
   safe:["Past 16th","the likeliest hitter projected 16th or lower",r=>(r.place>=16?1:0)+r.p],
