@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v132 (NBA places are projected for the size of the night, so small slates no longer borrow from big ones)</p>
+<p class="note" id="ver">Page version: v133 (WCBB: huge spreads priced right, realistic karma for the daily player picks; college totals use their real spread of results)</p>
 </main>
 
 <script>
@@ -551,7 +551,7 @@ function cePmf(kind,mu){
 function ceAt(kind,mu,L){const d=cePmf(kind,mu);let s1=0,pu=0,s2=0;
   d.p.forEach((v,i)=>{const x=d.lo+i,m=kind==="spread"?-(x+L):x-L;if(Math.abs(m)<1e-9)pu+=v;else if(m>0)s1+=v;else s2+=v});return {s1,pu,s2}}
 // the expected margin or total that makes a book's line and chance agree (pushes do not count, as the book refunds them)
-function ceMu(kind,pt,f1){let lo=kind==="spread"?-70:(LG==="h"?0.3:1),hi=kind==="spread"?70:(LG==="h"?15:400);
+function ceMu(kind,pt,f1){let lo=kind==="spread"?-pt-70:(LG==="h"?0.3:1),hi=kind==="spread"?70-pt:(LG==="h"?15:400);
   for(let i=0;i<45;i++){const mid=(lo+hi)/2,r=ceAt(kind,mid,pt),c=r.s1/((r.s1+r.s2)||1);if(kind==="spread"?c>f1:c<f1)lo=mid;else hi=mid}
   return (lo+hi)/2}
 const CEC={};
@@ -1464,9 +1464,12 @@ function dsBase(po,games,props){const out=new Map();props=props||DSPR;
     r.p0=r.p;const c=((CAL&&CAL.stats)||{})[po.stat];if(c)r.p=calP(r.p,r.dk?c.dk:/^his last/.test(r.src)?c.own:null)});
   const rows=all.filter(r=>r.live.s==="ok"||r.live.s==="?"),left=all.filter(r=>r.live.s==="out"||r.live.s==="wait").sort((a,b)=>b.p-a.p);
   return {rows:rows.sort((a,b)=>b.p-a.p),left}}
+// no daily poll of this sport seen on Real yet (women's college): the place that a player's order by hit chance led to in 33 men's daily polls, Dec 14 to 27, 2026
+const DSRK={a:1.17,b:.75,sd:.8};
 function dsCands(po,games){const nGames=games.length,{rows,left}=dsBase(po,games);   // the whole day's games, also when only some have lines
   // value = hit chance x karma if he hits (a miss costs nothing); his popularity sets the karma
   rows.forEach((r,i)=>{const sh=dsShare(r.key,po.stat,dsRankShare(po.stat,i)),py=dsPayAt(sh.s,po.stat,nGames);r.share=sh.s;r.hist=sh.n;r.places=sh.places;r.sat=sh.sat;r.place=py.place;r.pts=py.pay;r.ev=r.p*r.pts});
+  if(LG==="w"&&!Object.keys(DSI).length)rows.forEach((r,i)=>{const l=DSRK.a+DSRK.b*Math.log(i+1);r.place=Math.exp(l);r.pts=PLZ.reduce((s,z)=>s+plPay(Math.exp(l+z*DSRK.sd)),0)/PLZ.length;r.ev=r.p*r.pts});
   plApply(rows,po,nGames);   // the learned projection, when it is ready and beating the plain formula above
   rows.forEach(r=>{if(r.play!=null){r.p*=r.play;r.ev*=r.play}});   // the chance to hit so far was "if he plays"
   rows.sort((a,b)=>(a.live.done?1:0)-(b.live.done?1:0)||b.ev-a.ev);rows.left=left;return rows}
@@ -1510,7 +1513,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
   const nd=Object.keys((DST&&DST.days)||{}).length,open=games.filter(dsOpen),gone=games.length-open.length,closed=games.length>0&&!open.length,next=open.length?Math.min(...open.map(x=>x.start)):lock,last=games.length?Math.max(...games.map(x=>x.start)):null,hm=t=>new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
   let html=`<div class="tabs" style="margin:0 0 8px"><button type="button" class="dsday${DSOFF?"":" on"}" data-o="0">Today</button><button type="button" class="dsday${DSOFF?" on":""}" data-o="1">Tomorrow</button></div>`+
     (DSOFF?`<p class="sub" style="font-size:12px;margin:0 0 6px">${polls.length&&polls[0].posted?"Tomorrow's polls are posted, so these are Real's lines.":"Tomorrow's polls are not posted yet: these use the newest lines known until Real posts them (the page picks them up by itself)."} The picks use the prices out so far and keep updating until the games start; History keeps the best one.</p>`:"")+
-    `<p class="sub" style="font-size:12px;margin:0 0 6px">${nd?`Using Real's results from <b>${nd}</b> day${nd>1?"s":""} of daily polls`+(DST.updated?` (saved ${new Date(DST.updated).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})})`:"")+".":"No daily results from Real saved yet for this sport, so places are rough guesses."} `+
+    `<p class="sub" style="font-size:12px;margin:0 0 6px">${nd?`Using Real's results from <b>${nd}</b> day${nd>1?"s":""} of daily polls`+(DST.updated?` (saved ${new Date(DST.updated).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})})`:"")+".":LG==="w"?"Real has not posted a daily women's poll on any day checked since Dec 14, so these only matter if one goes up. The lines are guesses, and the places come from how the men's polls went.":"No daily results from Real saved yet for this sport, so places are rough guesses."} `+
     (games.length?`${games.length} game${games.length>1?"s":""} ${TW}${closed?", and all of them have started.":gone?`, ${gone} already started (those players are off the list). Next start ${hm(next)}, in ${dlLeft(next-now)}. Picks stay open until the last game starts at ${hm(last)}.`:`. First start ${hm(next)}, in ${dlLeft(next-now)}. Picks stay open until the last game starts at ${hm(last)}.`}`:`No games ${TW}`+(DSOFF?" listed yet.":"."))+
     ((PRO||LG==="f")&&OKEY&&!closed&&games.length?` <button type="button" id="dsload">Load player prices</button>`:PRO&&!OKEY?(DKT?" DraftKings' player lines load on their own"+(games.some(x=>Object.keys((DKP[x.id]||{on:{}}).on).length)?" (loaded).":"."):" Add your odds key in Today's games to load the sportsbooks' player prices."):"")+`</p>`;
   plTrain();const chk=new Map();
@@ -1537,6 +1540,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
     recent.map(P=>{const top=P.rows[0],best=P.rows.filter(r=>r.hit&&!r.ns).sort((a,b)=>b.place-a.place)[0],e=PLOG["ds|"+P.day+"|"+P.stat];let ours='<span class="empty">–</span>';
       if(e&&e.k===P.k){const r=dsResult(e);ours=`<b>${esc(e.name)}</b> `+(r?(r.res==="W"?`<span class="pos">hit${r.ns?"":", #"+r.place} +${dsPay(r.place)}</span>`:`<span class="neg">miss</span>`+(r.ns?" <small>did not start</small>":r.place?` #${r.place}`:""))+(e.place&&r.place&&!r.ns?` <small>(projected #${e.place})</small>`:""):"<small>waiting</small>")}
       return `<tr><td>${P.day}</td><td>${esc(P.t)}</td><td>${P.v}</td><td>${P.hits} of ${P.rows.length}</td><td>${esc(top.name)} ${top.hit?'<span class="pos">hit</span>':'<span class="neg">miss</span>'} <small>${(top.share*100).toFixed(0)}%</small></td><td>${best?esc(best.name)+" #"+best.place+" +"+dsPay(best.place):"–"}</td><td>${ours}</td></tr>`}).join("")+`</tbody></table></div>`}
+  if(LG==="w")html=html.replace(/\b(his|he|He|him)\b(?![^<]*>)/g,x=>({his:"her",he:"she",He:"She",him:"her"})[x]);
   b.innerHTML=html;
   b.querySelectorAll(".dsline").forEach(i=>i.onchange=()=>{const v=parseInt(i.value);const o=DSL[day]=DSL[day]||{};if(v>0)o[i.dataset.st]=v;else delete o[i.dataset.st];
     Object.keys(DSL).forEach(d=>{if(d<dayKey(new Date(Date.now()-7*864e5)))delete DSL[d]});try{localStorage.setItem(LK("hp-dsl"),JSON.stringify(DSL))}catch(e){}dailyRender()});
@@ -1640,7 +1644,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
       else sp='<small class="empty">type the poll line</small>'}
     tpl=inp("topoll","total")+mini("total","");
     if(total!==null){
-      const po=blendAt("total",ol,total,PRO?PRO.sdT:sd);
+      const po=blendAt("total",ol,total,ceSd("total"));
       if(po===null)tp='<small class="empty">needs odds</small>';
       else{const over=po>=0.5,p=over?po:1-po;best=Math.max(best,p);
         const ao=rodd("pidT",o=>over?/over/i.test(o.l):/under/i.test(o.l));mkT=goBet(p,ao,mbT);lbT=(over?"Over ":"Under ")+total;
@@ -1658,12 +1662,12 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
     // Grind's pick for the same polls: only saved, never shown here (History, Compare models)
     try{const up=s=>String(s||"").toUpperCase(),c1=pr=>pr?pr.s1/((pr.s1+pr.s2)||1):null;
       if(spread!==null){lg.sp=lg.sp||{};Object.assign(lg.sp,gkGame([blendAt("spread",ol,spread,sd),c1(ceProb("spread",ol,spread))],rodd("pidS",o=>up(o.l)===up(g.away.abbr)),rodd("pidS",o=>up(o.l)===up(g.home.abbr)),mbS))}
-      if(total!==null){lg.to=lg.to||{};Object.assign(lg.to,gkGame([blendAt("total",ol,total,PRO?PRO.sdT:sd),c1(ceProb("total",ol,total))],rodd("pidT",o=>/over/i.test(o.l)),rodd("pidT",o=>/under/i.test(o.l)),mbT))}
+      if(total!==null){lg.to=lg.to||{};Object.assign(lg.to,gkGame([blendAt("total",ol,total,ceSd("total")),c1(ceProb("total",ol,total))],rodd("pidT",o=>/over/i.test(o.l)),rodd("pidT",o=>/under/i.test(o.l)),mbT))}
       const wk=g.id+"|ml";
       if(spread===null&&lg.sp&&lg.sp.bs){const rw=RL[g.id],pH=lg.sp.bs==="H"?lg.sp.bp:1-lg.sp.bp;Object.assign(lg.sp,gkGame([1-pH],rw.even?null:rw.mlAway,rw.even?null:rw.mlHome,mbS));lg.sp.line=null;lg.sp.mn=mbS;logPoll(g,"ml",lg.sp,ac,hc)}   // winner polls (hockey's usual one)
       else if(spread!==null&&PLOG[wk]&&gOpen(g)){delete PLOG[wk];savePLOG()}}catch(x){}
     if(spread!==null){lg.sp=lg.sp||{};if(m){const pm=cdf((m.margin+spread)/sd);lg.sp.ms=pm>=0.5?"H":"A";lg.sp.mp=Math.max(pm,1-pm);lg.sp.mb=lg.sp.mp>=impl(betThr())}lg.sp.line=spread;lg.sp.mn=mbS;logPoll(g,"spread",lg.sp,ac,hc)}
-    if(total!==null){lg.to=lg.to||{};if(m){const pm=cdf((m.total-total)/sd);lg.to.ms=pm>=0.5?"O":"U";lg.to.mp=Math.max(pm,1-pm);lg.to.mb=lg.to.mp>=impl(betThr())}lg.to.line=total;lg.to.mn=mbT;logPoll(g,"total",lg.to,ac,hc)}
+    if(total!==null){lg.to=lg.to||{};if(m){const pm=cdf((m.total-total)/ceSd("total"));lg.to.ms=pm>=0.5?"O":"U";lg.to.mp=Math.max(pm,1-pm);lg.to.mb=lg.to.mp>=impl(betThr())}lg.to.line=total;lg.to.mn=mbT;logPoll(g,"total",lg.to,ac,hc)}
     const mm=!m?"—":m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     const isOpen=TOPEN.has(String(g.id));
     const PP=ppBlock(g,ac,hc,ol);
@@ -2151,7 +2155,7 @@ function renderDPsum(){
   keys.sort((a,b)=>start(a)-start(b));
   const verdict=(kind,line,name1,name2,ol)=>{
     const L=parseFloat(line);if(isNaN(L))return "–";
-    const p1=blendAt(kind,ol,L,sd);if(p1===null)return '<small class="empty">needs odds</small>';
+    const p1=blendAt(kind,ol,L,kind==="total"?ceSd("total"):sd);if(p1===null)return '<small class="empty">needs odds</small>';
     const first=p1>=0.5,p=first?p1:1-p1,go=p>=impl(thr);
     const nm=kind==="total"?(first?"Over ":"Under ")+L:(first?name1+" "+sgn(-L):name2+" "+sgn(L));
     return `<b class="${go?"pos":"neg"}">${esc(nm)}</b> <small>${fmtO(fairAm(p))}</small> <b class="${go?"pos":"neg"}">${go?"Bet 100":"Bet 0"}</b>`};
@@ -2371,14 +2375,14 @@ function renderEV(){
   const sPo=[parseFloat($("spo1").value),parseFloat($("spo2").value)],tPo=[parseFloat($("topo1").value),parseFloat($("topo2").value)];
   if(weighted){
     const names={a:m.err?$("pa").value.trim():m.a.name,h:m.err?$("ph").value.trim():m.h.name};
-    const pS=m.err?null:(L=>cdf((-L-m.margin)/sd)),pT=m.err?null:(L=>1-cdf((L-m.total)/sd));
-    const rs=evWeighted("spread",names,sd,info,parseFloat($("sppoll").value),sPo,pS),rt=evWeighted("total",names,sd,info,parseFloat($("topoll").value),tPo,pT);
+    const pS=m.err?null:(L=>cdf((-L-m.margin)/sd)),pT=m.err?null:(L=>1-cdf((L-m.total)/ceSd("total")));
+    const rs=evWeighted("spread",names,sd,info,parseFloat($("sppoll").value),sPo,pS),rt=evWeighted("total",names,ceSd("total"),info,parseFloat($("topoll").value),tPo,pT);
     EVROWS.spread=rs?[{b:"wtd",best:rs.best,label:rs.label,alt:true}]:[];EVROWS.total=rt?[{b:"wtd",best:rt.best,label:rt.label,alt:true}]:[];
     sp.innerHTML=evHtmlW("spread",rs);to.innerHTML=evHtmlW("total",rt);
     return;
   }
   EVROWS.spread=evBuild("spread",m,sd,info,parseFloat($("sppoll").value),sPo);
-  EVROWS.total=evBuild("total",m,sd,info,parseFloat($("topoll").value),tPo);
+  EVROWS.total=evBuild("total",m,ceSd("total"),info,parseFloat($("topoll").value),tPo);
   sp.innerHTML=evHtml("spread",EVROWS.spread);to.innerHTML=evHtml("total",EVROWS.total);
   EVLAB=`Model margin ${m.h.name} by ${m.margin.toFixed(1)}, total ${m.total.toFixed(1)}`;
 }
