@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v129 (Soccer: places only count and show from matches the player started)</p>
+<p class="note" id="ver">Page version: v130 (College basketball: daily player picks use every game, not only those with sportsbook lines)</p>
 </main>
 
 <script>
@@ -672,7 +672,8 @@ function gameEnv(g,ol){try{
   const base=(ha&&aa)?ha+aa:null;env.pace=base?clampF(1+0.5*(T/base-1)):1;
   env.fac=(side,stat)=>{if(stat==="Points"||stat==="Pts+Reb+Ast"){const own=side==="H"?ha:aa,imp=side==="H"?hp:ap;return own?clampF(1+0.7*(imp/own-1)):env.pace}return env.pace};
   return env}catch(e){return null}}
-function sideOf(g,team){return teamMatch(team,g.home.name)||teamMatch(g.home.name,team)?"H":teamMatch(team,g.away.name)||teamMatch(g.away.name,team)?"A":null}
+function sideOf(g,team){const c=canon(team);if(c===canon(g.home.name))return "H";if(c===canon(g.away.name))return "A";   // the exact name first: Houston Christian at Houston
+  return teamMatch(team,g.home.name)||teamMatch(g.home.name,team)?"H":teamMatch(team,g.away.name)||teamMatch(g.away.name,team)?"A":null}
 function ppLoss(){return 0}   // a missed player pick costs nothing in Real
 function ppRank(list,stat,k,g,env,gc){const by=new Map((gc||[]).map(r=>[r.pid,r])),no=new Map(((gc&&gc.left)||[]).map(r=>[r.pid,r]));const loss=ppLoss(),rows=[];
   (list||[]).forEach(c=>{const pl=byPlayer.get(c.pid),tm=pl&&pl.length?pl[pl.length-1].team:null,sd=g&&tm?sideOf(g,tm):null,fac=env&&sd?env.fac(sd,stat):1;const m=playerModel(c.pid,stat,k,fac);if(m.err)return;const q=by.get(c.pid),x=no.get(c.pid);if(q){m.p=q.p;m.live=q.live}else if(x){m.live=x.live;m.p=x.live.s==="out"?0:x.p*(x.play==null?1:x.play)}const pts=c.pts!=null?c.pts:ptsFor(c.rank);rows.push({c,m,pts,ev:m.p*pts})});
@@ -681,7 +682,8 @@ let RTEAMS=null,RTN=-1;const GPC=new Map();
 function gamePlayers(g){if(RTN!==roster.length){RTEAMS=new Map();roster.forEach(p=>{const a=RTEAMS.get(p.team)||[];a.push(p);RTEAMS.set(p.team,a)});RTN=roster.length;GPC.clear()}
   const ck=g.id+"|"+g.home.name+"|"+g.away.name;if(GPC.has(ck))return GPC.get(ck);
   // one side can match several schools (Houston and Houston Christian, Portland and Portland State): when one has exactly his name, take only that one
-  const out=[];[g.home.name,g.away.name].forEach(s=>{let T=[...RTEAMS.keys()].filter(t=>t&&(teamMatch(t,s)||teamMatch(s,t)));const ex=T.filter(t=>canon(t)===canon(s));if(ex.length)T=ex;T.forEach(t=>RTEAMS.get(t).forEach(p=>{if(!out.includes(p))out.push(p)}))});
+  // a school with no saved players gets none, not those of a bigger school whose name it contains (New Mexico Highlands is not New Mexico, Florida Tech not Florida)
+  const out=[];[g.home.name,g.away.name].forEach(s=>{let T=[...RTEAMS.keys()].filter(t=>t&&(teamMatch(t,s)||teamMatch(s,t)));const ex=T.filter(t=>canon(t)===canon(s));if(ex.length||LG==="m"||LG==="w")T=ex;T.forEach(t=>RTEAMS.get(t).forEach(p=>{if(!out.includes(p))out.push(p)}))});
   out.sort((a,b)=>b.n-a.n);const r=out.slice(0,80);GPC.set(ck,r);return r}
 function logPP(g,po,rs,ac,hc,proj,gc){try{
   if(po.assumed)return;
@@ -1420,8 +1422,8 @@ function kfHtml(){kfLoad();const B=kfBoard(KLAB),all=CMPF==="all",ids=all?Object
 // everyone who could hit one poll, with his chance and his live status: shared by the daily polls and the polls inside each game.
 // props: sportsbook prices by game (the daily ones unless given)
 function dsBase(po,games,props){const out=new Map();props=props||DSPR;
-  // college: once the sportsbooks have lines, keep to games they price (small-school games Real leaves out have none)
-  if(!PRO&&LG!=="f"&&ODDS){const lined=games.filter(x=>findOdds(x.g));if(lined.length)games=lined}
+  // college: every game counts, with or without a sportsbook line. Real lists them all (105 of 105 checked Dec 28, 2026) and its past daily results are full of
+  // players from small-school games. Only the polls inside a game are limited to the major conferences.
   const add=(x,name,p,src,extra)=>{if(p==null||!(p>0))return;const key=LG==="f"?fcListed(dsK(name)):dsK(name),o=out.get(key);if(o&&o.p>=p)return;out.set(key,Object.assign({key,name,p,src,gid:x.id,a:x.a,h:x.h,start:x.start},extra||{}))};
   games.forEach(x=>{
     if(!PRO&&LG!=="f"){   // college: our own game-log model, scaled by the sportsbook total and spread
