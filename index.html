@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v130 (College basketball: daily player picks use every game, not only those with sportsbook lines)</p>
+<p class="note" id="ver">Page version: v131 (When Real is too busy to answer, loaded lines stay and the page asks again by itself)</p>
 </main>
 
 <script>
@@ -1051,7 +1051,7 @@ function fcStarts(x,name){const U=LSL[x.id];if(!U||!(U.H||U.A))return null;const
    Real's own player list for the game (Active / Questionable / Out), ESPN's injury list for the whole league, ESPN's expected starting
    goalies (NHL) and the posted lineups (soccer, about an hour before kickoff). Nobody needs a login or a key for any of it. */
 const ESPNB="https://site.api.espn.com/apis/site/v2/sports/",LSPATH={n:"basketball/nba",h:"hockey/nhl",l:"football/nfl",c:"football/college-football"}[LG]||null;
-let LSI={ts:0,ok:false,by:{}},LSG={},LSR={},LSL={},LSBUSY=false,LSWAIT=0;   // injuries, goalies by day, Real's lists by game, soccer lineups by game
+let LSI={ts:0,ok:false,by:{}},LSG={},LSR={},LSL={},LSBUSY=false;   // injuries, goalies by day, Real's lists by game, soccer lineups by game
 const lsTtl=start=>start-Date.now()<36e5?2*6e4:5*6e4;   // look again every 5 minutes, every 2 in the last hour
 const lsCode=s=>/^(out|doubtful|injured reserve|ir\b|suspen|inactive)/i.test(s||"")?"O":/quest|day-to-day|game.?time/i.test(s||"")?"Q":"";
 async function lsInj(ttl){if(!LSPATH||Date.now()-LSI.ts<(ttl||5*6e4))return false;const old=LSI;LSI=Object.assign({},old,{ts:Date.now()});
@@ -1066,8 +1066,8 @@ async function lsGoalies(day,ttl){if(LG!=="h"||(LSG[day]&&Date.now()-LSG[day].ts
     ((await r.json()).events||[]).forEach(e=>e.competitions[0].competitors.forEach(c=>{const p=(c.probables||[])[0];if(p&&p.athlete)by[c.team.displayName]={key:dsK(p.athlete.displayName),name:p.athlete.displayName,w:((p.status||{}).name||"Expected").toLowerCase()}}));
     LSG[day]={ts:Date.now(),by}}catch(e){LSG[day]={ts:Date.now(),by:(LSG[day]||{}).by||{}}}return true}
 // Real's player list for one game
-async function lsReal(x){const o=LSR[x.id];if(RLOFF||Date.now()<LSWAIT||(o&&Date.now()-o.ts<lsTtl(x.start)))return false;
-  try{const r=LG==="w"&&!RLSPORT?await realFind(x.id):await fetch(realUrl(x.id,LG==="f"?"soccer":""),{credentials:"omit",cache:"no-store"});if(!r)throw 0;if(r.status===429)LSWAIT=Date.now()+5*6e4;if(!r.ok)throw 0;
+async function lsReal(x){const o=LSR[x.id];if(RLOFF||realWait()||(o&&Date.now()-o.ts<lsTtl(x.start)))return false;
+  try{const r=LG==="w"&&!RLSPORT?await realFind(x.id):await fetch(realUrl(x.id,LG==="f"?"soccer":""),{credentials:"omit",cache:"no-store"});if(!r)throw 0;if(!realSaid(r)||!r.ok)throw 0;
     const pl=((await r.json()).players||[]).map(p=>{const n=((p.firstName||"")+" "+(p.lastName||"")).trim();return {n,key:dsK(n),s:lsCode(p.injuryStatus),w:p.injuryStatus||""}});
     LSR[x.id]={ts:Date.now(),at:Date.now(),pl}}
   catch(e){LSR[x.id]={ts:Date.now(),at:o&&o.at,pl:o&&o.at&&Date.now()-o.at<30*6e4?o.pl:null}}
@@ -1568,7 +1568,7 @@ function renderToday(){
   const useConf=CONFS.size>0&&hasConf;
   const inConf=t=>!!(t&&t.conf&&CONFS.has(t.conf.toLowerCase()));
   if(CONFS.size>0&&!hasConf)info.textContent+=" The conference filter needs conference info: reload the Torvik table (the shared file does this automatically).";
-  const noOdds=[],usedEv=new Set();
+  const noOdds=[],usedEv=new Set(),skip=new Set();
   let STARTED=0;
   const rows=games.map(g=>{
     const time=new Date(g.start).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
@@ -1577,7 +1577,7 @@ function renderToday(){
     const ab=t=>t.abbr||t.name;
     const title=`<span title="${esc(g.away.name)} @ ${esc(g.home.name)}">${esc(ab(g.away))} @ ${esc(ab(g.home))}</span>${g.neutral?" (neutral)":""}`;
     // teams missing from the Torvik table can't be filtered by conference, so they are kept when odds exist for the game
-    if(useConf&&(a||h)&&!(inConf(a)||inConf(h))){hidden.push(`${g.away.name}${a&&a.conf?" ("+a.conf+")":""} @ ${g.home.name}${h&&h.conf?" ("+h.conf+")":""}`);return null}
+    if(useConf&&(a||h)&&!(inConf(a)||inConf(h))){skip.add(g.id);hidden.push(`${g.away.name}${a&&a.conf?" ("+a.conf+")":""} @ ${g.home.name}${h&&h.conf?" ("+h.conf+")":""}`);return null}
     if(g.state==="post")return {t:t0,best:-8,fin:true,html:`<tr><td>Final</td><td>${title} <span class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</span></td></tr>`};
     const m=(a&&h)?modelTeams(a,h,g.neutral):null;let best=-1,sp="—",tp="—",spl="—",tpl="—",mkS=null,mkT=null,lbS="",lbT="";
     const oe=ODDS?findOdds(g):null,ol=oe?bookLines(oe):null;
@@ -1659,7 +1659,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
     const PP=ppBlock(g,ac,hc,ol);
     const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pill=(n,l,v,mn,k)=>{if(mn==null)mn=MB;return v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet "+BMX:"Bet "+mn}${mn>0?" (Real minimum bet "+mn+")":""}">${esc(sh(l))} ${v?BMX:mn}</span>`+
       (k&&!NOMIN?`<button type="button" class="mbt${mn>0?" on":""}" data-gid="${esc(g.id)}" data-k="${k}" title="${mn>0?"Real makes you bet at least "+mn+" on this poll. Tap if this poll lets you skip (min 0).":"Tap if Real makes you bet at least 10 on this poll."}">${mn>0?"min "+mn:"min 0"}</button>`:"")};
-    const pills=(mkS===null&&mkT===null&&!PP.pills)?'<span class="pill none">no lines yet</span>':pill("Total",lbT,mkT,mbT,"mbT")+pill(lbS&&/ ML$/.test(lbS)?"Winner":"Spread",lbS,mkS,mbS,"mbS")+PP.pills;
+    const pills=(mkS===null&&mkT===null&&!PP.pills)?`<span class="pill none">${RL[g.id]&&RL[g.id].none&&realSoft(RL[g.id].st)&&!RLOFF?"Real is busy, trying again soon":"no lines yet"}</span>`:pill("Total",lbT,mkT,mbT,"mbT")+pill(lbS&&/ ML$/.test(lbS)?"Winner":"Spread",lbS,mkS,mbS,"mbS")+PP.pills;
     const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div>${PP.none?"":`<div><span class="gl">Player pick</span>${PP.cell}</div>`}${NOMIN?"":`<div><span class="gl">Smallest bet Real allows</span>${[["mbS",lbS&&/ ML$/.test(lbS)?"Winner":"Spread",mbS],["mbT","Total",mbT]].map(([k,lab,v])=>`<label style="display:block;font-weight:400">${lab} <select class="mbsel" data-gid="${esc(g.id)}" data-k="${k}"><option value="0"${v===0?" selected":""}>0 (you can skip)</option><option value="10"${v===10?" selected":""}>10 (cannot skip)</option></select></label>`).join("")}</div>`}${PP.html}</div>`;
     const started=g.state!=="pre"||new Date(g.start).getTime()<=Date.now();   // once a game starts the picks leave the screen (they stay saved in History)
     const stTxt=g.state==="post"?`<span class="pill none">Final${g.away.score!=null&&g.home.score!=null&&(g.away.score!==""||g.home.score!=="")?" "+esc(g.away.score)+"–"+esc(g.home.score):""}</span>`:'<span class="pill none">In progress</span>';
@@ -1670,7 +1670,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
   if(STARTED)info.textContent+=` ${STARTED} game${STARTED>1?"s":""} already started and ${STARTED>1?"are":"is"} hidden.`;
   shown.sort((x,y)=>x.t-y.t);
   try{const ago=t=>{if(!t)return "not loaded";const m=Math.round((Date.now()-t)/6e4);return m<1?"just now":m<90?m+" min ago":Math.round(m/60)+" h ago"};const rts=Math.max(0,...Object.values(RL||{}).map(r=>r&&r.ts||0));info.textContent+=` Freshness: schedule ${ago(new Date(SCHED.updated).getTime())}, sportsbook odds ${ago(ODDS&&ODDS.fetched)}${OKEY&&OAUTO?" (auto "+OAUTO+" min)":""}, Real lines ${ago(rts)}.`}catch(e){}
-  try{realLoad(games);const nR=games.filter(g=>RL[g.id]&&(typeof RL[g.id].spread==="number"||typeof RL[g.id].total==="number")).length;if(!RLOFF){const rs=games.map(g=>({g,r:RL[g.id]})).filter(x=>x.r),bad=rs.filter(x=>x.r.none),ok=rs.filter(x=>!x.r.none),empty=ok.filter(x=>typeof x.r.spread!=="number"&&typeof x.r.total!=="number"&&!x.r.winner);
+  try{realLoad(games.filter(g=>!skip.has(g.id)));const nR=games.filter(g=>RL[g.id]&&(typeof RL[g.id].spread==="number"||typeof RL[g.id].total==="number")).length;if(!RLOFF){const rs=games.map(g=>({g,r:RL[g.id]})).filter(x=>x.r),bad=rs.filter(x=>x.r.none),ok=rs.filter(x=>!x.r.none),empty=ok.filter(x=>typeof x.r.spread!=="number"&&typeof x.r.total!=="number"&&!x.r.winner);
     if(PRO){const pre=games.filter(g=>g.state==="pre"),mt=pre.filter(g=>findOdds(g)),un=pre.filter(g=>!findOdds(g));
       info.textContent+=` Sportsbook odds: ${ODDS?ODDS.events.length+" games loaded ("+Math.max(0,Math.round((Date.now()-ODDS.fetched)/60000))+" min ago)":(OKEY?"not loaded yet (press Refresh odds)":"no key saved")}${ODDS?`, ${mt.length} of ${pre.length} upcoming games matched`:""}${ODDS&&un.length?`. No match for: ${un.slice(0,4).map(g=>g.away.name+" @ "+g.home.name).join("; ")}${ODDS.events.length?` (the service lists e.g. ${ODDS.events.slice(0,2).map(e=>e.away_team+" @ "+e.home_team).join("; ")})`:""}`:""}.`}
     info.textContent+=(NOMIN?"":` Real minimum bets: ${RLST.srv} from the update job, ${RLST.br} read directly (${RLST.np==null?"…":RLST.np} games with polls found)${RLST.bad.length?", "+RLST.bad.length+" failed ("+[...new Set(RLST.bad)].slice(0,2).join("; ")+")":""}.`)+` Real feeds: ${ok.length} read, ${bad.length} failed.`+(LG==="w"?(RLSPORT?` Women's sport name in Real: ${RLSPORT}.`:RLTRIED.length?` Women's names tried: ${RLTRIED.join(", ")}.`:""):"")+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
@@ -2031,9 +2031,16 @@ $("pmiss").addEventListener("input",()=>{renderPC();renderDPsum()});
 renderPC();
 /* ---------- Real's own poll lines, read from Real's public game feed ---------- */
 let RL={};try{RL=JSON.parse(localStorage.getItem(LK("hp-real"))||"{}")||{}}catch(e){RL={}}
-let RLBUSY=false,RLOFF=false;try{RLOFF=localStorage.getItem("hp-realoff")==="1"}catch(e){}
+let RLT=0,RLBUSY=false,RLOFF=false;try{RLOFF=localStorage.getItem("hp-realoff")==="1"}catch(e){}
 const WSPORTS=["wcbb","ncaaw","wncaab","ncaawb","ncaaw_basketball","wbb","womens-college-basketball","ncaa_w","wncaa"];
 let RLSPORT="";try{RLSPORT=localStorage.getItem("hp-wsport")||""}catch(e){}
+/* When Real says "too many requests" (429) every part of the page, and every open tab, stops asking for a while: 1 minute, then 2, then 4 (or as long as Real says).
+   Lines already loaded stay, and the rest are asked for again by themselves. Real's poll addresses answer 401 without a login: then they are left alone for 2 hours. */
+let RLHITS=0;const lsNum=k=>{try{return +localStorage.getItem(k)||0}catch(e){return 0}};
+const realWait=()=>Math.max(0,Math.min(6e5,lsNum("hp-rlwait")-Date.now())),realNoPolls=()=>realWait()>0||lsNum("hp-rlauth")>Date.now();
+function realSaid(r){try{if(r.status===429){const s=parseFloat(r.headers.get("retry-after"));localStorage.setItem("hp-rlwait",String(Date.now()+(s>0?Math.min(600,s)*1e3:6e4*Math.pow(2,Math.min(2,RLHITS)))));RLHITS++;return false}
+  if(r.status===401)localStorage.setItem("hp-rlauth",String(Date.now()+2*36e5));else if(r.ok)RLHITS=0}catch(e){}return r.status!==401}
+const realSoft=st=>/^(429|5\d\d)\b|offline/.test(String(st||""));   // a passing failure, not an answer about the game
 const realUrl=(id,sp)=>"https://web.realapp.com/games/"+id+"/sport/"+(sp||(PRO?PRO.sport:LG==="w"?(RLSPORT||WSPORTS[0]):"ncaam"))+"/feed?version=2&view=recent&viewFrame=default";
 const RLTRIED=[];
 // women's sport name: try each until Real stops saying "Invalid sport"
@@ -2086,28 +2093,31 @@ async function realMins(games){let ch=0;
   try{const r=await fetch("data/realpolls"+SF+".json?t="+Date.now(),{cache:"no-store"});
     if(r.ok){const j=await r.json();RLST.srv=0;Object.keys(j||{}).forEach(id=>{const v=j[id];if(!v||v.mw==null)return;RLST.srv++;const o=RLMW[id];if(!o||o.mw==null||(v.ts||0)>(o.ts||0)){const chg=!o||o.mw!==v.mw;RLMW[id]={ts:v.ts||Date.now(),mw:v.mw,o:v.o||[]};if(chg)ch++}})}}catch(e){}
   RLST.bad=[];RLST.np=games.filter(g=>g.state==="pre"&&RL[g.id]&&(RL[g.id].pidS||RL[g.id].pidT)).length;
-  for(const g of games){const r=RL[g.id];if(!r||g.state!=="pre")continue;
-    for(const id of [r.pidS,r.pidT]){if(!id)continue;const o=RLMW[id];if(o&&o.mw!=null&&Date.now()-o.ts<2*36e5)continue;
+  for(const g of games){const r=RL[g.id];if(realNoPolls())break;if(!r||g.state!=="pre")continue;
+    for(const id of [r.pidS,r.pidT]){if(!id||realNoPolls())continue;const o=RLMW[id];if(o&&o.mw!=null&&Date.now()-o.ts<2*36e5)continue;
       try{const x=await fetch("https://mobileweb.realapp.com/polls/"+encodeURIComponent(id),{credentials:"omit"});
-        if(!x.ok){RLMW[id]=Object.assign({},o,{st:x.status});RLST.bad.push(x.status);continue}
+        realSaid(x);if(!x.ok){RLMW[id]=Object.assign({},o,{st:x.status});RLST.bad.push(x.status);continue}
         const P=(await x.json()).poll;if(!P)continue;
         {const nm=typeof P.minWager==="number"?P.minWager:null,chg=!o||o.mw!==nm;RLMW[id]={ts:Date.now(),mw:nm,o:(P.options||[]).map(q=>({l:String(q.label||""),o:parseFloat(q.odds)}))};if(chg)ch++;RLST.br++}}
       catch(e){RLST.bad.push("browser blocked");}
       await new Promise(r=>setTimeout(r,120))}}
   try{localStorage.setItem(LK("hp-rlmw"),JSON.stringify(RLMW))}catch(e){}return ch}
 async function realLoad(games,force){
-  if(RLOFF||RLBUSY)return;
-  const todo=games.filter(g=>g.state==="pre"&&(force||!RL[g.id]||(!RL[g.id].none&&RL[g.id].pv!==3)||Date.now()-RL[g.id].ts>(RL[g.id].winner?3:10)*60e3));
-  if(!todo.length){realMins(games).then(c=>{if(c)renderToday()}).catch(()=>{});return}RLBUSY=true;let n=0;
-  for(const g of todo){
-    try{const r=(LG==="w"&&!RLSPORT)?await realFind(g.id):await fetch(realUrl(g.id),{credentials:"omit"});if(!r)throw 0;
-      if(!r.ok){let m="";try{m=(await r.text()).replace(/\s+/g," ").slice(0,110)}catch(e){}RL[g.id]={ts:Date.now(),none:true,st:r.status+(m?" "+m:"")}}else RL[g.id]=parseRealFeed(await r.json(),g)||{ts:Date.now(),none:true,st:"no game data"}}
-    catch(e){RL[g.id]={ts:Date.now(),none:true,st:"blocked or offline"}}
+  if(RLOFF||RLBUSY)return;const now=Date.now(),again=()=>{clearTimeout(RLT);RLT=setTimeout(()=>realLoad(games),Math.max(realWait(),6e4)+1500)};
+  const todo=games.filter(g=>g.state==="pre"&&new Date(g.start).getTime()>now&&!(RL[g.id]&&now-(RL[g.id].tried||0)<6e4)&&(force||!RL[g.id]||(!RL[g.id].none&&RL[g.id].pv!==3)||now-RL[g.id].ts>(RL[g.id].winner?3:RL[g.id].none&&realSoft(RL[g.id].st)?1:10)*60e3));
+  if(realWait()){if(todo.length)again();return}
+  if(!todo.length){realMins(games).then(c=>{if(c)renderToday()}).catch(()=>{});return}RLBUSY=true;let n=0,miss=0;
+  // a passing failure keeps the lines already loaded for that game
+  const fail=(g,st)=>{const o=RL[g.id];if(realSoft(st)){miss++;if(o&&!o.none){o.tried=Date.now();return}}RL[g.id]={ts:Date.now(),none:true,st}};
+  for(const g of todo){if(realWait()){if(!RL[g.id])fail(g,"429 waiting");continue}
+    try{const r=(LG==="w"&&!RLSPORT)?await realFind(g.id):await fetch(realUrl(g.id),{credentials:"omit"});if(!r)throw 0;realSaid(r);
+      if(!r.ok){let m="";try{m=(await r.text()).replace(/\s+/g," ").slice(0,110)}catch(e){}fail(g,r.status+(m?" "+m:""))}else RL[g.id]=parseRealFeed(await r.json(),g)||{ts:Date.now(),none:true,st:"no game data"}}
+    catch(e){fail(g,"blocked or offline")}
     if(++n%6===0)try{localStorage.setItem(LK("hp-real"),JSON.stringify(RL))}catch(e){}
     await new Promise(r=>setTimeout(r,150))}
   try{localStorage.setItem(LK("hp-real"),JSON.stringify(RL))}catch(e){}
   try{await realMins(games)}catch(e){}
-  RLBUSY=false;renderToday();if(PRO)setTimeout(nbProps,300);try{loadFields()}catch(e){}}
+  RLBUSY=false;if(miss)again();renderToday();if(PRO)setTimeout(nbProps,300);try{loadFields()}catch(e){}}
 /* ---------- polls entered for the day: saved per game for 24 hours ---------- */
 const MFIELDS=["sppoll","spo1","spo2","topoll","topo1","topo2"];
 let DP={};try{DP=JSON.parse(localStorage.getItem(LK("hp-dpolls"))||"{}")||{}}catch(e){DP={}}
@@ -2426,29 +2436,31 @@ function fcParseFeed(j){
   const pl=j.players||[];out.out=[0,0];pl.forEach(p=>{if(/out/i.test(p.injuryStatus||"")){const hh=p.teamId===gm.homeTeamId||p.teamKey===gm.homeTeamKey;out.out[hh?0:1]++}});
   if(typeof gm.homeTeamScore==="number"&&typeof gm.awayTeamScore==="number"){out.hs=gm.homeTeamScore;out.as=gm.awayTeamScore}
   return out}
+let FCRT=0;
 async function fcLoadFeeds(force){
-  if(FCBUSY)return;const now=Date.now();
+  if(FCBUSY)return;const now=Date.now(),again=()=>{clearTimeout(FCRT);FCRT=setTimeout(()=>fcLoadFeeds(),Math.max(realWait(),6e4)+1500)};
   const todo=Object.values(FCG).filter(g=>{const s=new Date(g.dt).getTime();if(s-now>40*36e5||now-s>30*36e5)return false;if(FCFIN[g.id])return false;
-    const f=FCF[g.id];return force||!f||(!f.none&&f.v!==5)||now-f.ts>(s<now?5:10)*6e4}).sort((a,b)=>new Date(a.dt)-new Date(b.dt));
-  if(!todo.length)return;FCBUSY=true;let n=0;
-  for(const g of todo){
+    const f=FCF[g.id];return force||!f||(!f.none&&f.v!==5)||(now-(f.tried||0)>6e4&&now-f.ts>(f.none&&realSoft(f.st)?1:s<now?5:10)*6e4)}).sort((a,b)=>new Date(a.dt)-new Date(b.dt));
+  if(!todo.length)return;if(realWait()){again();return}FCBUSY=true;let n=0,miss=0;
+  const fail=(g,st)=>{const o=FCF[g.id];if(realSoft(st)){miss++;if(o&&!o.none){o.tried=Date.now();return}}FCF[g.id]={ts:Date.now(),none:true,st}};
+  for(const g of todo){if(realWait()){if(!FCF[g.id])fail(g,"429 waiting");continue}
     try{const r=await fetch(`https://web.realapp.com/games/${encodeURIComponent(g.id)}/sport/soccer/feed?version=2&view=recent&viewFrame=default`,{credentials:"omit"});
-      if(!r.ok)FCF[g.id]={ts:Date.now(),none:true,st:r.status};
+      realSaid(r);if(!r.ok)fail(g,String(r.status));
       else{const f=fcParseFeed(await r.json());FCF[g.id]=f||{ts:Date.now(),none:true,st:"no game data"};
         if(f){if(f.ou!=null)g.ou=f.ou;if(f.ml.every(x=>x!=null))g.ml=f.ml;if(f.hs!=null&&fcIsFinal(f.st))FCFIN[g.id]={h:f.hs,a:f.as}}}}
-    catch(e){FCF[g.id]={ts:Date.now(),none:true,st:"blocked or offline"}}
+    catch(e){fail(g,"blocked or offline")}
     try{await fcPollPrices(FCF[g.id])}catch(e){}
     if(++n%5===0){fcSave();fcRender(true)}
     await new Promise(r=>setTimeout(r,150))}
-  fcSave();FCBUSY=false;fcRender(true);fcAuto()}
+  fcSave();FCBUSY=false;if(miss)again();fcRender(true);fcAuto()}
 /* poll prices straight from Real's public poll address (no login, nothing sent but the poll id) */
 let FCPST={};
 async function fcPollPrices(f){
   if(!f||!f.polls)return;
-  for(const k of ["win","tot","btts"]){const id=f.polls[k];if(!id||id===1)continue;const key=String(id),old=FCPO[key];
+  for(const k of ["win","tot","btts"]){const id=f.polls[k];if(!id||id===1||realNoPolls())continue;const key=String(id),old=FCPO[key];
     if(old&&Date.now()-old.ts<3*36e5)continue;
     try{const r=await fetch("https://mobileweb.realapp.com/polls/"+encodeURIComponent(id),{credentials:"omit"});
-      if(!r.ok){FCPST[key]=r.status;continue}
+      realSaid(r);if(!r.ok){FCPST[key]=r.status;continue}
       const P=(await r.json()).poll;
       if(P&&Array.isArray(P.options)&&P.options.length){FCPO[key]={mw:P.minWager,opts:P.options.map(o=>({l:String(o.label||""),o:parseFloat(o.odds),m:o.multiplier})),ts:Date.now()};FCPST[key]=200}
       else FCPST[key]="no options"}
