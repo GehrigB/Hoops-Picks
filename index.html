@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v134 (daily player picks: places projected past 20th are pulled in, so their karma is lower; college history leaves out picks from the wrong school)</p>
+<p class="note" id="ver">Page version: v135 (History, Player stat picks: every player the daily cards suggested, not only the best one)</p>
 </main>
 
 <script>
@@ -1913,7 +1913,42 @@ function wireTracker(){const q=$("ptq");if(q)q.oninput=()=>{const t=$("pttb");if
 // picks already saved whose game (or day) has no result yet
 function histWait(L,daily){const t=e=>new Date(e.start).getTime(),W=L.filter(e=>t(e)>Date.now()-36*36e5).sort((a,b)=>t(a)-t(b)),f=x=>new Date(x).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});if(!W.length)return "";
   return `<h3 style="margin:14px 0 4px">Saved, waiting for results (${W.length})</h3><div class="wrap"><table><thead><tr><th>${daily?"First game":"Start"}</th><th>Poll</th><th>Pick</th><th>Hit chance</th><th>Karma if he hits</th><th>Last saved</th></tr></thead><tbody>${W.slice(0,60).map(e=>`<tr><td>${f(e.start)}</td><td>${esc(daily?dsLabel(e.stat,e.k):kgPoll(e))}</td><td><b>${esc(e.name)}</b></td><td>${(e.p*100).toFixed(0)}%</td><td>~${Math.round(e.pts)}</td><td>${f(e.ts)}</td></tr>`).join("")}</tbody></table></div>`}
+/* History, Player stat picks, "All picks shown" (v135): the 8 players each poll's card listed, not only the best one. They come from the full lists that
+   tools/track.js saves before the first game each day (data/track/X/DAY.json, from Dec 23, 2026) and are graded like the saved picks: Real's results list first, then the box score. */
+let DPV="all";try{if(localStorage.getItem("hp-dpv")==="top")DPV="top"}catch(e){}
+const SHN=8,SHFROM="2026-12-23",SHD={},SHO=new Set();let SHLIM=14;   // SHLIM: days loaded at a time, newest first; SHO: days the user opened or closed
+const dpTabs=()=>`<div class="tabs" style="margin:0 0 10px">${[["all","All picks shown"],["top","Best pick only"]].map(([k,l])=>`<button type="button" data-dpv="${k}" class="${DPV===k?"on":""}">${l}</button>`).join("")}</div>`;
+function dpWire(){document.querySelectorAll("#histbody [data-dpv]").forEach(b=>b.onclick=()=>{DPV=b.dataset.dpv;try{localStorage.setItem("hp-dpv",DPV)}catch(e){}renderHist()})}
+function shDays(){const r=perRange(),out=[],t=new Date();for(let i=0;i<400;i++){const d=dayKey(new Date(t.getFullYear(),t.getMonth(),t.getDate()-i));if(d<SHFROM||(r&&d<r[0]))break;if(!r||d<=r[1])out.push(d)}return out}
+// {hit, place, pts, dnp, ns}: pts is null while there is no list from Real to take a place from. null: no result yet
+function shGrade(po,r,P){const k=LG==="f"?fcListed(dsK(r[0])):dsK(r[0]),q=P&&(P.rows.find(x=>x.key===k)||(m=>m.length===1&&!po.r.some(y=>y!==r&&dsK(y[0])===m[0].key)?m[0]:null)(P.rows.filter(x=>lsSame(x.name,r[0]))));
+  if(q)return {hit:q.hit,place:q.place,pts:q.hit?dsPay(q.place):0,ns:q.ns,dnp:!q.hit&&r.length>12&&r[12]===null};
+  if(r.length<13)return null;const v=r[12],hit=v!=null&&v>=(P?P.k:po.k),place=P?P.rows.length+1:null;   // nobody voted for this player: placed after the whole list
+  return {hit,place,pts:P?(hit?dsPay(place):0):null,dnp:v===null}}
+function renderShown(body,info){perMark();const all=shDays(),days=all.slice(0,SHLIM),need=days.filter(d=>!(d in SHD));
+  if(need.length){body.innerHTML=dpTabs()+'<p class="empty">Loading the saved picks…</p>';dpWire();info.textContent="";
+    need.forEach(d=>SHD[d]=0);Promise.all(need.map(d=>fetch(`data/track/${LG}/${d}.json?t=${Date.now()}`,{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null).then(j=>SHD[d]=j))).then(()=>{if(!$("tab-hist").hidden&&HSEC==="daily"&&DPV==="all")renderHist()});return}
+  if(days.some(d=>SHD[d]===0))return;   // still on their way: the load above draws the page
+  const rows=[],D=[];
+  days.forEach(d=>{const T=SHD[d];if(!T)return;const polls=T.polls.map(po=>{const L=(DSI[po.stat]||[]).filter(P=>P.day===d),P=L.find(P=>P.k===po.k)||L[0];
+      return {po,P,e:PLOG["ds|"+d+"|"+po.stat],rs:po.r.filter(r=>r[8]!=="out"&&r[8]!=="wait").slice(0,SHN).map((r,i)=>{const x={n:i+1,r,stat:po.stat,g:T.games[r[2]],res:shGrade(po,r,P)};rows.push(x);return x})}});D.push({d,T,polls})});
+  const done=rows.filter(x=>x.res&&x.res.pts!=null),wait=rows.length-done.length;
+  info.textContent=`Showing ${perLabel()}. Every player the daily cards suggested: the ${SHN} best in each of Real's daily polls, saved before the day's first game (${rows.length} players on ${D.length} day${D.length===1?"":"s"}, ${done.length} graded, ${wait} waiting). Saved since Dec 23, 2026. The order can differ from what you saw later in the day or with sportsbook odds loaded; where the final best pick was someone else, it is named above the list. You can pick one player per poll, so compare the averages: these are not totals you could have earned. A hit pays 10 karma a place up to 200 at 20th, then 1 more per place; a miss costs nothing.`;
+  if(!rows.length){body.innerHTML=dpTabs()+'<p class="empty">No saved lists for '+perLabel()+' in this sport.</p>';dpWire();return}
+  const pc=x=>(x*100).toFixed(0)+"%",line=(n,a)=>{const h=a.filter(x=>x.res.hit).length;return `<tr><td><b>${esc(n)}</b></td><td>${a.length}</td><td>${h}</td><td>${pc(h/a.length)}</td><td>${pc(avg(a.map(x=>x.r[3])))}</td><td>${avg(a.map(x=>x.res.pts)).toFixed(1)}</td><td>${avg(a.map(x=>x.r[11]||0)).toFixed(1)}</td></tr>`};
+  const tab=(h,L)=>`<h3 style="margin:14px 0 4px">${h}</h3><div class="wrap" style="margin-top:4px"><table><thead><tr><th></th><th>Players</th><th>Hits</th><th>Hit %</th><th>Expected hit %</th><th>Karma per player</th><th>Expected per player</th></tr></thead><tbody>${L.filter(x=>x[1].length).map(x=>line(...x)).join("")}</tbody></table></div>`;
+  const cap=s=>dsLabel(s,1).replace(/^\d+\+ /,"").replace(/^./,c=>c.toUpperCase());let html=dpTabs();
+  if(done.length)html+=tab("By spot on the card",[...Array(SHN)].map((_,i)=>[i?"#"+(i+1):"★ #1",done.filter(x=>x.n===i+1)]).concat([["All",done]]))+tab("By poll",[...new Set(done.map(x=>x.stat))].sort().map(s=>[cap(s),done.filter(x=>x.stat===s)]));
+  else html+='<p class="empty">Nothing graded yet for '+perLabel()+(LG==="w"?": Real has not posted a daily women's poll, so there are no places to grade from.":".")+'</p>';
+  html+='<h3 style="margin:18px 0 4px">Every pick, day by day</h3>'+D.map((x,i)=>{const a=x.polls.flatMap(p=>p.rs).filter(y=>y.res),h=a.filter(y=>y.res.hit).length,op=SHO.has(x.d)?i>0:i===0;
+    return `<details data-shd="${x.d}"${op?" open":""} style="margin:6px 0"><summary style="cursor:pointer"><b>${x.d}</b> <small>${a.length?h+" of "+a.length+" hit":"waiting for results"}${x.T.late?" · saved after the first game, so only later games":""}</small></summary>`+
+      x.polls.map(({po,P,e,rs})=>`<div class="wrap" style="margin-top:8px"><b>${esc(dsLabel(po.stat,P?P.k:po.k))}</b>${P&&P.k!==po.k?` <small>(the card used ${po.k}+)</small>`:""}${e&&rs.length&&dsK(e.name)!==dsK(rs[0].r[0])?` <small>· final best pick: <b>${esc(e.name)}</b>${(q=>q?q.res==="W"?`, <span class="pos">hit</span> #${q.place}`:`, <span class="neg">miss</span>`:"")(dsResult(e))}</small>`:""}<table><thead><tr><th>#</th><th>Player</th><th>Game</th><th>Hit chance</th><th>EV</th><th>Result</th><th>Place (projected)</th><th>Karma</th></tr></thead><tbody>`+
+        rs.map(({n,r,g,res:q})=>`<tr><td>${n===1?"★":n}</td><td>${esc(r[0])}</td><td>${g?esc(g.aa||g.a)+" @ "+esc(g.ha||g.h):"–"}</td><td>${pc(r[3])}</td><td>${r[11]==null?"–":r[11].toFixed(1)}</td><td>${!q?'<span class="empty">waiting</span>':q.hit?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'}${q&&q.dnp?" <small>did not play</small>":q&&q.ns?" <small>did not start</small>":r[12]!=null&&(!q||(r[12]>=(P?P.k:po.k))===!!q.hit)?` <small>${r[12]}</small>`:""}</td><td>${q&&q.place?"#"+q.place:"–"} <small>(${r[9]?"#"+Math.round(r[9]):"–"})</small></td><td>${!q||q.pts==null?"–":q.pts?'<span class="pos">+'+q.pts+"</span>":"0"}</td></tr>`).join("")+"</tbody></table></div>").join("")+"</details>"}).join("");
+  if(all.length>days.length)html+=`<p><button type="button" id="shmore">Load ${Math.min(14,all.length-days.length)} older days</button></p>`;
+  body.innerHTML=html+calHist();dpWire();const m=$("shmore");if(m)m.onclick=()=>{SHLIM+=14;renderHist()};
+  body.querySelectorAll("[data-shd]").forEach((x,i)=>x.ontoggle=()=>{if(x.open===(i===0))SHO.delete(x.dataset.shd);else SHO.add(x.dataset.shd)})}
 function renderHistPlayers(body,info,inC,daily){
+  if(daily&&DPV==="all"){renderShown(body,info);return}
   const CONFS=new Set(($("confs").value||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
   const okConf=e=>CONFS.size===0||(!e.a.conf&&!e.h.conf)||inC(e.a.conf)||inC(e.h.conf);
   perMark();const fc=e=>e.kind==="pgoal"||e.kind==="passist",all=Object.values(PLOG||{}).filter(e=>(e.kind==="player"||fc(e))&&!!e.ds===!!daily&&okConf(e)&&perOk(e)&&!wrongTeam(e));
@@ -1921,8 +1956,8 @@ function renderHistPlayers(body,info,inC,daily){
   all.forEach(e=>{let r=null;if(fc(e)){const f=FCFIN[e.gid],s=f&&fcScored(e,f);if(s)r={res:s,v:""}}else r=e.ds?dsResult(e):ppResult(e);if(!r){pend++;wait.push(e);return}const a=fc(e)?fcActual(e):e.ds?dsActual(e,r):plActual(e);items.push({e,r,a,date:dayKey(new Date(e.start))})});
   items.sort((x,y)=>new Date(x.e.start)-new Date(y.e.start));
   info.textContent=`Showing ${perLabel()}. `+(daily?`Player stat picks: Real's daily polls, one player per stat from any game that day`:`In-game player picks: the player polls inside each game, one player from that game`)+` (${all.length} saved, ${items.length} graded, ${pend} waiting). Each poll gets the player with the best expected karma${daily?" of the whole day. His numbers freeze when his own game starts, and only a better pick from a later game replaces him":", frozen at "+TIPW()}. A pick is not a bet: a miss costs nothing. `+(daily?`A hit pays 10 karma a place up to 200 at 20th, then 1 more per place, graded from Real's own results list.`:`A hit pays 10 karma a place, up to 100 from 10th on. It uses his real place once the poll's results are saved, otherwise the projection.`);
-  const top=histWait(wait,daily),tail=daily?calHist():placeTable();
-  if(!items.length){body.innerHTML=top+'<p class="empty">Nothing graded for '+perLabel()+' yet. Picks are saved before '+(daily?"each game starts":TIPW())+' and graded once the results are in.</p>'+tail;wireTracker();return}
+  const top=(daily?dpTabs():"")+histWait(wait,daily),tail=daily?calHist():placeTable();
+  if(!items.length){body.innerHTML=top+'<p class="empty">Nothing graded for '+perLabel()+' yet. Picks are saved before '+(daily?"each game starts":TIPW())+' and graded once the results are in.</p>'+tail;wireTracker();dpWire();return}
   const kar=i=>i.r.res==="W"?Math.round(i.a.pts):0;
   const sum=arr=>{const w=arr.filter(x=>x.r.res==="W").length;return {n:arr.length,w,pct:arr.length?(w/arr.length*100).toFixed(1)+"%":"–",k:arr.reduce((a,x)=>a+kar(x),0),ek:arr.reduce((a,x)=>a+(x.e.ev||0),0)}};
   const line=(n,arr)=>{const t=sum(arr);return `<tr><td><b>${esc(n)}</b></td><td>${t.n}</td><td>${t.w}</td><td>${t.pct}</td><td>${t.n?(t.k/t.n).toFixed(1):"–"}</td><td>${t.n?(t.ek/t.n).toFixed(1):"–"}</td><td><span class="pos">+${t.k}</span></td></tr>`};
@@ -1934,7 +1969,7 @@ function renderHistPlayers(body,info,inC,daily){
   const ab=t=>t.abbr||t.name;
   html+=`<h3 style="margin:18px 0 4px">Recent picks</h3><div class="wrap"><table><thead><tr><th>Date</th><th>Game</th><th>Poll</th><th>Pick</th><th>Hit chance</th><th>Result</th><th>Place</th><th>Karma</th></tr></thead><tbody>`+
     items.slice(-40).reverse().map(i=>{const e=i.e;return `<tr><td>${i.date}</td><td>${e.ds?"whole day":esc(ab(e.a))+" @ "+esc(ab(e.h))}</td><td>${esc(e.ds?dsLabel(e.stat,i.r.k||e.k):fc(e)?stn(e):(STSHORT[e.stat]||e.stat)+(ANYTIME(e.stat)?"":" "+e.k+"+"))}</td><td>${esc(e.name)}</td><td>${(e.p*100).toFixed(0)}%</td><td>${i.r.res==="W"?'<span class="pos">Hit</span>':'<span class="neg">Miss</span>'} <small>${i.r.dnp?"did not play":i.e.ds?"":i.r.v}</small></td><td>${i.r.ns||fcNoStart(e)?"<small>did not start</small>":i.a.place?"#"+i.a.place:"<small>~#"+Math.round(i.a.pts/10)+" est.</small>"}</td><td>${i.r.res==="W"?'<span class="pos">+'+Math.round(i.a.pts)+"</span>":"0"}</td></tr>`}).join("")+`</tbody></table></div>`;
-  body.innerHTML=html+tail;wireTracker()}
+  body.innerHTML=html+tail;wireTracker();dpWire()}
 function renderHist(){
   if(LG==="f"){try{fcHist()}catch(e){}return}
   if(LG==="w"){const b=$("hs-player");if(b)b.hidden=true;if(HSEC==="player")HSEC="blend"}
