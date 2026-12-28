@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v133 (WCBB: huge spreads priced right, realistic karma for the daily player picks; college totals use their real spread of results)</p>
+<p class="note" id="ver">Page version: v134 (daily player picks: places projected past 20th are pulled in, so their karma is lower; college history leaves out picks from the wrong school)</p>
 </main>
 
 <script>
@@ -1360,9 +1360,13 @@ function plTrain(){const ready=DST&&Object.keys(DST.days||{}).length>=3&&(PLY||F
     if(!n)days.slice(-4).forEach(D=>test(D,new Set(days.filter(d=>d!==D))));   // too few days to look back from: leave one day out instead
     // the best-looking picks are partly the luckiest guesses, so their value is trimmed to what such picks have really earned (60 picks at face value mixed in)
     const M=fit(new Set(days));if(M&&n)PLM=Object.assign(M,{ok:em<eb,miss:em/n,old:eb/n,inr:inr/n,n,np,trim:np?Math.max(.5,Math.min(1,(real+60*said/np)/(said+60*said/np))):1,days:days.length})}catch(e){PLM=null}}
+// Deep places (v134): on the live cards the best-looking players projected past 20th landed higher than projected, more so the deeper the projection
+// (about 28th landed 25th, 52nd landed 42nd, 103rd landed 73rd: 169 of them, Dec 23-27, 2026). The crowd sees the same news and prices we do, which the replays
+// of past days cannot show. So the part past 20th is pulled in by a fifth on the log scale. On 116 of those players that took the average overestimate from 9 karma to 0.
+const PLDEEP=.8,plDeep=l=>{const t=Math.log(20);return l>t?t+PLDEEP*(l-t):l};
 // place and karma for today's candidates (rows sorted by hit chance)
 function plApply(rows,po,G){if(!PLM||!PLM.ok||!rows.length)return;const H=plGames(po.stat);rows.forEach(r=>{const g=H.get(r.key);r.sig=g?plSig(g.v,po.k,g.star):null;r.tm=r.team||(g?g.tm:null)});
-  if(!plFeat(rows,po.stat,G,po.day))return;const mx=plMax(po.stat,null,G),LL=plOrder(rows.map(r=>PLM.pred(r.x)));
+  if(!plFeat(rows,po.stat,G,po.day))return;const mx=plMax(po.stat,null,G),LL=plOrder(rows.map(r=>PLM.pred(r.x))).map(plDeep);
   rows.forEach((r,i)=>{const l=LL[i],cap=x=>Math.max(1,Math.min(mx*PLCAP,x));r.place=cap(Math.exp(l));r.lo=cap(Math.exp(l-.84*PLM.sd));r.hi=cap(Math.exp(l+.84*PLM.sd));r.pts=plKarma(l,PLM.sd,mx);r.ev=r.p*r.pts*PLM.trim;delete r.x;delete r.sig;delete r.tm})}
 /* ---- the karma contest: rival formulas pick a player in every daily poll from the same saved chances and places, before the games
    (tools/track.js scores them each morning into data/lab_X.json). The site itself runs only on the EV formula ("page" below): nothing here changes its picks. Shown in History, Compare models.
@@ -1862,6 +1866,12 @@ function ppResult(e){if(PRO){const b=NBBOX&&NBBOX[e.gid];if(!b||!f_ok(e))return 
   if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}
   return BOXG.has(String(e.gid))?{v:0,res:"L",dnp:true}:null}
 const f_ok=e=>!!finalOf(e.gid);
+// Until Dec 21, 2026 some college picks named a player from a school with a similar name (a Florida player in a Florida State game).
+// They stay in the pick log, but History leaves out any in-game pick whose player never played for either team in that game (v134).
+let GTM=null,GTMN=-1;
+function wrongTeam(e){if((LG!=="m"&&LG!=="w")||e.kind!=="player"||e.ds||!e.pid)return false;
+  if(GTMN!==byPlayer.size){GTMN=byPlayer.size;GTM=new Map();byPlayer.forEach(g=>g.forEach(r=>{const k=String(r.game);if(!GTM.has(k))GTM.set(k,new Set());GTM.get(k).add(r.team)}))}
+  const t=GTM.get(String(e.gid)),g=byPlayer.get(e.pid);return !!(t&&t.size>=2&&g&&g.length&&!g.some(r=>t.has(r.team)))}
 function plActual(e){   // karma points the pick is worth if he hits: his real place in the closed poll when we have it
   try{const pl=PLACE&&PLACE.polls&&e.pollId&&PLACE.polls[String(e.pollId)];
     if(pl&&pl.r){let r=pl.r[pkey(e.name)]||pl.r[dsK(e.name)];if(!r){kn();const c=sfxKeys(e.name).filter(k=>pl.r[k]&&!KN.has(k));if(c.length===1)r=pl.r[c[0]]}return {pts:r?ptsFor(r):100,place:r||null}}}catch(x){}
@@ -1890,7 +1900,7 @@ const TIPW=()=>LG==="l"||LG==="c"?"kickoff":LG==="h"?"puck drop":"tip-off";
 function placeTable(){
   const P=(PLACE&&PLACE.players)||{},polls=(PLACE&&PLACE.polls)||{},np=Object.keys(polls).length,npl=Object.keys(P).length;
   const by={};Object.values(polls).forEach(p=>{by[p.stat]=(by[p.stat]||0)+1});
-  const mine=Object.values(PLOG||{}).filter(e=>(e.kind==="player"||e.kind==="pgoal"||e.kind==="passist")&&e.pollId&&(LG==="f"?FCFIN[e.gid]:finalOf(e.gid)));
+  const mine=Object.values(PLOG||{}).filter(e=>(e.kind==="player"||e.kind==="pgoal"||e.kind==="passist")&&e.pollId&&!wrongTeam(e)&&(LG==="f"?FCFIN[e.gid]:finalOf(e.gid)));
   const got=mine.filter(e=>polls[String(e.pollId)]).length;
   let h=`<h3 style="margin:22px 0 4px">Where players place in Real's polls</h3>`;
   if(!np&&!npl){return h+`<p class="empty">Nothing recorded yet for ${PRO?PRO.name:LG==="f"?"soccer":LG==="w"?"women's college basketball":"college basketball"}. Places are saved each night (about 11:30pm Pacific) by the results task, which reads each finished poll's results list on Real in your signed-in Chrome. Until a player has saved places, the karma in his picks is an estimate: players are ranked by their chance to hit, and the likeliest is assumed to be the most picked (place 1 pays 10, place 2 pays 20 and so on).</p>`}
@@ -1906,7 +1916,7 @@ function histWait(L,daily){const t=e=>new Date(e.start).getTime(),W=L.filter(e=>
 function renderHistPlayers(body,info,inC,daily){
   const CONFS=new Set(($("confs").value||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
   const okConf=e=>CONFS.size===0||(!e.a.conf&&!e.h.conf)||inC(e.a.conf)||inC(e.h.conf);
-  perMark();const fc=e=>e.kind==="pgoal"||e.kind==="passist",all=Object.values(PLOG||{}).filter(e=>(e.kind==="player"||fc(e))&&!!e.ds===!!daily&&okConf(e)&&perOk(e));
+  perMark();const fc=e=>e.kind==="pgoal"||e.kind==="passist",all=Object.values(PLOG||{}).filter(e=>(e.kind==="player"||fc(e))&&!!e.ds===!!daily&&okConf(e)&&perOk(e)&&!wrongTeam(e));
   const items=[],wait=[];let pend=0;
   all.forEach(e=>{let r=null;if(fc(e)){const f=FCFIN[e.gid],s=f&&fcScored(e,f);if(s)r={res:s,v:""}}else r=e.ds?dsResult(e):ppResult(e);if(!r){pend++;wait.push(e);return}const a=fc(e)?fcActual(e):e.ds?dsActual(e,r):plActual(e);items.push({e,r,a,date:dayKey(new Date(e.start))})});
   items.sort((x,y)=>new Date(x.e.start)-new Date(y.e.start));
