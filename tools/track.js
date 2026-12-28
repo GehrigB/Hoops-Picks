@@ -15,6 +15,8 @@ const tkSrc=r=>r.dk?1:/^his last/.test(r.src)?0:/^Real/.test(r.src)?3:2;
 let TKIN=null;const tkFetch=window.fetch.bind(window);
 window.fetch=(u,o)=>{const s=String(u);if(TKIN&&s.startsWith(ESPNB)){const q=new URL(s),k=q.pathname.split("/sports/")[1]+"|"+(q.searchParams.get("dates")||q.searchParams.get("event")||"");return Promise.resolve(TKIN[k]?new Response(JSON.stringify(TKIN[k])):new Response("",{status:404}))}return tkFetch(u,o)};
 let TKDK="";
+// players named in the comments: {name: [comments naming him, comments naming anyone, place before the leak]}, to check and re-tune LKB later
+const tkLeak=c=>{const o={};c.forEach(r=>{if(r.leak)o[r.name]=[r.leak.n,r.leak.N,tkR(r.leak.was,10)]});return Object.keys(o).length?o:undefined};
 async function tkRecord(day){const all=dsGames(day),gs=all.filter(x=>x.start>Date.now()+6e4);if(!gs.length)return null;
   const old=await tkGet("data/track/"+LG+"/"+day+".json"),lock=Math.min(...all.map(x=>x.start));
   if(lock<=Date.now()&&old)return null;   // the polls have closed and the day is already saved: keep what was known before
@@ -22,7 +24,7 @@ async function tkRecord(day){const all=dsGames(day),gs=all.filter(x=>x.start>Dat
   DKP={};DKE={};LSG={};LSI={ts:0,ok:false,by:{}};await lsInj(1);await lsGoalies(day,0);await lsFives(0);await lsOuts(0);await dkAll(gs);TKDK=DKT?gs.filter(x=>Object.keys((DKP[x.id]||{on:{}}).on).length).length+" of "+gs.length+" games with DraftKings lines":"";
   if(LG==="f")for(const x of gs)await lsLineup(x);plTrain();
   const G=new Map(all.map((x,i)=>[x.id,i])),polls=dsPolls(day).map(po=>{const c=dsCands(po,gs);
-    return {stat:po.stat,k:po.k,posted:po.posted?1:0,sd:c.length&&c[0].lo&&PLM?tkR(PLM.sd,1e3):undefined,mx:Math.round(plMax(po.stat,null,gs.length)),r:[...c,...c.left].map(r=>[r.name,r.pid||0,G.get(r.gid),tkR(r.live.s==="out"||r.live.s==="wait"?r.p*(r.play==null?1:r.play):r.p,1e3),tkR(r.p0,1e4),tkR(r.play0,1e3),tkSrc(r),tkR(r.own,1e4),r.five?"5":r.live.s,tkR(r.place,10),tkR(r.pts,1),tkR(r.ev,10)])}}).filter(p=>p.r.length);
+    return {stat:po.stat,k:po.k,posted:po.posted?1:0,sd:c.length&&c[0].lo&&PLM?tkR(PLM.sd,1e3):undefined,mx:Math.round(plMax(po.stat,null,gs.length)),lk:tkLeak(c),r:[...c,...c.left].map(r=>[r.name,r.pid||0,G.get(r.gid),tkR(r.live.s==="out"||r.live.s==="wait"?r.p*(r.play==null?1:r.play):r.p,1e3),tkR(r.p0,1e4),tkR(r.play0,1e3),tkSrc(r),tkR(r.own,1e4),r.five?"5":r.live.s,tkR(r.place,10),tkR(r.pts,1),tkR(r.ev,10)])}}).filter(p=>p.r.length);
   if(!polls.length)return null;
   return {day,at:new Date().toISOString(),late:lock<=Date.now()?1:0,noinj:LSPATH&&!LSI.ok?1:undefined,games:all.map(x=>({id:x.id,s:new Date(x.start).toISOString(),a:x.a.name,h:x.h.name,aa:x.a.abbr,ha:x.h.abbr})),polls}}
 // ---- 2. grade: undefined: that game's box score is not in yet; null: it is, and he is not in it

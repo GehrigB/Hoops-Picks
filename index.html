@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v135 (History, Player stat picks: every player the daily cards suggested, not only the best one)</p>
+<p class="note" id="ver">Page version: v136 (daily picks check Real's comments for leaked players and lower their karma)</p>
 </main>
 
 <script>
@@ -1475,8 +1475,74 @@ function dsCands(po,games){const nGames=games.length,{rows,left}=dsBase(po,games
   rows.forEach((r,i)=>{const sh=dsShare(r.key,po.stat,dsRankShare(po.stat,i)),py=dsPayAt(sh.s,po.stat,nGames);r.share=sh.s;r.hist=sh.n;r.places=sh.places;r.sat=sh.sat;r.place=py.place;r.pts=py.pay;r.ev=r.p*r.pts});
   if(LG==="w"&&!Object.keys(DSI).length)rows.forEach((r,i)=>{const l=DSRK.a+DSRK.b*Math.log(i+1);r.place=Math.exp(l);r.pts=PLZ.reduce((s,z)=>s+plPay(Math.exp(l+z*DSRK.sd)),0)/PLZ.length;r.ev=r.p*r.pts});
   plApply(rows,po,nGames);   // the learned projection, when it is ready and beating the plain formula above
+  lkApply(rows,po,nGames);   // players given away in the comments under Real's post
   rows.forEach(r=>{if(r.play!=null){r.p*=r.play;r.ev*=r.play}});   // the chance to hit so far was "if he plays"
   rows.sort((a,b)=>(a.live.done?1:0)-(b.live.done?1:0)||b.ev-a.ev);rows.left=left;return rows}
+/* ---- leaked picks: players people name in the comments under Real's daily post (data/leaks_X.json, read about once an hour while the polls are open).
+   A comment is often a whole line-up, one name per poll, so the first name goes with the first poll and so on. */
+const LKNICK={n:{mpj:"michaelporterjr",sga:"shaigilgeousalexander",kat:"karlanthonytowns",naw:"nickeilalexanderwalker",joker:"nikolajokic",coop:"cooperflagg",melo:"lameloball",podz:"brandinpodziemski",bpodz:"brandinpodziemski",yax:"yaxellendeborg",wemby:"victorwembanyama",wemb:"victorwembanyama",jt:"jaysontatum",iq:"immanuelquickley",ddv:"dontedivincenzo",cmb:"collinmurrayboyles",pg:"paulgeorge",ad:"anthonydavis",kd:"kevindurant",bron:"lebronjames",greekfreak:"giannisantetokounmpo",book:"devinbooker",dbook:"devinbooker",spida:"donovanmitchell",dmitch:"donovanmitchell",ant:"anthonyedwards",jb:"jaylenbrown",og:"oganunoby",ar:"austinreaves",sengun:"alperensengun",bam:"bamadebayo",cp:"chrispaul",dame:"damianlillard",scottie:"scottiebarnes",lu:"luguentzdort",pods:"brandinpodziemski"},
+  l:{jsn:"jaxonsmithnjigba",cmc:"christianmccaffrey",k:"kennethwalkeriii",tet:"tetairoamcmillan",cd:"ceedeelamb",arsb:"amonrastbrown",jj:"justinjefferson",jt:"jonathantaylor"},h:{mcdavid:"connormcdavid",ovi:"alexanderovechkin",sid:"sidneycrosby",mackinnon:"nathanmackinnon"},c:{},m:{},w:{},f:{}};
+const LKLAB=[["Points",/^(points?|pts?)$/],["Assists",/^(assists?|asts?)$/],["Rebounds",/^(rebounds?|rebs?|boards)$/],["3-pointers made",/^(threes?|\d?pts made|3s|3pts?|3pm|\d-?pointers)$/],["Shots on goal",/^(shots?|sog)$/],["Hits",/^hits?$/],["Saves",/^saves?$/],["Goals",/^goals?$/],["Chances created",/^(chances?|cc)$/],["Receptions",/^(receptions?|recs?|catches)$/],["Rush+Rec yards",/^(yards?|yds?)$/],["Anytime TD",/^(tds?|touchdowns?)$/]];
+const LKSTOP=new Set("all mac for the and his her him who got get hit hits miss day only until they will this that from with going game games picks pick everyone everything best today tonight just like love good great more karma farm young white green brown black king grant price rose may mark chase case hunter bones bank love joe cam max will rob jay ray ace tre one two four".split(" "));
+const lkEd=(a,b)=>{if(Math.abs(a.length-b.length)>2)return 3;let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const q=[i];for(let j=1;j<=b.length;j++)q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=q}return p[b.length]};
+// pool: [{key, name, place}] of everyone who could be picked that day
+function lkPool(list){const by=new Map();list.forEach(x=>{const o=by.get(x.key);if(!o){const w=String(x.name).replace(SFXR,"").split(/\s+/),f=dsK(w[0]),l=dsK(w.slice(1).join("")),e=dsK(w[w.length-1]);by.set(x.key,{key:x.key,name:x.name,base:dsK(w.join("")),f,l,e,place:x.place||999})}else if(x.place&&x.place<o.place)o.place=x.place});return [...by.values()]}
+// who is meant: exact name, nickname, last name, first name, the start of either, then a typo. Two players with that name: the one more people usually pick.
+function lkFind(txt,P,lg,strict){const s=String(txt).replace(/\(.*?\)/g," ").replace(/['’`]s\b/g,""),k=/^k-?9$/i.test(s.trim())?"k":dsK(s);if(k.length<2&&k!=="k")return null;
+  const best=a=>a.length?a.slice().sort((x,y)=>x.place-y.place)[0]:null,nk=(LKNICK[lg]||{})[k];
+  if(nk){const q=dsK(nk.replace(/(jr|iii|ii)$/,""));return P.find(x=>x.key===nk||x.base===q)||null}
+  if(strict&&(k.length<4||LKSTOP.has(k)))return null;
+  const t=[x=>x.key===k||x.base===k,x=>x.l===k||x.e===k,x=>x.f===k];for(const f of t){const b=best(P.filter(f));if(b)return b}
+  const w=s.trim().split(/[\s.]+/).filter(Boolean);
+  if(w.length===2){const a=dsK(w[0]),b=dsK(w[1]),q=best(P.filter(x=>a&&x.f[0]===a[0]&&(x.e===b||x.l===b)&&(a.length<3||x.f.startsWith(a.slice(0,3)))));if(q)return q}
+  if(strict)return null;
+  if(k.length>=4){const q=best(P.filter(x=>x.l.startsWith(k)||x.f.startsWith(k)||x.base.startsWith(k)));if(q)return q}
+  if(k.length>=5){const q=best(P.filter(x=>lkEd(k,x.base)<=(k.length>=9?2:1)||lkEd(k,x.e)<=(k.length>=8?2:1)||(x.f.length>=5&&lkEd(k,x.f)<=1)));if(q)return q}
+  return null}
+// names inside a sentence, longest first
+function lkScan(txt,P,lg,loose){const w=String(txt).split(/[\s,|/;:!?]+/).map(x=>x.replace(/^[^A-Za-z\u00c0-\u024f]+|[^A-Za-z\u00c0-\u024f.]+$/g,"")).filter(Boolean),out=[];
+  for(let i=0;i<w.length;){let hit=null,n=0;for(n=Math.min(3,w.length-i);n>=1&&!hit;n--){const t=w.slice(i,i+n).join(" ");if(n===1)hit=lkFind(t,P,lg,true)||(loose&&!LKSTOP.has(dsK(t))?lkFind(t,P,lg):null);else{const k=dsK(t),c=P.filter(x=>x.key===k||x.base===k||x.l===k);hit=c.length?c.sort((x,y)=>x.place-y.place)[0]:w.slice(i,i+n).length===2&&w[i].replace(".","").length===1?lkFind(t,P,lg,true):null}if(hit)break}
+    if(hit){out.push(hit);i+=n}else i++}
+  return out}
+// one comment -> [[poll number, player], ...]
+function lkRead(text,polls,P,lg){const N=polls.length,out=[],all=p=>polls.forEach((_,i)=>out.push([i,p])),clean=s=>s.replace(/\b(for|4)\s+(all|everything|every\w*|all of (th)?em)\b.*$/i,"").replace(/\b(everything|all\s*\d?)\b/ig,"").replace(/[x×*]\s?\d\b|\b\d\s?[x×]\b/ig,"").trim();
+  if(/\bno one\b/i.test(text))return out;
+  let segs=text.split(" / ").map(s=>s.trim()).filter(Boolean);
+  if(segs.length===1){const s=segs[0].split(/\s*[,|]\s*|\s+[-–]\s+/).filter(Boolean);if(s.length===N)segs=s}
+  const lab=segs.map(s=>{const m=s.match(/^(?:\d+\+?\s*)?([A-Za-z0-9-]+)\s*[:\-]?\s+(.+)$/);if(!m)return null;const L=LKLAB.find(([,r])=>r.test(m[1].toLowerCase()));const i=L?polls.findIndex(p=>p===L[0]):-1;return i<0?null:[i,lkFind(m[2],P,lg)]});
+  if(lab.filter(Boolean).length>=2){lab.forEach(x=>{if(x&&x[1])out.push(x)});return out}
+  if(segs.length>=2){let f=segs.map(s=>s.length<=40?lkFind(clean(s),P,lg)||lkScan(s,P,lg)[0]||null:null);
+    if(f.length>N){const g=f.filter(Boolean);if(g.length===N)f=g;else if(f.slice(1,N+1).filter(Boolean).length>f.slice(0,N).filter(Boolean).length)f=f.slice(1,N+1);else f=f.slice(0,N)}
+    if(f.length===N){f.forEach((p,i)=>{if(p)out.push([i,p])});return out}
+    [...new Set(f.filter(Boolean))].forEach(all);return out}
+  const c=clean(segs[0]||""),one=c.split(/\s+/).length<=3?lkFind(c,P,lg):null,isAll=c!==segs[0];if(one){all(one);return out}
+  const s=lkScan(c,P,lg,c.split(/\s+/).length<=N+1);if(s.length===N&&!isAll){s.forEach((p,i)=>out.push([i,p]));return out}
+  [...new Set(s)].slice(0,3).forEach(all);return out}
+// all comments of a day -> {n: comments naming a player, by: [per poll: Map(player key -> {n, up})]}
+function lkCount(list,polls,P,lg){const by=polls.map(()=>new Map()),seen=[];let n=0;list.forEach(raw=>{const m=String(raw).match(/^([\s\S]*)~(\d+)$/);if(!m)return;const r=lkRead(m[1],polls,P,lg);seen.push([m[1],r]);if(!r.length)return;n++;
+    const u=new Set();r.forEach(([i,p])=>{if(u.has(i+p.key))return;u.add(i+p.key);const o=by[i].get(p.key)||{n:0,up:0};o.n++;o.up+=+m[2];by[i].set(p.key,o)})});return {n,by,seen}}
+// How much a named player's place moves (v136): 446 players named in the comments of 10 finished sport-days (Dec 23-27, 2026). What counts is being named more often
+// than his projected place already explains (a player projected 1st is always named). Each day judged with a pull learned only from the other days, the karma guess for
+// them was off by 36.5 on average instead of 41.6. Not being named says nothing, so nobody is moved down the list.
+const LKB=.6,lkPull=(n,N,pl)=>n?Math.exp(-LKB*Math.max(0,Math.log((n+.5)/(N*.3/Math.max(1,pl)+.5)))):1;
+let LKD={days:{}},LKC={k:"",r:null};
+const lkLoad=()=>fetch("data/leaks"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(!j||!j.days||j.updated===LKD.updated)return;LKD=j;LKC.k="";try{dailyRender()}catch(e){}}).catch(()=>{});
+lkLoad();setInterval(lkLoad,10*6e4);
+// the day's comments, matched to the players on that day's cards
+function lkDay(day){const D=LKD.days&&LKD.days[day];if(!D||!D.c||!D.c.length)return null;const polls=dsPolls(day),games=dsGames(day);
+  const k=[day,D.at,polls.map(p=>p.stat+p.k).join(),games.length,byPlayer.size,KNV,!!ROS,!!PLY,!!FCT,Object.keys(DKP).length,Object.keys(DSPR).length].join("|");if(LKC.k===k)return LKC.r;
+  const L=[];polls.forEach(po=>{const b=dsBase(po,games);[...b.rows,...b.left].forEach((r,i)=>L.push({key:r.key,name:r.name,place:1/dsShare(r.key,po.stat,dsRankShare(po.stat,i)).s}))});
+  const C=lkCount(D.c,polls.map(p=>p.stat),lkPool(L),LG);LKC={k,r:{n:C.n,at:D.at,by:Object.fromEntries(polls.map((p,i)=>[p.stat,C.by[i]]))}};return LKC.r}
+// pull the named players up the list, which lowers their karma and value
+function lkApply(rows,po,G){let C=null;try{C=lkDay(po.day)}catch(e){}const M=C&&C.by[po.stat];if(!M||!M.size)return;const mx=plMax(po.stat,null,G);
+  rows.forEach(r=>{const o=M.get(r.key);if(!o||!r.place)return;const f=lkPull(o.n,C.n,r.place),was=r.place,p0=r.pts;r.leak={n:o.n,N:C.n,was,pts:p0};if(f>.97)return;
+    r.place=Math.max(1,was*f);if(r.lo){r.lo=Math.max(1,r.lo*f);r.hi=Math.max(1,r.hi*f);r.pts=Math.min(p0,plKarma(Math.log(r.place),PLM?PLM.sd:.5,mx))}else r.pts=Math.max(10,p0*plPay(r.place)/plPay(was));
+    r.ev=p0>0?r.ev*r.pts/p0:r.ev})}
+const lkNote=r=>{const o=r.leak;if(!o)return "";const mv=Math.round(o.was)>Math.round(r.place);
+  return ` · <span class="${mv?"neg":"empty"}">${mv?"⚠ leaked: ":""}named in ${o.n} of ${o.N} comments${mv?`, so moved from ${dsOrd(Math.round(o.was))} to ${dsOrd(Math.round(r.place))} (karma ${Math.round(o.pts)} to ${Math.round(r.pts)})`:", as many as his place suggests"}</span>`};
+function lkLine(day,closed){const D=LKD.days&&LKD.days[day];if(closed)return "";if(!D)return `<p class="sub" style="font-size:12px;margin:0 0 6px">Leak check: the comments under this Real post have not been read yet.</p>`;
+  let C=null;try{C=lkDay(day)}catch(e){}const old=Date.now()-new Date(D.at).getTime(),t=new Date(D.at).toLocaleString([],{weekday:"short",hour:"numeric",minute:"2-digit"});
+  return `<p class="sub" style="font-size:12px;margin:0 0 6px">Leak check: comments read ${t}${old>2.5*36e5?` <span class="neg">(${Math.round(old/36e5)} hours ago, so newer leaks are not in here)</span>`:""}. ${C&&C.n?`${C.n} of them name players. Anyone named more than his place suggests is moved up the list, which lowers his karma and EV.`:"Nobody has named a player yet."}</p>`}
 // a game still to be picked from: it has not started
 const dsOpen=x=>x.start>Date.now()&&!(x.g&&/^(in|post)$/.test(x.g.state||""));
 // one poll's players whose game has not started. Ranked with the whole day first: the players already gone still hold their votes, so everyone's place stays right
@@ -1522,11 +1588,12 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
     ((PRO||LG==="f")&&OKEY&&!closed&&games.length?` <button type="button" id="dsload">Load player prices</button>`:PRO&&!OKEY?(DKT?" DraftKings' player lines load on their own"+(games.some(x=>Object.keys((DKP[x.id]||{on:{}}).on).length)?" (loaded).":"."):" Add your odds key in Today's games to load the sportsbooks' player prices."):"")+`</p>`;
   plTrain();const chk=new Map();
   if(open.length)html+='<p class="sub" style="font-size:12px;margin:0 0 6px">Players are listed by EV (chance to hit × karma), best first, so their projected places are not in order.</p>';
+  if(games.length)html+=lkLine(day,closed);
   if(games.length)polls.forEach(po=>{const rs=dsLeft(po,games);rs.slice(0,8).forEach(r=>chk.set(r.gid,games.find(x=>x.id===r.gid)));if(rs.length)dsLog(po,rs[0],rs.length,lock,games);const logged=PLOG["ds|"+day+"|"+po.stat];
     html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":po.posted?"(Real's line)":po.carried?"(your last line; not posted yet)":`(not posted yet: Real's line from ${po.from?po.from.slice(5).replace("-","/"):"its usual post"})`}</span>`;
     if(logged&&dsGone(logged,games))html+=`<div><small>Best pick of the day${closed?"":" so far"}: <b>${esc(logged.name)}</b>, EV ${logged.ev.toFixed(1)} (${(logged.p*100).toFixed(0)}% to hit, ~${logged.pts} karma if he hits). His game has started, so this is saved. ${closed?"Graded once tonight's results are saved.":"The best players still to come:"}</small></div>`;
     if(closed){if(!logged)html+='<div class="empty"><small>Every game has started and no pick was saved.</small></div>'}
-    else if(rs.length)html+=(rs[0].fb?`<div><small class="empty">No sportsbook prices for these games yet, so these come from each player's own recent games. They switch to the sportsbooks once you load prices.</small></div>`:"")+rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${new Date(r.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · <span class="${r.live.s==="ok"?"pos":"empty"}">${r.live.s==="ok"?"✓ ":""}${esc(r.live.t)}</span> · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${(x=>x?`<b>${po.k}+ in ${x.h} of his last ${x.n}</b>${x.n>5?` (${x.h5} of last ${x.n5})`:""} · `:"")(dsL20(r.key,po.stat,po.k,r.pid,r.v))}${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:r.sat&&LG==="f"?"no place from a match he started yet, so his popularity is guessed from his hit chance":"not in Real's lists yet, so his popularity is guessed from his hit chance"}${r.sat?` (left out ${r.sat} poll${r.sat>1?"s":""} he ${LG==="f"?"did not start":"sat out"})`:""} → ${r.lo?`projected ${dsOrd(Math.round(r.place))} (likely ${dsOrd(Math.round(r.lo))} to ${dsOrd(Math.round(r.hi))})`:`about ${r.place?dsOrd(Math.round(r.place)):"?"}`} · ~${Math.round(r.pts)} karma · EV ${r.ev.toFixed(1)}</small></div>`).join("")+
+    else if(rs.length)html+=(rs[0].fb?`<div><small class="empty">No sportsbook prices for these games yet, so these come from each player's own recent games. They switch to the sportsbooks once you load prices.</small></div>`:"")+rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${new Date(r.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · <span class="${r.live.s==="ok"?"pos":"empty"}">${r.live.s==="ok"?"✓ ":""}${esc(r.live.t)}</span> · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${(x=>x?`<b>${po.k}+ in ${x.h} of his last ${x.n}</b>${x.n>5?` (${x.h5} of last ${x.n5})`:""} · `:"")(dsL20(r.key,po.stat,po.k,r.pid,r.v))}${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:r.sat&&LG==="f"?"no place from a match he started yet, so his popularity is guessed from his hit chance":"not in Real's lists yet, so his popularity is guessed from his hit chance"}${r.sat?` (left out ${r.sat} poll${r.sat>1?"s":""} he ${LG==="f"?"did not start":"sat out"})`:""} → ${r.lo?`projected ${dsOrd(Math.round(r.place))} (likely ${dsOrd(Math.round(r.lo))} to ${dsOrd(Math.round(r.hi))})`:`about ${r.place?dsOrd(Math.round(r.place)):"?"}`} · ~${Math.round(r.pts)} karma · EV ${r.ev.toFixed(1)}${lkNote(r)}</small></div>`).join("")+
       (rs.left.length&&rs.left[0].p>=rs[0].p*.6?`<div class="empty"><small>Left out for now: ${rs.left.filter(r=>r.p>=rs[0].p*.6).slice(0,5).map(r=>`${esc(r.name)} (${esc(r.live.t)})`).join(", ")}.</small></div>`:"");
     else html+=`<div class="empty"><small>${PRO?(games.some(x=>DSPR[x.id])&&games.every(x=>!DSPR[x.id]||!Object.keys(DSPR[x.id].stats||{}).length)?"The sportsbooks have not posted player prices for these games yet (they usually do the day of the games). Press Load player prices again later.":DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"No recent matches saved for these teams yet.":"No players found yet: the player data or schedule is still loading."}</small></div>`;
     html+=`</div>`});
