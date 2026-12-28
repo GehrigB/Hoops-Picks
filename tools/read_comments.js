@@ -2,7 +2,7 @@
 // Read only: it only scrolls the comments and clicks nothing. It never votes, comments or reacts, and it does not return who wrote a comment.
 // Run it on the post's own page, https://www.realapp.com/<post id> (Claude in Chrome javascript tool):
 //   await (<this file's function>)("nba","2026-12-29")
-// Returns {sport, day, post, total, read, c:[...]} {closed:true} once every poll is closed, or {fail:"why"}. total is Real's own count and includes the replies, which are not
+// Returns {sport, day, post, total, read, c:[...]}, {closed:true} once every poll is closed, or {fail:"why"}. total is Real's own count and includes the replies, which are not
 // read (they are chatter). Each part of c is up to 900 characters: comments joined by " || ", each one "line / line / line~upvotes".
 // tools/save_comments.ps1 takes {"sport|day":{total,read,c}} and saves it to data/leaks_X.json.
 (async (sport, day) => {
@@ -13,9 +13,7 @@
   const post = location.pathname;
   for (let i = 0; i < 40 && !(head() && /Players to hit/.test(document.body.innerText)); i++) await S(300);
   const h = head(); if (!h || !/Players to hit/.test(document.body.innerText)) return { sport, day, post, fail: 'the post did not open' };
-  if (!/Closes in/.test(document.body.innerText) && /
-Closed
-/.test(document.body.innerText)) return { sport, day, post, closed: true };
+  if (!/Closes in/.test(document.body.innerText) && /\bClosed\b/.test(document.body.innerText)) return { sport, day, post, closed: true };
   for (let i = 0; i < 25 && !leaves().some(e => txt(e) === 'reply'); i++) await S(300);
   const total = +((h.parentElement.innerText || '').replace(/,/g, '').match(/\d+/) || [0])[0];
   if (!total) return { sport, day, post, total: 0, read: 0, c: [] };
