@@ -4,13 +4,17 @@ on:
   schedule:
     - cron: "37 * * * *"            # every hour: save every player's chance until the day's polls close
     - cron: "52 12,14,17 * * *"     # mornings, after "Update game history": grade yesterday and learn from it (tried three times, since jobs can start late)
+  push:                         # Real's results were just saved: grade again right away, so hits get their places the same day
+    branches: [main]
+    paths: ["data/dstats*.json", "data/results*.json"]
   workflow_dispatch:                # run by hand from the Actions tab (records and grades)
 
 permissions:
   contents: write
 
 concurrency:
-  group: track                      # its own group: a waiting job in the shared one would be dropped
+  # its own groups: a waiting job in the shared one would be dropped, and grading must not push out the hourly save
+  group: track-${{ (github.event_name == 'push' || (github.event.schedule && github.event.schedule != '37 * * * *')) && 'grade' || 'record' }}
   cancel-in-progress: false
 
 jobs:
@@ -21,12 +25,14 @@ jobs:
       TZ: America/Los_Angeles       # the page's days are the user's days
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}       # the newest files, also after waiting in line
       - name: Save, grade and learn
         shell: pwsh
         run: |
           $srv = Start-Process python3 -ArgumentList "-m", "http.server", "8790", "--bind", "127.0.0.1" -PassThru -RedirectStandardOutput /tmp/srv.log -RedirectStandardError /tmp/srv.err
           Start-Sleep -Seconds 2
-          $do = if ("${{ github.event.schedule }}" -eq "37 * * * *") { "record" } elseif ("${{ github.event.schedule }}") { "grade" } else { "" }
+          $do = if ("${{ github.event.schedule }}" -eq "37 * * * *") { "record" } elseif ("${{ github.event.schedule }}" -or "${{ github.event_name }}" -eq "push") { "grade" } else { "" }
           ./tools/track.ps1 -Do $do
       - name: Save changes
         if: ${{ github.ref == 'refs/heads/main' }}

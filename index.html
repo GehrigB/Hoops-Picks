@@ -203,7 +203,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v135 (History, Player stat picks: every player the daily cards suggested, not only the best one)</p>
+<p class="note" id="ver">Page version: v136 (men's college injuries now load; expected and earned karma count the same polls)</p>
 </main>
 
 <script>
@@ -1133,7 +1133,7 @@ const fmIdC=s=>{if(FMI.f!==FRM)FMI={f:FRM};const k="t"+s.name+"|"+s.abbr;return 
 // college: who is out for a reason ESPN does not list (transfer portal, NFL draft, injury), from Covers, saved by the "Update college outs" job
 let COUT={ts:0,rows:[]};
 async function lsOuts(ttl){if((LG!=="c"&&LG!=="m")||Date.now()-COUT.ts<ttl)return false;COUT.ts=Date.now();
-  try{const r=await fetch("data/outs"+SF+".json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return false;const j=await r.json(),ch=j.updated!==COUT.upd;COUT.rows=j.rows||[];COUT.upd=j.updated;return ch}catch(e){return false}}
+  try{const r=await fetch("data/outs"+(LG==="m"?"_m":SF)+".json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return false;const j=await r.json(),ch=j.updated!==COUT.upd;COUT.rows=j.rows||[];COUT.upd=j.updated;return ch}catch(e){return false}}
 const OUTAL={"pitt":"Pittsburgh","ole miss":"Mississippi","southern miss":"Southern Mississippi","uconn":"Connecticut","umass":"Massachusetts"};
 function lsOutRow(r,x){if((LG!=="c"&&LG!=="m")||!COUT.rows.length)return null;const day=dayKey(new Date(x.start));
   if(LG==="c"&&(!/-(12|01)-/.test(day)||new Date(x.start)-new Date(COUT.upd)>21*864e5))return null;   // the football list is about bowl games only
