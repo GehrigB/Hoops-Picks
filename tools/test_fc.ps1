@@ -82,6 +82,7 @@ try {
   Check "audit counts" "$($t.polls) $($t.player) verified $($t.verified) waiting $($t.waiting) bad $($t.bad) copies $($t.copies) twice $($t.dupId) question only $($t.questionOnly)" "7 6 verified 3 waiting 1 bad 2 copies 1 twice 1 question only 1"
   Check "players" "$($t.unknown) $($t.sat) $($h.players[0][0])" "1 2 Roma P2"
   Check "every problem has its reason" (@($h.issues | ForEach-Object { $_[4] } | Sort-Object) -join "; ") "poll 9002 is saved twice; poll 9999 is used by the page but is not in the poll list; the places do not add up: a row is missing; the same list as 2026-12-20 Roma 1-0 Lazio: Player to get a goal: carried forward"
+  if ($env:OS -eq "Windows_NT") {   # the savers run on the user's own computer only
   # the savers refuse a bad poll, say why, and keep everything that was saved before
   Put "in.json" '{"date":"2026-12-21","polls":[{"sport":"fc","pid":9100,"title":"Player to get a goal","game":"Roma 1-0 Lazio","code":"/aaaaaaaaaaa","rows":[{"n":"A B","p":1,"v":9},{"n":"C D","p":3,"v":5}]},{"sport":"fc","pid":"","title":"Player to get a goal","game":"Roma 1-0 Lazio","code":"/aaaaaaaaaaa","rows":[{"n":"A B","p":1,"v":9}]}]}'
   [void](& "$tmp/tools/save_results.ps1" -In "$tmp/in.json" -NoPush 6>&1); Check "bad polls are not saved, older ones stay" (@((Read-FcJson "$tmp/data/results_f.json").polls.PSObject.Properties.Name) -join ",") "9001,9999"
@@ -90,6 +91,7 @@ try {
   [void](& "$tmp/tools/save_daily.ps1" -In "$tmp/day.json" -NoPush 6>&1); $q = @((Read-FcJson "$tmp/data/dstats_f.json").days."2026-12-21".polls)
   Check "daily: the good poll is saved without its No one row, the nameless one is not" "$($q.Count) $($q[0].t) $(@($q[0].r).Count)" "1 4+ saves 2"
   Check "daily: logged too" @((Read-FcJson "$tmp/data/fc/errors.json").errors)[-1].why "not saved: an answer without a name"
+  }
   $al = @((Read-FcJson (Join-Path (Split-Path $PSScriptRoot -Parent) "data/fc/aliases.json")).players); Check "every other name has its evidence, once" "$(@($al | Where-Object { -not $_.real -or -not $_.espn -or -not $_.why }).Count) $(@($al | Group-Object real | Where-Object { $_.Count -gt 1 }).Count)" "0 0"
   $aka = (Read-FcJson (Join-Path (Split-Path $PSScriptRoot -Parent) "data/participation/f.json")).aka; Check "the page's name list holds whole names" @($aka.PSObject.Properties | Where-Object { ([string]$_.Value).Length -lt 3 -and $_.Value -ne "?" }).Count "0"
 } finally { [IO.Directory]::Delete($tmp, $true) }

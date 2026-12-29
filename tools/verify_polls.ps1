@@ -245,7 +245,7 @@ if (-not $ReportOnly) { foreach ($sp in $Sports.Split(",")) {
     if ($copy[$x.id]) { $e.ok = 0; $e.f = 1; $e.w = "the same list as poll $($copy[$x.id]): carried forward"; if (-not $o -or $o.w -ne $e.w) { & $add "copy" $x.d $x.id "" "used" "not used" $e.w }; $op[$x.id] = $e; continue }
     if ($x.d -ne $g.pt -and $x.d -ne $g.et) { $e.d = $g.pt; $e.from = $x.d; if (-not $o -or $o.from -ne $x.d) { & $add "date" $x.d $x.id "" $x.d $g.pt "the game was played that day" } }
     $dup = @($x.r | Group-Object { Get-PartKey $_ } | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name }); $unk = 0
-    foreach ($n in $x.r) { $s = if ($dup -contains (Get-PartKey $n)) { @("UNKNOWN", "this name is in the poll twice") } else { $as = Get-Alias $sp @($g) $n $x.r; Get-Row $sp $g $as $e.d }
+    foreach ($n in $x.r) { $as = $null; $s = if ($dup -contains (Get-PartKey $n)) { @("UNKNOWN", "this name is in the poll twice") } else { $as = Get-Alias $sp @($g) $n $x.r; Get-Row $sp $g $as $e.d }; if ($s[0] -ne "UNKNOWN" -and $as) { Add-Aka $sp $g $n $as }
       if ($s[0] -eq "PLAYED") { $e.p++; $ox = if ($o -and $o.x) { $o.x.PSObject.Properties[$n] }; if ($ox) { & $add "player" $e.d $x.id $n $ox.Value[0] "PLAYED" "found in the game's record" }; continue }
       if ($s[0] -eq "UNKNOWN") { $unk++ }; $e.x[$n] = @($s[0], $s[1])
       $w = if ($o -and $o.x -and $o.x.PSObject.Properties[$n]) { [string]$o.x.PSObject.Properties[$n].Value[0] } elseif ($o -and $o.ok) { "PLAYED" } elseif ($sp -eq "f") { "left out (not a starter)" } else { "counted as played" }

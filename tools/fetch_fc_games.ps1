@@ -27,7 +27,7 @@ function Get-Feed([string]$id) {
     $t = [Diagnostics.Stopwatch]::StartNew(); $code = 0; $j = $null; $why = $null
     try { $r = $http.GetAsync("$Base/games/$id/sport/soccer/feed?version=2&view=recent&viewFrame=default").GetAwaiter().GetResult(); $code = [int]$r.StatusCode
       if ($code -eq 200) { $x = $r.Content.ReadAsStringAsync().GetAwaiter().GetResult(); try { $j = $x | ConvertFrom-Json; if ($null -eq $j -or -not $j.PSObject.Properties["game"]) { $j = $null; $why = "answer without a match field" } } catch { $why = "answer cut off or not readable" } } else { $why = "answer $code" }
-    } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $why = if ($e -is [OperationCanceledException]) { "no answer in $Timeout s" } else { "no connection" } }
+    } catch { $e = $_.Exception; $late = $t.ElapsedMilliseconds -ge 1000 * $Timeout - 60; while ($e) { if ($e -is [OperationCanceledException] -or $e -is [TimeoutException]) { $late = $true }; $e = $e.InnerException }; $why = if ($late) { "no answer in $Timeout s" } else { "no connection" } }
     [void]$script:ms.Add([int]$t.ElapsedMilliseconds); $k = if ($why -and $code -in 0, 200) { $why } else { "$code" }; $script:codes[$k] = 1 + [int]$script:codes[$k]
     if ($Pause) { Start-Sleep -Milliseconds $Pause }
     if (-not $why) { $script:row = 0; return @{ ok = $true; j = $j } }
