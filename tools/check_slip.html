@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Slip math checks</title>
+<style>body{font:15px/1.5 system-ui;margin:24px;max-width:760px}.ok{color:#1c7a4a}.bad{color:#b3261e;font-weight:700}</style></head>
+<body><h1>Slip math checks</h1><p id="sum"></p><ol id="out"></ol>
+<script src="../ui/odds.js"></script>
+<script>
+// open this page in a browser: every line should be green
+const O = HPOdds, rows = [];
+const eq = (name, got, want) => { const ok = typeof want === "number" ? Math.abs(got - want) < 1e-6 : JSON.stringify(got) === JSON.stringify(want); rows.push([ok, name, got, want]); };
+eq("-110 for 110 wins 100", O.profit(110, -110), 100);
+eq("-110 for 100 wins 90.91", O.profit(100, -110), 90.91);
+eq("+150 for 20 wins 30", O.profit(20, 150), 30);
+eq("+100 pays even money", O.profit(25, 100), 25);
+eq("-110 needs 52.38% to break even", +(O.implied(-110) * 100).toFixed(2), 52.38);
+eq("+150 needs 40%", O.implied(150), .4);
+eq("two -110 legs pay +264", O.parlay([-110, -110], 10).american, 264);
+eq("two -110 legs, 10 wins 26.45", O.parlay([-110, -110], 10).profit, 26.45);
+eq("+100 and +200, 10 wins 50", O.parlay([100, 200], 10).profit, 50);
+eq("-110 both sides is 50/50 without the margin", O.noVig([-110, -110]), [.5, .5]);
+eq("reads EVEN", O.parseOdds("EVEN"), 100);
+eq("reads -537", O.parseOdds("-537"), -537);
+eq("OFF is no price", O.parseOdds("OFF"), null);
+eq("0 is no price", O.parseOdds(0), null);
+eq("reads o231.5", O.parseLine("o231.5"), 231.5);
+eq("reads +10.5", O.parseLine("+10.5"), 10.5);
+eq("reads PK", O.parseLine("PK"), 0);
+eq("empty line is no line", O.parseLine(""), null);
+const g = (mk, side, line, a, h, three) => O.gradeLeg({ mk, side, line, three }, { a, h });
+eq("home -5.5, wins by 6", g("sp", "h", -5.5, 100, 106), "W");
+eq("home -5.5, wins by 5", g("sp", "h", -5.5, 100, 105), "L");
+eq("away +7, loses by 7", g("sp", "a", 7, 100, 107), "P");
+eq("away +7.5, loses by 7", g("sp", "a", 7.5, 100, 107), "W");
+eq("over 47.5, 48 scored", g("to", "o", 47.5, 20, 28), "W");
+eq("under 48, 48 scored", g("to", "u", 48, 20, 28), "P");
+eq("moneyline tie, two-way", g("ml", "h", null, 20, 20), "P");
+eq("soccer winner, draw", g("ml", "h", null, 1, 1, true), "L");
+eq("soccer draw pick, draw", g("ml", "d", null, 1, 1, true), "W");
+eq("player props are not graded from the score", g("prop", "o", 20.5, 1, 2), null);
+eq("no score yet", O.gradeLeg({ mk: "ml", side: "h" }, null), null);
+const t = (...r) => O.settle({ stake: 10, legs: r.map(x => ({ res: x, odds: 100 })) });
+eq("two wins at +100 net 30", t("W", "W"), { status: "W", net: 30 });
+eq("a loss loses even with a leg open", t("L", null), { status: "L", net: -10 });
+eq("a pushed leg drops out", t("W", "P"), { status: "W", net: 10 });
+eq("all pushes return the stake", t("P", "P"), { status: "P", net: 0 });
+eq("still open", t("W", null), { status: "open", net: 0 });
+document.getElementById("out").innerHTML = rows.map(([ok, n, got]) => `<li class="${ok ? "ok" : "bad"}">${n}${ok ? "" : ": got " + JSON.stringify(got)}</li>`).join("");
+const bad = rows.filter(r => !r[0]).length;
+document.getElementById("sum").innerHTML = bad ? `<b class="bad">${bad} of ${rows.length} failed</b>` : `<b class="ok">All ${rows.length} passed</b>`;
+</script></body></html>
