@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>All Real polls · Hardwood Picks</title>
+<link rel="icon" href="ui/icon.svg"><link rel="stylesheet" href="ui/style.css">
+<style>
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}main{max-width:900px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:26px;margin:10px 0 4px}h2{font-size:16px;margin:20px 0 6px}p{margin:6px 0}.m{color:var(--mute);font-size:13px}
+.f{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0 6px}.f label{font-size:13px;color:var(--mute);min-width:0}.f .full{grid-column:1/-1}
+.f select,.f input{display:block;box-sizing:border-box;width:100%;min-height:44px;margin-top:2px;font:inherit;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+@media(max-width:640px){.f{grid-template-columns:1fr 1fr}}
+details.p{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:6px 0;padding:0 12px}details.p>summary{cursor:pointer;padding:10px 0;min-height:24px;overflow-wrap:anywhere}details.p>summary .m{display:block}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:0 0 8px}th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:500;font-size:12px}.l{text-align:left;overflow-wrap:anywhere}tr.hit td{background:var(--sel)}
+#more{font:inherit;min-height:44px;padding:8px 18px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;margin-top:12px}a{color:var(--acc)}
+</style></head><body><main><p><a href="index.html">← Back to the picks</a></p><h1>All Real polls</h1><p class="m" id="cov">Loading…</p>
+<div class="f"><label class="full">Player, team or question <input id="q" type="search" autocomplete="off" placeholder="For example Wembanyama"></label>
+<label>Day <select id="d"></select></label><label>Sport <select id="s"></select></label><label>League <select id="l"></select></label><label>Kind of poll <select id="t"></select></label></div>
+<p class="m" id="st" role="status"></p><div id="out"></div><button id="more" type="button" hidden>Show more</button>
+<details style="margin-top:24px"><summary>What is and isn't here</summary><ul class="m">
+<li>Read from Real on December 29, 2026. It is a snapshot: later days are not added to this page yet.</li>
+<li>Player polls show every player who got a vote, with exact votes. Other polls show the rounded votes Real shows.</li>
+<li>Polls marked "question only" were posted during a game. Their player results were not opened.</li>
+<li>Most women's college basketball games, and small-school men's games on most days, were not opened. None of the women's games opened had a player poll.</li>
+<li>Real skips poll numbers on December 2 and 3 with room for about 12 soccer matches that are not on its schedule. Nothing was made up for them.</li></ul></details></main>
+<script>
+const $=i=>document.getElementById(i),E=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])),N=x=>Number(x).toLocaleString("en-US"),nz=s=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’‘]/g,"'").toLowerCase();
+try{const t=(JSON.parse(localStorage.getItem("hp-ui-prefs"))||{}).theme||"dark";if(t!=="system")document.documentElement.dataset.theme=t}catch(e){}
+const T={pre:"Player polls before a game",day:"Daily player polls",mid:"Player polls during a game",stat:"Player over or under",tot:"Game totals",spr:"Spreads",win:"Winners",oth:"Other game polls"},PL=p=>p.n!=null;
+const SP=["Basketball","Football","Hockey","Soccer"],day=d=>new Date(d+"T12:00:00").toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"});
+const C={};let IX,list=[],shown=0,run=0,lastE="";
+const load=d=>C[d]=C[d]||fetch(`data/polls/${d}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>j.polls.map(p=>({...p,d,k:nz([p.e,p.q,p.ln,...p.a.map(a=>a[0])].join("\n"))}))).catch(e=>{delete C[d];throw e});
+const opt=(el,a,v)=>{el.innerHTML=a.map(([k,t])=>`<option value="${E(k)}">${E(t)}</option>`).join("");el.value=a.some(x=>x[0]===v)?v:a[0][0]};
+function body(p,w){const hit=a=>w.length&&w.every(x=>nz(a[0]).includes(x))?' class="hit"':"",link=`<p class="m"><a href="https://www.realapp.com/${E(p.u)}" target="_blank" rel="noopener">Open on Real</a>${p.id?` · poll ${p.id}`:""}</p>`;
+ if(p.x)return `<p class="m">Only the question was saved. The player results were not opened.</p>${link}`;
+ if(PL(p))return `<table><thead><tr><th>Place</th><th class="l">Player</th><th>Votes</th><th>Share</th>${p.t==="day"?"<th>Hit</th>":""}</tr></thead><tbody>${p.a.map(a=>`<tr${hit(a)}><td>${a[1]}</td><td class="l">${E(a[0])}</td><td>${N(a[2])}</td><td>${(100*a[2]/p.n).toFixed(1)}%</td>${p.t==="day"?`<td>${a[3]?"Yes":"No"}</td>`:""}</tr>`).join("")}</tbody></table>${p.o?'<p class="m">"No one" votes were not kept for this poll.</p>':""}${link}`;
+ const o=p.a.some(a=>a[3]);return `<table><thead><tr><th class="l">Answer</th><th>Share</th><th>Votes</th>${o?"<th>Odds</th>":""}</tr></thead><tbody>${p.a.map(a=>`<tr${hit(a)}><td class="l">${E(a[0])}</td><td>${E(a[1])}</td><td>${E(a[2])}</td>${o?`<td>${E(a[3]||"")}</td>`:""}</tr>`).join("")}</tbody></table>${link}`}
+const words=()=>nz($("q").value).split(/\s+/).filter(Boolean);
+function sum(p,w){if(p.x)return "Question only";if(!PL(p))return p.a.map(a=>`${a[0]} ${a[1]}`).join(" · ");
+ const f=w.length&&p.a.find(a=>w.every(x=>nz(a[0]).includes(x)));return f?`${f[0]}: place ${f[1]}, ${N(f[2])} votes`:`${N(p.n)} votes · most picked: ${p.a[0][0]}`}
+function more(){const w=words(),h=list.slice(shown,shown+40).map((p,i)=>{const e=p.d+p.l+p.e,t=e!==lastE?`<h2>${E(p.e)} <span class="m">${E(p.l)}, ${day(p.d)}</span></h2>`:"";lastE=e;return t+`<details class="p" data-i="${shown+i}"><summary>${E(p.q)}${p.ln?" ("+E(p.ln)+")":""}<span class="m">${E(sum(p,w))}</span></summary></details>`}).join("");
+ $("out").insertAdjacentHTML("beforeend",h);shown=Math.min(shown+40,list.length);$("more").hidden=shown>=list.length}
+$("out").addEventListener("toggle",e=>{const x=e.target;if(x.open&&x.dataset.i&&!x.dataset.on){x.dataset.on=1;x.insertAdjacentHTML("beforeend",body(list[x.dataset.i],words()))}},true);
+async function go(){const me=++run,d=$("d").value,s=$("s").value,t=$("t").value,w=words(),ds=d==="all"?IX.days.map(x=>x.d).reverse():[d];$("st").textContent=ds.length>1&&ds.some(x=>!C[x])?"Loading all days…":"Loading…";
+ const r=await Promise.allSettled(ds.map(load));if(me!==run)return;const bad=ds.filter((x,i)=>r[i].status==="rejected"),all=r.flatMap(x=>x.value||[]).filter(p=>s==="all"||p.s===s);
+ const lg=[...new Set(all.map(p=>p.l))].sort();opt($("l"),[["all","All leagues"],...lg.map(x=>[x,x])],$("l").value);const l=$("l").value;
+ list=all.filter(p=>(l==="all"||p.l===l)&&(t==="all"||(t==="pl"?PL(p):p.t===t))&&w.every(x=>p.k.includes(x)));
+ // words that together name one player must be in the same name, team or question, not spread over the list
+ if(w.length>1)list=list.filter(p=>p.k.split("\n").some(x=>w.every(y=>x.includes(y))));
+ $("out").innerHTML="";shown=0;lastE="";$("st").textContent=`${N(list.length)} poll${list.length===1?"":"s"}${bad.length?`. Could not load ${bad.map(day).join(", ")}: check your connection and try again.`:list.length?"":". Try another day, kind of poll or name."}`;more()}
+let tm;$("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>{if($("q").value.trim()&&$("d").value!=="all"&&!$("d").dataset.set)$("d").value="all";go()},300)};
+$("d").onchange=()=>{$("d").dataset.set=1;go()};for(const i of ["s","l","t"])$(i).onchange=go;$("more").onclick=more;
+fetch("data/polls/index.json",{cache:"no-cache"}).then(r=>r.json()).then(j=>{IX=j;const a=j.days,S=k=>a.reduce((n,x)=>n+x[k],0);
+ $("cov").textContent=`${N(S("polls"))} polls from ${day(a[0].d)} to ${day(a[a.length-1].d)}: ${N(S("full"))} player polls with every result, ${N(S("polls")-S("full")-S("part"))} other polls, and ${N(S("part"))} with the question only.`;
+ opt($("d"),[["all","All days"],...a.slice().reverse().map(x=>[x.d,`${day(x.d)} (${x.polls})`])],a[a.length-1].d);opt($("s"),[["all","All sports"],...SP.map(x=>[x,x])]);opt($("l"),[["all","All leagues"]]);opt($("t"),[["pl","Player polls with results"],["all","All kinds"],...Object.entries(T)]);go()}).catch(()=>$("cov").textContent="The polls could not be loaded. Check your connection and reload the page.");
+</script></body></html>
