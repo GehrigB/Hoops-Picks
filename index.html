@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Hardwood Picks – CBB</title>
+<meta name="description" content="Live scores, DraftKings lines with line movement, standings, player poll picks and an expected value calculator for NBA, NFL, NHL, MLB, college sports and soccer.">
+<link rel="canonical" href="https://gehrigb.github.io/Hoops-Picks/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Hardwood Picks">
+<meta property="og:title" content="Hardwood Picks: scores, lines and picks">
+<meta property="og:description" content="Live scores, betting lines with movement, standings and picks, all in one place. Information only: no bets are placed here.">
+<meta property="og:url" content="https://gehrigb.github.io/Hoops-Picks/"><meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#0b0f16">
+<link rel="icon" type="image/svg+xml" href="ui/icon.svg"><link rel="manifest" href="ui/site.webmanifest">
+<link rel="preconnect" href="https://site.api.espn.com" crossorigin><link rel="preconnect" href="https://a.espncdn.com">
+<script>/* the saved theme, set before anything is drawn (dark unless chosen otherwise) */
+(function(){var t="dark";try{t=(JSON.parse(localStorage.getItem("hp-ui-prefs"))||{}).theme||t}catch(e){}if(t!=="system")document.documentElement.dataset.theme=t})()</script>
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 --bg:#f6f4ef;--card:#fff;--ink:#1c1b19;--mute:#6b675f;--line:#dcd8cf;--acc:#c2410c;--btn:#c2410c;--good:#1c7a4a;--bad:#b3261e;--warn:#9a6a00}
@@ -79,21 +90,54 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 }
 @media(max-width:350px){#lgbar button{font-size:11.5px}}
 </style>
+<link rel="stylesheet" href="ui/style.css?v=148">
 </head>
-<body>
-<main>
-<h1>Hardwood <span>Picks</span></h1>
-<div class="tabs" id="lgbar" style="margin-bottom:10px"><button id="lg-m" type="button">CBB</button><button id="lg-w" type="button">WCBB</button><button id="lg-f" type="button">FC</button><button id="lg-n" type="button">NBA</button><button id="lg-l" type="button">NFL</button><button id="lg-c" type="button">CFB</button><button id="lg-h" type="button">NHL</button></div>
-<p class="sub">College basketball picks from the Bart Torvik model, compared with the sportsbook lines.</p>
-<p class="sub" id="dstat" style="margin-top:-10px;font-size:13px">Loading player data…</p>
-
-<div class="tabs" role="tablist">
-<button id="tb-today" class="on" data-tab="today" type="button">Today's games</button>
+<body data-tab="home">
+<a class="skip" href="#content">Skip to content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-games" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+<symbol id="i-player" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/></symbol>
+<symbol id="i-slip" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</defs></svg>
+<header class="top"><div class="topin">
+<h1><button type="button" id="brand" aria-label="Hardwood Picks, home"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M9 7v18M23 7v18M9 16h14"/></svg><span>Hardwood <b>Picks</b></span></button></h1>
+<nav class="nav" id="mainnav" aria-label="Main">
+<button id="tb-home" data-tab="home" type="button">Home</button>
+<button id="tb-today" data-tab="today" type="button">Game picks</button>
+<button id="tb-psp" data-tab="psp" type="button">Player picks</button>
 <button id="tb-ev" data-tab="ev" type="button">EV calculator</button>
-<button id="tb-psp" data-tab="psp" type="button">Player Stat Pick</button>
+<button id="tb-stand" data-tab="stand" type="button">Standings</button>
 <button id="tb-hist" data-tab="hist" type="button">History</button>
 <button id="tb-data" data-tab="data" type="button">Team ratings</button>
+<button id="tb-my" data-tab="my" type="button">My board</button>
+</nav>
+<div class="acts"><button type="button" class="ic" id="b-search" aria-label="Search teams and games"><svg class="i"><use href="#i-search"/></svg></button>
+<button type="button" class="slipbtn" id="b-slip" aria-expanded="false" aria-controls="slip">Slip <span class="cnt" data-cnt>0</span></button></div>
+</div></header>
+<main id="content" tabindex="-1">
+<div class="tabs" id="lgbar" role="group" aria-label="Sport for the picks"><button id="lg-m" type="button" title="Men's college basketball">CBB</button><button id="lg-w" type="button" title="Women's college basketball">WCBB</button><button id="lg-f" type="button" title="Soccer">FC</button><button id="lg-n" type="button">NBA</button><button id="lg-l" type="button">NFL</button><button id="lg-c" type="button" title="College football">CFB</button><button id="lg-h" type="button">NHL</button></div>
+<p class="sub">College basketball picks from the Bart Torvik model, compared with the sportsbook lines.</p>
+<p class="sub" id="dstat">Loading player data…</p>
+
+<div id="tab-home" hidden>
+<div class="hbar"><div class="chips" id="h-days" role="group" aria-label="Day"></div><p class="fresh" id="h-fresh" role="status"></p></div>
+<div class="chips sports" id="h-sports" role="group" aria-label="Sport"></div>
+<div id="h-note"></div>
+<section id="h-hero" class="hero" aria-label="Featured games"><div class="sk big"></div><div class="sk"></div><div class="sk"></div></section>
+<section id="h-favs" hidden></section>
+<section id="h-live" hidden></section>
+<section id="h-picks" hidden></section>
+<section id="h-board"><div class="sk"></div><div class="sk"></div></section>
+<section id="h-moves" hidden></section>
+<section id="h-final" hidden></section>
 </div>
+<div id="tab-stand" hidden><h2 class="pg">Standings</h2><div class="chips" id="s-lg" role="group" aria-label="League"></div><div id="s-body"></div></div>
+<div id="tab-my" hidden></div>
 <div id="tab-today">
 <section class="card" style="margin-top:16px" id="todaycard">
 <h2 id="tdtitle">Today's games: model vs the lines</h2>
@@ -222,8 +266,17 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <textarea id="tpaste" aria-label="T-Rank rows from barttorvik.com" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v146 (in-game player polls: lower, more realistic karma if he hits)</p>
+<p class="note" id="ver">Page version: v148 (new look: home page, live scores, lines, slip, game center, standings)</p>
 </main>
+<footer class="foot"><p><b>Hardwood Picks is information only.</b> It does not take bets, hold money or place wagers. Picks are statistical estimates, not guarantees. Scores, standings and DraftKings lines come from ESPN's public feeds and can be late or wrong, so check with your sportsbook before you act on them.</p>
+<p>21+ in most US states. If betting stops being fun, call or text <a href="tel:18004262537">1-800-GAMBLER</a> or visit <a href="https://www.ncpgambling.org/" target="_blank" rel="noopener">ncpgambling.org</a>. You can also <button type="button" class="lnk" data-go="my" data-sec="m-limits">set a limit or take a break</button>.</p></footer>
+<aside id="slip" aria-label="Practice slip"></aside>
+<nav class="dock" aria-label="Quick"><button type="button" data-go="home"><svg class="i"><use href="#i-home"/></svg>Home</button><button type="button" data-go="today"><svg class="i"><use href="#i-games"/></svg>Games</button><button type="button" data-go="psp"><svg class="i"><use href="#i-player"/></svg>Players</button><button type="button" id="d-slip"><svg class="i"><use href="#i-slip"/></svg>Slip<span class="cnt" data-cnt>0</span></button><button type="button" id="d-more"><svg class="i"><use href="#i-more"/></svg>More</button></nav>
+<dialog id="dlg-game" class="dlg wide" aria-label="Game center"></dialog>
+<dialog id="dlg-find" class="dlg" aria-label="Search"></dialog>
+<dialog id="dlg-more" class="dlg sheet" aria-label="More pages"></dialog>
+<div id="toasts" role="status" aria-live="polite"></div>
+
 
 <script>
 /* ---------- league: men's or women's (separate data files and saved settings) ---------- */
@@ -379,7 +432,10 @@ const STATF={"Points":r=>r.pts,"Rebounds":r=>r.reb,"Assists":r=>r.ast,"3-pointer
   "Anytime TD":r=>r.td||0,"Anytime goal":r=>r.g||0,"Goals":r=>r.g||0,"Shots on goal":r=>r.sog||0};
 let byPlayer=new Map(),roster=[],curPid=null;const BOXG=new Set();
 const avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
-fetch("data/player_games"+SF+".json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(rows=>{
+// about 11 MB for college basketball: on the home page it waits until the page has drawn and the browser is idle
+new Promise(ok=>{const h=(location.hash||"").slice(1);if(TRK||PRO||LG==="f"||(h&&h!=="home"))return ok();
+  const go=()=>("requestIdleCallback" in window?requestIdleCallback(ok,{timeout:4000}):setTimeout(ok,1500));document.addEventListener("hp-tab",e=>{if(e.detail!=="home")ok()});
+  if(document.readyState==="complete")go();else window.addEventListener("load",()=>setTimeout(go,1200))}).then(()=>fetch("data/player_games"+SF+".json")).then(r=>{if(!r.ok)throw 0;return r.json()}).then(rows=>{
   rows.forEach(r=>{BOXG.add(String(r.game));if(!byPlayer.has(r.pid))byPlayer.set(r.pid,[]);byPlayer.get(r.pid).push(r)});
   roster=[...byPlayer].map(([pid,g])=>{const l=g[g.length-1];return {pid,name:l.player,lname:l.player.toLowerCase(),team:l.team,n:g.length}}).sort((a,b)=>b.n-a.n);
   const last=rows.length?rows[rows.length-1].date:"?";
@@ -912,7 +968,7 @@ function fcPollBench(q){const out=new Set();if(LG!=="f"||!FCS)return out;const n
   names.forEach(n=>{const k=dsK(n);if(st.has(k)||(!E.all.has(k)&&(open.has(k)||fcToks(n).some(x=>open.has(x))||(open.size&&!/[\s-]/.test(n)&&!E.sub.has(k)))))return;out.add(k)});return out}
 const fcNoStart=e=>{if(LG!=="f")return false;const q=PLACE&&PLACE.polls&&e.pollId&&PLACE.polls[String(e.pollId)];return !!(q&&q.ns&&q.ns.has(dsK(e.name)))||fcBench(e.name,dayKey(new Date(e.gs||e.start)))};
 let PLY=null,PLYK=null,FCT=null;   // FCT: each soccer team's recent matches, player by player (FC only)
-fetch("data/played"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(!j||!j.days)return;PLY={};PLYK=new Set();if(j.teams){FCT=j.teams;fcfReset();fcStartIdx(j.teams);placeSet()}
+fetch("data/played"+SF+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{if(!j||!j.days)return;PLY={};PLYK=new Set();if(j.teams){FCT=j.teams;fcfReset();fcStartIdx(j.teams);placeSet()}
   Object.entries(j.days).forEach(([d,x])=>{const p=new Set((x.p||[]).map(dsK)),o={};Object.entries(x.o||{}).forEach(([n,w])=>o[dsK(n)]=w);p.forEach(k=>PLYK.add(k));PLY[d]={g:x.g,done:!!x.done,p,o}});
   if(DST){dsIndex();try{dailyRender()}catch(e){}}if(j.teams)try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}).catch(()=>{});
 // why he did not play that day: ESPN listed him out or not playing, or (once all that day's games are in) his name is in
@@ -936,7 +992,7 @@ function dsIndex(){DSI={};DSPL={};const RN=new Set();Object.values((DST&&DST.day
 let DLN={days:{}};
 const dlnLoad=()=>fetch("data/dlines"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{const ch=j&&j.days&&JSON.stringify(j.days)!==JSON.stringify(DLN.days);if(j&&j.days)DLN=j;if(ch)try{dailyRender()}catch(e){}}).catch(()=>{});
 dlnLoad();setInterval(dlnLoad,15*6e4);   // Real posts the next day's lines in the morning: pick them up without a reload
-fetch("data/dstats"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{DST=j&&j.days?j:{days:{}};dsIndex();
+fetch("data/dstats"+SF+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{DST=j&&j.days?j:{days:{}};dsIndex();
   try{dailyRender()}catch(e){}try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}).catch(()=>{DST={days:{}}});
 // how popular a player will be: his share of the votes in past daily polls (same stat counts most, recent days more),
 // blended with the share a player with his hit chance usually gets. It averages the size of the share (its logarithm), so one huge
@@ -1001,7 +1057,7 @@ const DSKIND=Object.fromEntries(Object.entries(DSMK).map(([k,v])=>[v,k]));
 let DSPR={};try{DSPR=JSON.parse(localStorage.getItem(LK("hp-dspr"))||"{}")||{}}catch(e){}
 let dsBusy=false,DSEV=null,ROS=null;
 // team rosters (data/rosters_X.json, from ESPN twice a day): who plays in a game when the books have no prices yet
-if(PRO)fetch("data/rosters"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.teams){ROS=j;try{dailyRender()}catch(e){}}}).catch(()=>{});
+if(PRO)fetch("data/rosters"+SF+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.teams){ROS=j;try{dailyRender()}catch(e){}}}).catch(()=>{});
 const DSOUT=/^(out|doubtful|injured reserve|ir|suspension|suspended)/i;
 function dsRoster(x,all){if(!ROS)return [];const out=[];[x.a,x.h].forEach(s=>{const T=Object.entries(ROS.teams).find(([ab,t])=>t.name===s.name||ab===s.abbr||teamMatch(t.full,s.name)||teamMatch(s.name,t.full));
   if(T)T[1].players.forEach(([n,inj])=>{if(all||!DSOUT.test(inj||""))out.push(n)})});return out}
@@ -1262,7 +1318,7 @@ function cbMiss(rows){if(!CBT||CBN!==byPlayer.size){CBT={};CBN=byPlayer.size;byP
 
 /* NBA, NHL and football: every player's chance from his own recent games (data/form_X.json, from ESPN's box scores), for when the sportsbooks have no price. */
 let FRM=null,FMC={};const FB=LG==="l"||LG==="c";
-if(LG==="n"||LG==="h"||FB)fetch("data/form"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.teams){FRM=j.teams;FMC={};if(DST)dsIndex();try{dailyRender()}catch(e){}}}).catch(()=>{});
+if(LG==="n"||LG==="h"||FB)fetch("data/form"+SF+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.teams){FRM=j.teams;FMC={};if(DST)dsIndex();try{dailyRender()}catch(e){}}}).catch(()=>{});
 // tuned on December 2026 games. K: minutes of an average player mixed into his own record; a, b: spread around his average (variance = a x mean + b x mean squared)
 const FMS=LG==="h"?{"Shots on goal":{f:p=>p[6],K:50,a:1,b:.1},"Points":{f:p=>p[4]+p[5],K:200,a:1,b:.1},"Goals":{f:p=>p[4],K:300,a:1,b:.05},"Assists":{f:p=>p[5],K:200,a:1,b:.05},"Hits":{f:p=>p[7],K:20,a:1,b:.1},"Saves":{f:p=>p[4],K:500,a:2,b:.04,g:1}}
   :{"Points":{f:p=>p[4],K:50,a:2,b:.08,hc:80},"Rebounds":{f:p=>p[5],K:15,a:1,b:.05},"Assists":{f:p=>p[6],K:15,a:1,b:.05},"3-pointers made":{f:p=>p[7],K:30,a:1,b:.05}};
@@ -1731,7 +1787,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
     const started=g.state!=="pre"||new Date(g.start).getTime()<=Date.now();   // once a game starts the picks leave the screen (they stay saved in History)
     const stTxt=g.state==="post"?`<span class="pill none">Final${g.away.score!=null&&g.home.score!=null&&(g.away.score!==""||g.home.score!=="")?" "+esc(g.away.score)+"–"+esc(g.home.score):""}</span>`:'<span class="pill none">In progress</span>';
     if(started){STARTED++;return null}   // games that have started leave the list
-    return {t:t0,best,html:`<tr class="gm" data-gid="${esc(g.id)}"><td>${time}</td><td>${started?"":'<span class="car">'+(isOpen?"▾":"▸")+"</span> "}${title} ${started?stTxt:pills}</td></tr>${started?"":`<tr class="gd"${isOpen?"":" hidden"}><td colspan="2">${det}</td></tr>`}`};
+    return {t:t0,best,html:`<tr class="gm" data-gid="${esc(g.id)}" tabindex="0" aria-expanded="${isOpen}"><td>${time}</td><td>${started?"":'<span class="car">'+(isOpen?"▾":"▸")+"</span> "}${title} ${started?stTxt:pills}</td></tr>${started?"":`<tr class="gd"${isOpen?"":" hidden"}><td colspan="2">${det}</td></tr>`}`};
   });
   const shown=rows.filter(Boolean);
   if(STARTED)info.textContent+=` ${STARTED} game${STARTED>1?"s":""} already started and ${STARTED>1?"are":"is"} hidden.`;
@@ -1750,7 +1806,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
     const half=Math.ceil(live.length/2),parts=live.length>10?[["early","Early slate",live.slice(0,half)],["late","Late slate",live.slice(half)]]:[];if(fins.length)parts.push(["fin","Finished",fins]);
     const openDef="early",tm=t=>new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
     slateHtml=(live.length>10?"":live.map(r=>r.html).join(""))+parts.map(([k,lab,rs])=>{const sk=key+":"+k;if(!(sk in SLOPEN))SLOPEN[sk]=k===openDef;const op=SLOPEN[sk];
-      return `<tr class="sl" data-sl="${sk}"><td colspan="2"><span class="car">${op?"▾":"▸"}</span> <b>${lab}</b> · ${rs.length} game${rs.length>1?"s":""} · ${[...new Set([tm(rs[0].t),tm(rs[rs.length-1].t)])].join(" to ")}</td></tr>`+(op?rs.map(r=>r.html).join(""):"")}).join("")}
+      return `<tr class="sl" data-sl="${sk}" tabindex="0" aria-expanded="${op}"><td colspan="2"><span class="car">${op?"▾":"▸"}</span> <b>${lab}</b> · ${rs.length} game${rs.length>1?"s":""} · ${[...new Set([tm(rs[0].t),tm(rs[rs.length-1].t)])].join(" to ")}</td></tr>`+(op?rs.map(r=>r.html).join(""):"")}).join("")}
   body.innerHTML=slateHtml||shown.length?(slateHtml||shown.map(r=>r.html).join("")):'<tr><td colspan="2" class="empty" style="white-space:normal">'+(STARTED?(STARTED>1?`All ${STARTED} games`:"The only game")+(useConf?" in your conferences":"")+(DAYOFF?" tomorrow":" today")+(STARTED>1?" have":" has")+" already started."+(DAYOFF?"":" Press Tomorrow for the next ones."):(useConf&&hidden.length?"No games involving the selected conferences found for ":"No games found for ")+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day.":"today."))+'</td></tr>';
   {const nd=$("noodds"),unm=ODDS?ODDS.events.filter(e=>!usedEv.has(e.id)&&dayKey(new Date(e.commence_time))===key).map(e=>`${e.away_team} @ ${e.home_team}`):[];
    nd.hidden=!noOdds.length;if(noOdds.length){$("nosum").textContent=`${noOdds.length} game${noOdds.length>1?"s":""} without odds (why)`;
@@ -1892,16 +1948,18 @@ $("psd").addEventListener("input",renderToday);
 
 /* ---------- History tab: how the model did vs the sportsbook line (data/history.json) ---------- */
 let HIST=null;
-const TABS=["today","ev","psp","hist","data"];
+const TABS=["home","today","ev","psp","stand","hist","data","my"];
 function showTab(t){
-  if(!TABS.includes(t))t="today";
-  TABS.forEach(k=>{$("tab-"+k).hidden=k!==t;$("tb-"+k).classList.toggle("on",k===t)});
+  if(!TABS.includes(t))t=TRK?"today":"home";   // the tracking job works on the games tab
+  TABS.forEach(k=>{$("tab-"+k).hidden=k!==t;const b=$("tb-"+k);b.classList.toggle("on",k===t);if(k===t)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
+  document.body.dataset.tab=t;
   try{history.replaceState(null,"","#"+t)}catch(e){}
   if(t==="hist")renderHist();
   if(t==="psp")try{dailyRender()}catch(e){}
   if(t==="ev")renderEV();
+  document.dispatchEvent(new CustomEvent("hp-tab",{detail:t}));   // ui/app.js draws the home, standings and My board pages
 }
-document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+document.querySelectorAll("#mainnav button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 
 fetch("data/history"+SF+".json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{HIST=j;if(!$("tab-hist").hidden)renderHist()}).catch(()=>{});
 let HSEC="blend";
@@ -2759,7 +2817,7 @@ function fcRender(quiet){try{if(!$("tab-psp").hidden)dailyRender()}catch(e){}
 `</div>`;
     const started=!fin&&new Date(g.dt).getTime()<=Date.now();   // once a match starts the picks leave the screen (they stay saved in History)
     if(fin||started){FCST++;return ""}   // matches that have started leave the list
-    return `<tr class="gm" data-gid="${esc(g.id)}"><td>${tm}</td><td><span class="car">${op?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${op?"":" hidden"}><td colspan="2">${det}</td></tr>`});
+    return `<tr class="gm" data-gid="${esc(g.id)}" tabindex="0"><td>${tm}</td><td><span class="car">${op?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${op?"":" hidden"}><td colspan="2">${det}</td></tr>`});
   if(FCST)info.textContent+=` ${FCST} match${FCST>1?"es":""} already started or finished and ${FCST>1?"are":"is"} hidden.`;
   body.innerHTML=rows.join("");
   if(!quiet){try{fcLoadFeeds()}catch(e){}try{fcAuto()}catch(e){}}}
@@ -2900,6 +2958,7 @@ showTab((location.hash||"").slice(1));
 $("lg-"+LG).classList.add("on");
 ["m","w","f","n","l","c","h"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
 if(LG==="w"){document.title="Hardwood Picks – WCBB";$("dstat").textContent+=" (women's)"}
+if(!TRK)["ui/odds.js?v=148","ui/app.js?v=148"].forEach(u=>{const s=document.createElement("script");s.src=u;s.async=false;document.body.appendChild(s)});   // the new pages; the tracking job does not need them
 if(TRK===LG){const s=document.createElement("script");s.src="tools/track.js";document.body.appendChild(s)}
 </script>
 </body>
