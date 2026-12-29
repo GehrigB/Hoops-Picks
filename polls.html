@@ -15,7 +15,7 @@ table{border-collapse:collapse;width:100%;font-size:14px;margin:0 0 8px}th,td{pa
 <label>Day <select id="d"></select></label><label>Sport <select id="s"></select></label><label>League <select id="l"></select></label><label>Kind of poll <select id="t"></select></label></div>
 <p class="m" id="st" role="status"></p><div id="out"></div><button id="more" type="button" hidden>Show more</button>
 <details style="margin-top:24px"><summary>What is and isn't here</summary><ul class="m">
-<li>Read from Real on December 29, 2026. It is a snapshot: later days are not added to this page yet.</li>
+<li>December 1 to 28 was read in full on December 29, 2026. Later days are added by the morning job and have the player polls only: no totals, spreads or polls posted during a game.</li>
 <li>Player polls show every player who got a vote, with exact votes. Other polls show the rounded votes Real shows.</li>
 <li>Polls marked "question only" were posted during a game. Their player results were not opened.</li>
 <li>Most women's college basketball games, and small-school men's games on most days, were not opened. None of the women's games opened had a player poll.</li>
@@ -28,13 +28,13 @@ const SP=["Basketball","Football","Hockey","Soccer"],day=d=>new Date(d+"T12:00:0
 const C={};let IX,list=[],shown=0,run=0,lastE="";
 const load=d=>C[d]=C[d]||fetch(`data/polls/${d}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>j.polls.map(p=>({...p,d,k:nz([p.e,p.q,p.ln,...p.a.map(a=>a[0])].join("\n"))}))).catch(e=>{delete C[d];throw e});
 const opt=(el,a,v)=>{el.innerHTML=a.map(([k,t])=>`<option value="${E(k)}">${E(t)}</option>`).join("");el.value=a.some(x=>x[0]===v)?v:a[0][0]};
-function body(p,w){const hit=a=>w.length&&w.every(x=>nz(a[0]).includes(x))?' class="hit"':"",link=`<p class="m"><a href="https://www.realapp.com/${E(p.u)}" target="_blank" rel="noopener">Open on Real</a>${p.id?` · poll ${p.id}`:""}</p>`;
+function body(p,w){const hit=a=>w.length&&w.every(x=>nz(a[0]).includes(x))?' class="hit"':"",link=`<p class="m">${p.u?`<a href="https://www.realapp.com/${E(p.u)}" target="_blank" rel="noopener">Open on Real</a>`:""}${p.id?`${p.u?" · ":""}poll ${p.id}`:""}</p>`;
  if(p.x)return `<p class="m">Only the question was saved. The player results were not opened.</p>${link}`;
- if(PL(p))return `<table><thead><tr><th>Place</th><th class="l">Player</th><th>Votes</th><th>Share</th>${p.t==="day"?"<th>Hit</th>":""}</tr></thead><tbody>${p.a.map(a=>`<tr${hit(a)}><td>${a[1]}</td><td class="l">${E(a[0])}</td><td>${N(a[2])}</td><td>${(100*a[2]/p.n).toFixed(1)}%</td>${p.t==="day"?`<td>${a[3]?"Yes":"No"}</td>`:""}</tr>`).join("")}</tbody></table>${p.o?'<p class="m">"No one" votes were not kept for this poll.</p>':""}${link}`;
+ if(PL(p))return `<table><thead><tr><th>Place</th><th class="l">Player</th><th>Votes</th><th>Share</th>${p.t==="day"?"<th>Hit</th>":""}</tr></thead><tbody>${p.a.map(a=>`<tr${hit(a)}><td>${a[1]}</td><td class="l">${E(a[0])}</td><td>${a[2]==null?"–":N(a[2])}</td><td>${a[2]==null?"–":(100*a[2]/p.n).toFixed(1)+"%"}</td>${p.t==="day"?`<td>${a[3]?"Yes":"No"}</td>`:""}</tr>`).join("")}</tbody></table>${p.o?'<p class="m">"No one" votes were not kept for this poll.</p>':""}${link}`;
  const o=p.a.some(a=>a[3]);return `<table><thead><tr><th class="l">Answer</th><th>Share</th><th>Votes</th>${o?"<th>Odds</th>":""}</tr></thead><tbody>${p.a.map(a=>`<tr${hit(a)}><td class="l">${E(a[0])}</td><td>${E(a[1])}</td><td>${E(a[2])}</td>${o?`<td>${E(a[3]||"")}</td>`:""}</tr>`).join("")}</tbody></table>${link}`}
 const words=()=>nz($("q").value).split(/\s+/).filter(Boolean);
 function sum(p,w){if(p.x)return "Question only";if(!PL(p))return p.a.map(a=>`${a[0]} ${a[1]}`).join(" · ");
- const f=w.length&&p.a.find(a=>w.every(x=>nz(a[0]).includes(x)));return f?`${f[0]}: place ${f[1]}, ${N(f[2])} votes`:`${N(p.n)} votes · most picked: ${p.a[0][0]}`}
+ const f=w.length&&p.a.find(a=>w.every(x=>nz(a[0]).includes(x)));return f?`${f[0]}: place ${f[1]}${f[2]==null?"":`, ${N(f[2])} votes`}`:`${p.n?N(p.n)+" votes":"Votes not read"} · most picked: ${p.a[0][0]}`}
 function more(){const w=words(),h=list.slice(shown,shown+40).map((p,i)=>{const e=p.d+p.l+p.e,t=e!==lastE?`<h2>${E(p.e)} <span class="m">${E(p.l)}, ${day(p.d)}</span></h2>`:"";lastE=e;return t+`<details class="p" data-i="${shown+i}"><summary>${E(p.q)}${p.ln?" ("+E(p.ln)+")":""}<span class="m">${E(sum(p,w))}</span></summary></details>`}).join("");
  $("out").insertAdjacentHTML("beforeend",h);shown=Math.min(shown+40,list.length);$("more").hidden=shown>=list.length}
 $("out").addEventListener("toggle",e=>{const x=e.target;if(x.open&&x.dataset.i&&!x.dataset.on){x.dataset.on=1;x.insertAdjacentHTML("beforeend",body(list[x.dataset.i],words()))}},true);
