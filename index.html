@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Hardwood Picks – CBB Player Prop Builder</title>
+<title>Hardwood Picks – CBB</title>
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 --bg:#f6f4ef;--card:#fff;--ink:#1c1b19;--mute:#6b675f;--line:#dcd8cf;--acc:#d9531e;--good:#1c7a4a;--bad:#b3261e;--warn:#9a6a00}
@@ -222,7 +222,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v138 (soccer goal and assist chances from sportsbook prices corrected, and lowered until he is confirmed to start)</p>
+<p class="note" id="ver">Page version: v139 (the browser tab name shows the sport you are on)</p>
 </main>
 
 <script>
@@ -2836,7 +2836,7 @@ async function fcAuto(){   // keeps the sportsbook prices fresh by itself, insid
     if(!FCODDS||now-FCODDS.fetched>OAUTO*60e3)await fcOdds();
     await fcPlayerPrices()}catch(e){}finally{FCAUTO=false}}
 function fcInit(){
-  document.title="FC "+document.title;$("dstat").textContent="FC: Real's soccer section.";
+  document.title="Hardwood Picks – FC";$("dstat").textContent="FC: Real's soccer section.";
   ["tb-ev","pspman","tb-data","rlbtn","bktog","confbox"].forEach(i=>{const e=$(i);if(e)e.hidden=true});
   const sb=document.querySelector(".sub");if(sb)sb.textContent="Soccer picks from Real's odds and the sportsbooks, with a goals model for totals and both-teams-score.";
   const bx=document.createElement("div");bx.id="fcbox";
@@ -2864,7 +2864,7 @@ async function fcServer(){   // matches found automatically by the scheduled job
       const old=FCG[o.id]||{};FCG[o.id]=Object.assign(old,o,{ou:o.ou!=null?o.ou:old.ou,ml:o.ml.every(x=>x!=null)?o.ml:old.ml});n++});
     FCSRV={updated:j.updated,n,known:Object.keys(j.seen||{}).length,blocked:j.blocked};fcSave();fcRender()}catch(e){}}
 
-if(PRO){document.title=PRO.name+" "+document.title;
+if(PRO){document.title="Hardwood Picks – "+PRO.name;
   $("dstat").textContent=LG==="n"?"NBA: Real's basketball section. Picks come from the blended sportsbook odds (no Torvik ratings).":PRO.name+": Real's "+(LG==="l"?"NFL":LG==="h"?"NHL":"college football")+" section. "+(LG==="h"?"Winner and over/under":"Spread and total")+" picks come from the blended sportsbook odds; player polls ("+(LG==="h"?"anytime goal, shots":"anytime TD, receptions, yards")+") from the books' player props.";;
   ["pspman","tb-data","confbox"].forEach(i=>{const e=$(i);if(e)e.hidden=true});$("confs").value="";
   const sb=document.querySelector(".sub");if(sb)sb.textContent=LG==="n"?"NBA picks for Real's spread, total and player polls, from the sportsbook blend.":PRO.name+" picks for Real's "+(LG==="h"?"winner and over/under":"spread and total")+" and player polls, from the sportsbook blend.";
@@ -2874,7 +2874,7 @@ if(LG==="f")try{fcInit()}catch(e){console.error(e)}
 showTab((location.hash||"").slice(1));
 $("lg-"+LG).classList.add("on");
 ["m","w","f","n","l","c","h"].forEach(l=>$("lg-"+l).onclick=()=>{if(l===LG)return;try{localStorage.setItem("hp-league",l)}catch(e){}location.reload()});
-if(LG==="w"){document.title="WCBB "+document.title;$("dstat").textContent+=" (women's)"}
+if(LG==="w"){document.title="Hardwood Picks – WCBB";$("dstat").textContent+=" (women's)"}
 if(TRK===LG){const s=document.createElement("script");s.src="tools/track.js";document.body.appendChild(s)}
 </script>
 </body>
