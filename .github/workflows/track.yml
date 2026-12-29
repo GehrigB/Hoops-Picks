@@ -34,12 +34,16 @@ jobs:
           Start-Sleep -Seconds 2
           $do = if ("${{ github.event.schedule }}" -eq "37 * * * *") { "record" } elseif ("${{ github.event.schedule }}" -or "${{ github.event_name }}" -eq "push") { "grade" } else { "" }
           ./tools/track.ps1 -Do $do
+      - name: Compare projected places with Real's lists   # only while grading: the hourly save must not touch the same file
+        if: ${{ github.event.schedule != '37 * * * *' }}
+        continue-on-error: true         # a problem here must never stop the saved chances from being kept
+        run: node tools/accuracy.js
       - name: Save changes
         if: ${{ github.ref == 'refs/heads/main' }}
         run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
-          for f in data/track data/calib*.json data/lab*.json; do [ -e "$f" ] && git add "$f"; done
+          for f in data/track data/calib*.json data/lab*.json data/accuracy.json; do [ -e "$f" ] && git add "$f"; done
           git diff --cached --quiet || git commit -m "Track every player"
           for i in 1 2 3 4 5; do
             git pull --rebase && git push && break

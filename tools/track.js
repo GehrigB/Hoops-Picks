@@ -24,7 +24,7 @@ async function tkRecord(day){const all=dsGames(day),gs=all.filter(x=>x.start>Dat
   const G=new Map(all.map((x,i)=>[x.id,i])),polls=dsPolls(day).map(po=>{const c=dsCands(po,gs);
     return {stat:po.stat,k:po.k,posted:po.posted?1:0,sd:c.length&&c[0].lo&&PLM?tkR(PLM.sd,1e3):undefined,mx:Math.round(plMax(po.stat,null,gs.length)),r:[...c,...c.left].map(r=>[r.name,r.pid||0,G.get(r.gid),tkR(r.live.s==="out"||r.live.s==="wait"?r.p*(r.play==null?1:r.play):r.p,1e3),tkR(r.p0,1e4),tkR(r.play0,1e3),tkSrc(r),tkR(r.own,1e4),r.five?"5":r.live.s,tkR(r.place,10),tkR(r.pts,1),tkR(r.ev,10)])}}).filter(p=>p.r.length);
   if(!polls.length)return null;
-  return {day,at:new Date().toISOString(),late:lock<=Date.now()?1:0,noinj:LSPATH&&!LSI.ok?1:undefined,games:all.map(x=>({id:x.id,s:new Date(x.start).toISOString(),a:x.a.name,h:x.h.name,aa:x.a.abbr,ha:x.h.abbr})),polls}}
+  return {day,v:typeof PLVER==="undefined"?undefined:PLVER,at:new Date().toISOString(),late:lock<=Date.now()?1:0,noinj:LSPATH&&!LSI.ok?1:undefined,games:all.map(x=>({id:x.id,s:new Date(x.start).toISOString(),a:x.a.name,h:x.h.name,aa:x.a.abbr,ha:x.h.abbr})),polls}}
 // ---- 2. grade: undefined: that game's box score is not in yet; null: it is, and he is not in it
 function tkActual(r,g,stat){const t=new Date(g.s),et=new Date(t-5*36e5).toISOString().slice(0,10),near=d=>d===et||d===tkAdd(et,1)||d===tkAdd(et,-1);
   if(LG==="m"||LG==="w"){const u=t.toISOString().slice(0,10),a=byPlayer.get(String(r[1]))||byPlayer.get(r[1]);if(!a||!a.length)return undefined;const f=STATF[stat],x=a.find(y=>y.date===u);if(x)return f(x);

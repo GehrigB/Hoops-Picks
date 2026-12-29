@@ -256,7 +256,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <h2 style="margin-top:0">History: your Real polls</h2>
 <p class="sub" id="hinfo" style="font-size:13px"></p>
 <div class="tabs" id="hper" style="margin:6px 0 4px"><button type="button" data-per="all">All time</button><button type="button" data-per="today">Today</button><button type="button" data-per="yday">Yesterday</button><button type="button" data-per="week">This week</button><button type="button" data-per="month">This month</button></div>
-<div class="tabs" id="hsub" style="margin:6px 0 10px"><button type="button" data-hs="model">Model</button><button type="button" data-hs="blend">EV blend</button><button type="button" data-hs="both">Model + EV blend</button><button type="button" data-hs="ce" id="hs-ce">Closing Edge</button><button type="button" data-hs="cmp" id="hs-cmp">Compare models</button><button type="button" data-hs="daily" id="hs-daily">Player stat picks</button><button type="button" data-hs="player" id="hs-player">In-game player picks</button></div>
+<div class="tabs" id="hsub" style="margin:6px 0 10px"><button type="button" data-hs="model">Model</button><button type="button" data-hs="blend">EV blend</button><button type="button" data-hs="both">Model + EV blend</button><button type="button" data-hs="ce" id="hs-ce">Closing Edge</button><button type="button" data-hs="cmp" id="hs-cmp">Compare models</button><button type="button" data-hs="daily" id="hs-daily">Player stat picks</button><button type="button" data-hs="player" id="hs-player">In-game player picks</button><a class="btn" href="accuracy.html" style="text-decoration:none">Place accuracy</a></div>
 <div id="histbody"></div>
 </div>
 </div>
@@ -266,7 +266,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <textarea id="tpaste" aria-label="T-Rank rows from barttorvik.com" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v148 (new look, picks open first; live scores, lines, slip, game center, standings)</p>
+<p class="note" id="ver">Page version: v149 (NBA and NHL places closer to Real's lists; accuracy page)</p>
 </main>
 <footer class="foot"><p><b>Hardwood Picks is information only.</b> It does not take bets, hold money or place wagers. Picks are statistical estimates, not guarantees. Scores, standings and DraftKings lines come from ESPN's public feeds and can be late or wrong, so check with your sportsbook before you act on them.</p>
 <p>21+ in most US states. If betting stops being fun, call or text <a href="tel:18004262537">1-800-GAMBLER</a> or visit <a href="https://www.ncpgambling.org/" target="_blank" rel="noopener">ncpgambling.org</a>. You can also <button type="button" class="lnk" data-go="my" data-sec="m-limits">set a limit or take a break</button>.</p></footer>
@@ -1434,7 +1434,12 @@ function plFeat(C,stat,G,day,use){const on=X=>X.day!==day&&(!use||use.has(X.day)
     const sh=Math.exp((ws+Math.log(pr))/(wt+1))+1e-9;let tl=0,tp=0;L.forEach(X=>{let c=0;for(const s of X.s)if(s>sh)c++;const pl=c*X.f+1;tl+=X.w*Math.log(pl);tp+=plPay(pl)});
     const g=r.sig;r.base=tp/L.length;r.x=[tl/LW,lp(r.p),Math.log(i+1),Math.log(Math.max(1,G)),(sa-6)/(sn+1),(so-6)/(sm+1),sn/(sn+1),sm/(sm+1),g?g.l1:NaN,g?g.l3:NaN,g?g.star:NaN,g?g.hot:NaN,Math.log(gr[gk]),r.tm==null?NaN:Math.log(tr[tk]),Math.log(Math.max(1,near))]});
   return true}
-function plFit(R,P){const d=16,W=R.map(r=>.2+r.p),J=[...Array(15).keys()],ok=isFinite;   // likelier hitters count more: those are the ones we pick from
+// PLUN (v149, NBA and NHL): a player nobody picked has no real place, only "after everyone on the list". Counting him in full pushed everybody's place too deep, so he
+// counts for less when the formula learns, and the pull on deep places (PLDEEP) could be halved. Chosen on Dec 16-22, 2026; on the saved cards of Dec 23-27 the usual miss
+// fell on all 6 sport-days. It did not clearly help college basketball, football or soccer (soccer's karma guess got worse), so they stay as they were.
+const PLVER="v149";   // saved with every projection (tools/track.js), so the accuracy page can compare versions: change it whenever the projected places change
+const PLUN=LG==="n"||LG==="h"?.3:1;
+function plFit(R,P){const d=16,W=R.map(r=>(.2+r.p)*(r.row===false?PLUN:1)),J=[...Array(15).keys()],ok=isFinite;   // likelier hitters count more: those are the ones we pick from
   const mu=P?P.mu:J.map(j=>{let a=0,b=0;R.forEach((r,i)=>{if(ok(r.x[j])){a+=W[i]*r.x[j];b+=W[i]}});return b?a/b:0}),sd=P?P.sd:J.map(j=>{let a=0,b=0;R.forEach((r,i)=>{if(ok(r.x[j])){a+=W[i]*(r.x[j]-mu[j])**2;b+=W[i]}});const q=Math.sqrt(a/(b||1));return q>1e-6?q:1});   // the same on every day so far (say, 2 games): no spread to measure
   const vec=x=>[1,...J.map(j=>ok(x[j])?(x[j]-mu[j])/sd[j]:0)],A=[...Array(d)].map(()=>Array(d+1).fill(0));let tw=0;
   R.forEach((r,i)=>{const v=vec(r.x),y=Math.log(r.place)-(P?v.reduce((s,z,a)=>s+z*P.B[a],0):0);tw+=W[i];for(let a=0;a<d;a++){for(let b=0;b<d;b++)A[a][b]+=W[i]*v[a]*v[b];A[a][d]+=W[i]*v[a]*y}});for(let a=0;a<d;a++)A[a][a]+=a?(P?100:30):P?3:0;
@@ -1444,7 +1449,7 @@ const plMax=(stat,use,G)=>PLS.len&&G&&plLen(G,use)||Math.max(30,...(DSI[stat]||[
 function plTrain(){const ready=DST&&Object.keys(DST.days||{}).length>=3&&(PLY||FB)&&((LG==="n"||LG==="h"||FB)?FRM:LG==="f"?FCT:LG==="m"||LG==="w"?byPlayer.size:null);if(!ready)return;
   const key=[LG,DST.updated,Object.keys(DST.days).length,byPlayer.size,Object.keys(PLY||DSGC).length].join("|");if(key===PLMK)return;PLMK=key;PLM=null;
   try{const S=plPast(),days=[...new Set(S.map(s=>s.day))].sort();if(days.length<3)return;
-    const PR=FB||LG==="f"?PLP:null,fit=use=>{const R=[];S.forEach(s=>{if(use.has(s.day)&&plFeat(s.C,s.stat,s.G,s.day,use))s.C.forEach(r=>{if(r.p>.06)R.push({x:r.x,p:r.p,place:r.place})})});return R.length>=(PR?60:250)?plFit(R,PR):null};
+    const PR=FB||LG==="f"?PLP:null,fit=use=>{const R=[];S.forEach(s=>{if(use.has(s.day)&&plFeat(s.C,s.stat,s.G,s.day,use))s.C.forEach(r=>{if(r.p>.06)R.push({x:r.x,p:r.p,place:r.place,row:r.row})})});return R.length>=(PR?60:250)?plFit(R,PR):null};
     // check: project each of the last days from the days before it only (a player who flops gets fewer votes afterwards, so later days would give the
     // result away), and compare the karma with what the places really paid. said, real: value the card gave its 8 best picks, and the karma they earned
     let n=0,em=0,eb=0,inr=0,said=0,real=0,np=0,fwd=days.slice(2).slice(-6);const test=(D,use)=>{const M=use.size?fit(use):null;if(!M)return;S.filter(s=>s.day===D).forEach(s=>{if(!plFeat(s.C,s.stat,s.G,D,use))return;const mx=plMax(s.stat,use,s.G),LL=plOrder(s.C.map(r=>M.pred(r.x)));
@@ -1457,7 +1462,7 @@ function plTrain(){const ready=DST&&Object.keys(DST.days||{}).length>=3&&(PLY||F
 // Deep places (v134): on the live cards the best-looking players projected past 20th landed higher than projected, more so the deeper the projection
 // (about 28th landed 25th, 52nd landed 42nd, 103rd landed 73rd: 169 of them, Dec 23-27, 2026). The crowd sees the same news and prices we do, which the replays
 // of past days cannot show. So the part past 20th is pulled in by a fifth on the log scale. On 116 of those players that took the average overestimate from 9 karma to 0.
-const PLDEEP=.8,plDeep=l=>{const t=Math.log(20);return l>t?t+PLDEEP*(l-t):l};
+const PLDEEP=LG==="n"||LG==="h"?.9:.8,plDeep=l=>{const t=Math.log(20);return l>t?t+PLDEEP*(l-t):l};
 // place and karma for today's candidates (rows sorted by hit chance)
 function plApply(rows,po,G){if(!PLM||!PLM.ok||!rows.length)return;const H=plGames(po.stat);rows.forEach(r=>{const g=H.get(r.key);r.sig=g?plSig(g.v,po.k,g.star):null;r.tm=r.team||(g?g.tm:null)});
   if(!plFeat(rows,po.stat,G,po.day))return;const mx=plMax(po.stat,null,G),LL=plOrder(rows.map(r=>PLM.pred(r.x))).map(plDeep);
