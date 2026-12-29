@@ -27,6 +27,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}       # the newest files, also after waiting in line
+      - name: Check who really played   # before grading: ties each new poll to its game and marks everyone who was injured, inactive or did not play
+        if: ${{ github.event.schedule != '37 * * * *' }}
+        continue-on-error: true         # polls that could not be checked stay "not verified" and are not used
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          ./tools/verify_polls.ps1
+          ./tools/test_participation.ps1
       - name: Save, grade and learn
         shell: pwsh
         run: |
@@ -43,7 +51,7 @@ jobs:
         run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
-          for f in data/track data/calib*.json data/lab*.json data/accuracy.json; do [ -e "$f" ] && git add "$f"; done
+          for f in data/track data/calib*.json data/lab*.json data/accuracy.json data/participation; do [ -e "$f" ] && git add "$f"; done
           git diff --cached --quiet || git commit -m "Track every player"
           for i in 1 2 3 4 5; do
             git pull --rebase && git push && break
