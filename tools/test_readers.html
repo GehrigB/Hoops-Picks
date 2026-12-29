@@ -1,0 +1,100 @@
+<!doctype html><meta charset="utf-8"><title>Poll reader test</title>
+<!-- Runs the results task's page readers against made-up copies of Real's pages: many polls, one poll, slow lists, odd wording, no polls and so on.
+     Serve the repo folder and open tools/test_readers.html (all of it takes a few minutes; ?part=1/4 runs every fourth test, ?only=TEXT the tests with TEXT in their name). With ?old=FOLDER it also runs the readers saved in that folder, to compare. Names and votes are made up. -->
+<style>body{margin:0;font:14px sans-serif;background:#fff}#log{position:fixed;right:0;top:0;bottom:0;width:29%;overflow:auto;font:12px monospace;white-space:pre-wrap;background:#eee;color:#000}
+#app{position:absolute;left:12%;width:55%;top:0;bottom:0}.bar{position:fixed;bottom:4px;left:20%;width:40%;height:40px;display:flex;justify-content:space-around}
+.menu,.win,.res{position:fixed;left:20%;width:45%;top:80px;background:#fff;border:1px solid}.sc{overflow-y:auto;height:420px;position:relative}.row{position:absolute;left:0;right:0;height:130px;overflow:hidden}.rr{height:54px;overflow:hidden;position:absolute}</style>
+<div id="app"></div><div id="log"></div>
+<script>
+const Q=new URLSearchParams(location.search),app=document.getElementById("app"),logEl=document.getElementById("log"),SL=ms=>new Promise(r=>setTimeout(r,ms));
+const log=x=>{logEl.textContent+=x+"\n"};let PID=900000,TRUE=[],made={};
+const h=(t,a,...k)=>{const e=document.createElement(t);Object.entries(a||{}).forEach(([n,v])=>n==="on"?e.addEventListener("click",v):n==="cls"?e.className=v:n==="style"?e.style.cssText=v:e.setAttribute(n,v));k.flat().forEach(c=>c!=null&&e.append(c));return e};
+const svg=()=>{const d=h("span");d.innerHTML='<svg width="21" height="21"><rect width="21" height="21"/></svg>';return d.firstChild};
+// a results list like Real's: ties share a place, someone without a photo shows his initials, big counts have a comma; only the rows near the window are drawn
+const people=(n,s)=>{const r=[];let v=1500+s;for(let i=0;i<n;i++){r.push({n:"Player "+String.fromCharCode(65+i%26)+" "+s+"-"+i,v,h:i%3===0,ph:i%7!==2});if(i%5!==3)v=Math.max(1,Math.round(v*.8)-1)}r.forEach(x=>x.p=1+r.filter(y=>y.v>x.v).length);return r};
+function virt(items,height,draw,cls){const sc=h("div",{cls:"sc"}),inner=h("div",{style:"position:relative;height:"+items().length*height+"px"});sc.append(inner);
+  const paint=()=>{const L=items();inner.style.height=L.length*height+"px";inner.replaceChildren(...L.map((x,i)=>[x,i]).filter(([x,i])=>window.EASY||i*height>sc.scrollTop-150&&i*height<sc.scrollTop+sc.clientHeight+150).reverse().map(([x,i])=>{const d=draw(x);d.style.cssText="position:absolute;left:0;right:0;top:"+i*height+"px;height:"+height+"px;overflow:hidden";return d}))};
+  sc.addEventListener("scroll",()=>setTimeout(paint,40));setTimeout(paint,0);sc.paint=paint;return sc}
+function showResults(p){if(!p.noId)fetch("/polls/"+p.id+"/results").catch(()=>{});setTimeout(()=>{const old=document.querySelector(".res");if(old)old.remove();
+  const w=h("div",{cls:"res"},h("div",{},h("div",{},"Poll results")),virt(()=>p.rows,54,x=>h("div",{},h("div",{},String(x.p)),x.ph?null:h("div",{},"XY"),h("div",{},x.n),x.h?svg():null,h("div",{},x.v.toLocaleString("en-US")+(x.v===1?" vote":" votes")))));
+  document.body.append(w);const esc=e=>{if(e.key==="Escape"){w.remove();document.removeEventListener("keydown",esc)}};document.addEventListener("keydown",esc);
+  setTimeout(()=>{document.addEventListener("click",function f(e){if(!w.contains(e.target)){w.remove();document.removeEventListener("click",f)}})},50)},p.slow||150)}
+const poll=(t,x)=>Object.assign({id:++PID,t,rows:people(8+PID%30,PID%90),box:"Select a player...",link:"View results",re:PID%80},x);
+const team=(t,x)=>Object.assign({id:++PID,t,team:1,link:"View results",re:PID%80},x);
+function card(p){if(p.raw)return h("div",{},h("div",{},p.raw.map(x=>h("div",{},x))));
+  const link=p.link?h("div",{tabindex:0,on:()=>showResults(p)},h("div",{},p.link)):null,body=p.team?h("div",{},h("div",{},"IOWA"),h("div",{},"30% (2.4k)"),h("div",{},"TENN"),h("div",{},"70% (5.6k)")):h("div",{},h("div",{},p.box));
+  const foot=h("div",{},h("div",{},"Closed"),link),title=h("div",{},p.t);
+  return h("div",{},h("div",{},p.titleLast?[body,title,foot]:[title,h("div",{},body,foot)]),h("div",{},h("div",{},String(p.re)),h("div",{},String(p.re+9))))}
+// a game's page: feed, bar with chat and gear, menu, Polls window
+function gamePage(s){document.querySelectorAll(".res,.win,.menu,.bar").forEach(x=>x.remove());app.replaceChildren(h("div",{},"Final"));let shown=!s.late,L=s.polls.slice();
+  const openWin=()=>{const isLoaded=()=>shown;const w=h("div",{cls:"win"},h("div",{style:"display:flex"},h("div",{style:"width:50%"},"Polls"),h("div",{style:"width:50%"},"Leaderboard")));document.body.append(w);
+    const fill=()=>{if(s.never)return;if(!s.polls.length){w.append(h("div",{},h("div",{},"Nothing to see here... yet")));return}
+      const sc=virt(()=>[...L,{raw:["Ask Real Bot","Road games this season"]}],130,x=>card(x));w.append(sc);
+      if(s.more)sc.addEventListener("scroll",()=>{if(!sc.did&&sc.scrollTop+sc.clientHeight>sc.scrollHeight-5){sc.did=1;setTimeout(()=>{L=L.concat(s.more);sc.paint()},450)}});
+      if(s.change&&!sc.ch)setTimeout(()=>{L=s.change(L);sc.paint()},1500)};
+    s.late?setTimeout(fill,s.late):fill()};
+  const gear=()=>{const m=h("div",{cls:"menu"},...["Polls","Slowmode","Mute notifications","Share"].map(t=>h("div",{tabindex:0,on:()=>{m.remove();if(t==="Polls")setTimeout(openWin,200);else throw Error("clicked "+t)}},h("div",{},t))));document.body.append(m)};
+  // the feed's own icons at the bottom of the screen: a reader that clicks one of these has the wrong place
+  app.append(h("div",{style:"position:absolute;bottom:20px;left:0;right:0;display:flex;justify-content:space-between"},h("div",{tabindex:0,on:()=>{throw Error("clicked the feed")}},svg(),"12"),h("div",{tabindex:0,on:()=>{log("CLICKED THE FEED");throw Error("clicked the feed")}},svg(),"5")));
+  setTimeout(()=>document.body.append(h("div",{cls:"bar"},h("div",{tabindex:0,on:()=>{throw Error("clicked the chat")}},svg()),h("div",{tabindex:0,on:()=>setTimeout(gear,150)},svg()))),s.lateBar||0)}
+const J=(a,b,n)=>Array.from({length:n},(x,i)=>poll("Player to score a TD after "+(i*7)+"-"+(i*3)));
+const G={
+ "many polls, player poll high in the list":()=>({polls:[team("Total points 37.5"),team("Pick the winner"),...J(0,0,5),poll("Player to get 60+ total yards (rushing + receiving)",{want:1}),...J(0,0,2),team("Pick the team to record a higher time of possession"),team("More total yards"),poll("Player to score a TD in this game",{want:1}),poll("Player to get 2+ receptions",{want:1})]}),
+ "only one poll":()=>({polls:[poll("Player to get a goal in this game",{want:1})]}),
+ "the page is still loading when the reader starts":()=>({lateBar:3000,polls:[team("Pick the winner"),poll("Player to get 13+ points",{want:1})]}),
+ "polls load slowly":()=>({late:4000,polls:[team("Pick the winner"),poll("Player to get 15+ points",{want:1})]}),
+ "more polls load at the end of the list":()=>({polls:[...J(0,0,6),poll("Player to get 3+ assists",{want:1})],more:[team("Total points 210.5"),poll("Player to get 1+ threes",{want:1})]}),
+ "odd layout and wording":()=>({polls:[team("Pick the winner"),poll("Anytime goal scorer",{want:1,box:"Choose a scorer",link:"See results",titleLast:1}),poll("Player to get 2+ shots",{want:1,titleLast:1})]}),
+ "no usual poll words (must be reported, not saved)":()=>({polls:[team("Pick the winner"),{raw:["Who opens the scoring tonight?","Smith","Jones","Closed"],check:1},poll("First to 10 points",{check:1})]}),
+ "list changes while it is read":()=>({polls:[...J(0,0,4),poll("Player to get 4+ rebounds",{want:1}),team("Spread -3.5")],change:L=>[...J(0,0,2),...L]}),
+ "the same title twice in one game":()=>({polls:[poll("Player to get 2+ receptions",{want:1}),...J(0,0,4),poll("Player to get 2+ receptions",{want:1})]}),
+ "the user has voted: his player is in the box":()=>({polls:[...J(0,0,4),poll("Player to score a TD in this game",{want:1,box:"Mike Matthews"})]}),
+ "no polls":()=>({polls:[],expect:"none"}),
+ "the window never loads (must not count as no polls)":()=>({polls:[poll("Player to get 9+ points")],never:1,expect:"failed"}),
+ "poll id does not show (must be reported)":()=>({polls:[poll("Player to get 9+ points",{noId:1})],expect:"partial"})};
+// the way it was done by hand: go to the bottom of the window, then up 4 ticks, and take the player polls on screen there
+async function byHand(){for(let i=0;i<30&&!document.querySelector(".bar");i++)await SL(200);[...document.querySelectorAll(".bar div")].pop().click();await SL(400);const it=[...document.querySelectorAll(".menu div div")].find(d=>d.textContent==="Polls");it.click();let sc;for(let i=0;i<20;i++){sc=document.querySelector(".win .sc");if(sc&&sc.innerText)break;await SL(150)}if(!sc)return [];await SL(300);const got=new Set();
+  const see=()=>{const b=sc.getBoundingClientRect();[...sc.firstChild.children].forEach(r=>{const q=r.getBoundingClientRect();if(q.top<b.top-5||q.bottom>b.bottom+5)return;const t=r.innerText.split("\n").map(x=>x.trim()).filter(Boolean);const ti=t[0]&&/^Select a player/.test(t[0])?t[1]:t[0];if((/^Player to|^Anytime/.test(ti)||/Select a player/.test(r.innerText))&&/View results/.test(r.innerText)&&!/after \d+-\d+/.test(ti))got.add(ti+"|"+t.slice(-2).join())})};
+  sc.scrollTop=1e6;await SL(200);sc.dispatchEvent(new Event("scroll"));await SL(800);see();sc.scrollTop-=400;await SL(200);see();return [...got].map(x=>x.split("|")[0])}
+// a day page with its posts, and the post with the daily polls
+function dayPage(s){document.querySelectorAll(".res,.win,.menu,.bar").forEach(x=>x.remove());app.replaceChildren();history.replaceState(null,"",HOME);
+  const post=()=>{const show=()=>app.replaceChildren(h("div",{},h("div",{},h("div",{},"Daily stats"),h("div",{},"Players to hit these stats today"),h("div",{},...s.polls.map(p=>h("div",{},h("div",{},h("div",{},p.box),h("div",{},p.t)),h("div",{},h("div",{},p.open?"Open":"Closed"),p.open?null:h("div",{on:e=>{e.stopPropagation();showResults(p)}},p.link)))))),h("div",{},h("div",{},"Comments"),h("div",{},"59")),h("div",{},h("div",{},"someone"),h("div",{},s.comment||"easy money"))));app.replaceChildren(h("div",{},"Post"));setTimeout(show,s.slowPost||200)};
+  const page=()=>app.replaceChildren(h("div",{},h("div",{},h("div",{},"Games")),h("div",{},h("div",{},"Empty"),h("div",{},"View results")),h("div",{},h("div",{},"Posts"),...[["Daily draft","302"],["Pool of the day","93"],...(s.polls?[[s.name||"Player stat picks",s.noCount?null:"59"]]:[])].map(([t,c])=>h("div",{on:()=>{if(t===(s.name||"Player stat picks"))post()}},h("div",{},t),c?h("div",{},c):null,h("div",{},"11d")))),h("div",{},"Top plays")));
+  document.title=s.title||"Poll reader test";if(s.never)return;s.late?setTimeout(page,s.late):page()}
+const long=" (counting overtime, and also every stat correction made before the next morning)";
+const D={
+ "normal day":()=>({polls:[poll("22+ points"),poll("6+ assists"),poll("5+ rebounds"),poll("3+ threes")]}),
+ "one poll":()=>({polls:[poll("1+ goals")]}),
+ "day page loads slowly":()=>({late:11000,polls:[poll("22+ points"),poll("6+ assists")]}),
+ "the post opens slowly":()=>({slowPost:9500,polls:[poll("4+ shots"),poll("2+ hits")]}),
+ "the title says Page Not Found, the post is there":()=>({title:"Page Not Found",late:900,polls:[poll("20+ points"),poll("6+ assists")]}),
+ "Page Not Found and nothing there":()=>({title:"Page Not Found",never:1,polls:null,expect:"none"}),
+ "no comment count behind the post":()=>({noCount:1,name:"Player stat picks",polls:[poll("4+ shots"),poll("2+ hits")]}),
+ "the post has another name":()=>({name:"Daily stat polls",polls:[poll("80+ total yards"),poll("4+ receptions")]}),
+ "a comment that looks like a poll":()=>({comment:"30+ points",polls:[poll("22+ points"),poll("6+ assists")]}),
+ "long titles":()=>({polls:["80+ total yards","4+ receptions","1+ non-passing TD","2+ sacks","9+ tackles","1+ interceptions","50+ rushing yards"].map(t=>poll(t+long))}),
+ "a title without a number":()=>({polls:[poll("80+ total yards"),poll("Anytime TD",{odd:1}),poll("4+ receptions")]}),
+ "one poll still open":()=>({polls:[poll("22+ points"),poll("6+ assists",{open:1}),poll("5+ rebounds")]}),
+ "the user has voted":()=>({polls:[poll("22+ points",{box:"Mike Matthews"}),poll("6+ assists")]}),
+ "no daily post":()=>({expect:"none"}),
+ "the page never loads (must not count as no post)":()=>({never:1,polls:null,expect:"unsure"})};
+const HOME=location.pathname+location.search,load=async f=>{const r=await fetch(f+"?t="+Date.now());return (0,eval)((await r.text()).replace(/^(\s*\/\/.*\r?\n)+/,""))};
+const sameRows=(a,b)=>JSON.stringify((a||[]).map(x=>[x[0],x[1],x[2]]).sort())===JSON.stringify(b.map(x=>[x.p,x.n,x.v]).sort());
+const [PI,PN]=(Q.get("part")||"1/1").split("/").map(Number);let TI=0;const mine=(n,only)=>(TI++%PN)===PI-1&&(!only||n.includes(only));
+(async()=>{const old=Q.get("old"),only=Q.get("only"),R={game:{},daily:{}};localStorage.removeItem("__gres");localStorage.removeItem("__dres");let bad=0,tot=[0,0,0];
+ const gr=await load("read_game_polls.js"),dr=await load("read_daily_results.js"),lr=await load("read_daily_lines.js"),odr=old?await load(old+"/read_daily_results.js"):null;
+ log("IN-GAME POLLS          found / there"+(old?"   (by hand before)":""));
+ for(const [n,mk] of Object.entries(G)){if(!mine(n,only))continue;const s=mk(),all=[...s.polls,...(s.more||[])],want=all.filter(p=>p.want),chk=all.filter(p=>p.check);let hand="";
+  if(old){window.EASY=1;gamePage(s);const g=await byHand();window.EASY=0;const c=want.slice();const k=g.filter(t=>{const i=c.findIndex(p=>p.t===t);if(i>=0)c.splice(i,1);return i>=0}).length;hand="   ("+k+")";tot[0]+=k}
+  gamePage(s);localStorage.removeItem("__gres");let r;for(let i=0;i<8;i++){r=await gr("t",n);if(!r.more)break}
+  const rec=Object.values(JSON.parse(localStorage.__gres))[0],ok=want.filter(p=>rec.polls.some(q=>q.id===p.id&&q.kind==="player"&&q.t===p.t&&sameRows(q.r,p.rows))).length,extra=rec.polls.filter(q=>q.kind==="player"&&!want.some(p=>p.id===q.id)).length,dbl=rec.polls.length-new Set(rec.polls.map(q=>q.id)).size;
+  const st=s.expect?r.status===s.expect:r.status==="ok"||(chk.length&&r.status==="partial"),pass=ok===want.length&&!extra&&!dbl&&st&&r.verify.length>=chk.length&&(chk.length||!r.verify.length);if(!pass)bad++;tot[1]+=ok;tot[2]+=want.length;
+  R.game[n]={pass,ok,want:want.length,extra,dbl,status:r.status,r};log((pass?"ok   ":"FAIL ")+n+": "+ok+"/"+want.length+hand+"  "+r.status+(r.verify.length?", to check "+r.verify.length:"")+(extra?", wrong "+extra:"")+(dbl?", double "+dbl:""))}
+ log((old?"by hand "+tot[0]+", ":"")+"now "+tot[1]+" of "+tot[2]);tot=[0,0,0];log("\nDAILY POLLS");
+ const count=(r,k,s)=>{const rec=JSON.parse(localStorage.__dres||"{}")["t|"+k];return (s.polls||[]).filter(p=>!p.open&&rec&&rec.polls.some(q=>q.t===p.t&&sameRows(q.r,p.rows))).length};
+ for(const [n,mk] of Object.entries(D)){if(!mine(n,only))continue;const s=mk(),want=(s.polls||[]).filter(p=>!p.open).length;let hand="",o=0;
+  if(old){window.EASY=1;localStorage.removeItem("__dres");dayPage(s);let r;try{r=await odr("t",n)}catch(e){r={err:e.message}}window.EASY=0;o=count(r,n,s);hand="   (before: "+o+(r.none?", said no post":"")+(r.err?", crashed":"")+")";tot[0]+=o}
+  localStorage.removeItem("__dres");dayPage(s);const r=await dr("t",n),ok=count(r,n,s);dayPage(s);const l=await lr("t",n),lw=(s.polls||[]).filter(p=>/^\d+\+/.test(p.t)).map(p=>p.t).join();
+  const st=s.expect?!!r[s.expect]&&!!l[s.expect]:!r.none&&!r.unsure&&(l.polls||[]).join()===lw,pass=ok===want&&st;if(!pass)bad++;tot[1]+=ok;tot[2]+=want;R.daily[n]={pass,ok,want,r,l};log((pass?"ok   ":"FAIL ")+n+": "+ok+"/"+want+hand+(s.expect?"  "+s.expect:""))}
+ log((old?"before "+tot[0]+", ":"")+"now "+tot[1]+" of "+tot[2]);log(bad?"\n"+bad+" FAILED":"\nALL PASSED");localStorage.removeItem("__gres");localStorage.removeItem("__dres");window.RESULT=R;window.DONE=1})().catch(e=>{log("CRASH "+e.stack);window.DONE=1});
+</script>

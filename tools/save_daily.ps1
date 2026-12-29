@@ -6,6 +6,7 @@
 #
 # Input JSON: an object keyed "sport|YYYY-MM-DD":
 #   {"nba|2026-12-20":{"post":"/3aiEHWFj2v3","polls":[{"t":"21+ points","r":[[1,"Victor Wembanyama",766,1],[2,"Shai Gilgeous-Alexander",508,1]]}]}}
+# A poll may also carry the reader's own counts, "n" (rows), "v" (votes) and "h" (hits): then it is saved only when they match.
 # Each row is [place, player, votes, hit (1 or 0)], places as Real shows them (ties share a place).
 # sport is one of nba, nfl, cfb, nhl, cbb, wcbb, fc.
 param([Parameter(Mandatory = $true)][string]$In, [switch]$NoPush)
@@ -26,10 +27,30 @@ foreach ($prop in $src.PSObject.Properties) {
   if (-not $byFile.ContainsKey($f)) {
     $days = [ordered]@{}
     if (Test-Path $f) {
-      try { $db = [IO.File]::ReadAllText($f, $utf8) | ConvertFrom-Json; foreach ($d in $db.days.PSObject.Properties) { $days[$d.Name] = $d.Value } } catch {}
+      try { $db = [IO.File]::ReadAllText($f, $utf8) | ConvertFrom-Json; foreach ($d in $db.days.PSObject.Properties) { $days[$d.Name] = $d.Value } } catch { throw "$f cannot be read: nothing was saved, so its older days are not lost ($_)" }
     }
     $byFile[$f] = $days
   }
+  # checks: every place is 1 + the number of rows with more votes, no row twice, and the reader's own counts match
+  $polls = @($polls | Where-Object {
+      $q = $_; $r = @($q.r); $why = ""; $seen = @{}
+      foreach ($x in $r) {
+        $k = "$($x[0])|$($x[1])|$($x[2])"; if ($seen[$k]) { $why = "$($x[1]) is in it twice" }; $seen[$k] = 1
+        if ([int]$x[0] -ne 1 + @($r | Where-Object { [int]$_[2] -gt [int]$x[2] }).Count) { $why = "place $($x[0]) ($($x[1])) does not add up" }
+      }
+      if ($null -ne $q.n -and [int]$q.n -ne $r.Count) { $why = "$($r.Count) rows, the reader saw $($q.n)" }
+      if ($null -ne $q.v -and [int]$q.v -ne ($r | ForEach-Object { [int]$_[2] } | Measure-Object -Sum).Sum) { $why = "the votes do not match the reader" }
+      if ($null -ne $q.h -and [int]$q.h -ne @($r | Where-Object { [int]$_[3] -eq 1 }).Count) { $why = "the hits do not match the reader" }
+      if ($why) { Write-Host "NOT SAVED $($prop.Name) $($q.t): $why"; $false } else { $true }
+    })
+  if ($polls.Count -eq 0) { $skipped++; continue }
+  # a poll saved earlier is never lost: one that was not read this time stays, and so does a longer list
+  $was = @(if ($byFile[$f].Contains($day)) { $byFile[$f][$day].polls })
+  $polls = @(foreach ($q in $polls) {
+      $o = $was | Where-Object { $_.t -ceq $q.t } | Select-Object -First 1; $rn = @($q.r | Where-Object { $_[1] -notmatch '^(no ?one|nobody|none)$' }).Count
+      if ($o -and @($o.r).Count -gt $rn) { Write-Host "KEPT $($prop.Name) $($q.t): the saved list is longer ($(@($o.r).Count) against $rn)"; $o } else { $q }
+    })
+  foreach ($o in $was) { if ($o.t -cnotin @($polls | ForEach-Object { $_.t })) { Write-Host "KEPT $($prop.Name) $($o.t): not read this time"; $polls += $o } }
   $byFile[$f][$day] = [ordered]@{ post = [string]$rec.post; polls = @($polls | ForEach-Object {
         [ordered]@{ t = [string]$_.t; r = @($_.r | Where-Object { $_[1] -notmatch '^(no ?one|nobody|none)$' } | ForEach-Object { , @([int]$_[0], [string]$_[1], [int]$_[2], [int]$_[3]) }) } }) }
   $added++
