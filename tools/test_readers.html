@@ -50,6 +50,8 @@ const G={
  "the same title twice in one game":()=>({polls:[poll("Player to get 2+ receptions",{want:1}),...J(0,0,4),poll("Player to get 2+ receptions",{want:1})]}),
  "the user has voted: his player is in the box":()=>({polls:[...J(0,0,4),poll("Player to score a TD in this game",{want:1,box:"Mike Matthews"})]}),
  "a short list that does not fill the window":()=>({noBot:1,polls:[team("Pick the winner"),poll("Player to get a goal in this game",{want:1})]}),
+ "a bot card for that game comes last":()=>({noBot:1,polls:[team("Total points 139.5"),poll("Player to get 12+ points",{want:1}),...J(0,0,3),team("Live spread MD by 31.5"),{raw:["Halftime: ask Real Bot","8 pts at the half","4th quarter scoring this season"]}]}),
+ "a bot card for that game is in the middle":()=>({polls:[...J(0,0,4),{raw:["Halftime: ask Real Bot","4th quarter scoring this season"]},...J(0,0,4),poll("Player to get 12+ points",{want:1})]}),
  "a poll that shows up half drawn for a moment":()=>({polls:[{raw:["Player to get 17+ points","Closed"]},...J(0,0,3),poll("Player to get 17+ points",{want:1})],change:L=>L.filter(p=>!p.raw)}),
  "results of polls posted during the game, when asked for":()=>({opt:{mid:true},mid:6,polls:[...J(0,0,6),poll("Player to score a TD in this game",{want:1})]}),
  "no polls":()=>({polls:[],expect:"none"}),

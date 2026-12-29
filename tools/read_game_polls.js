@@ -64,22 +64,23 @@
     return PLAIN.test(t) ? 'player' : 'verify' };
   const cards = w => { const sc = list(w), out = new Map(); if (!sc) return out;
     const anchors = [...leaves(VR, sc).map(a => [a, 'results']), ...leaves(BOX, sc).map(a => [a, 'box'])], nv = d => leaves(VR, d).length, nb = d => leaves(BOX, d).length, boxes = [];
-    anchors.forEach(([a, how]) => { let c = a; while (c.parentElement && c.parentElement !== sc && nv(c.parentElement) <= 1 && nb(c.parentElement) <= 1 && !/Ask Real Bot/.test(T(c.parentElement))) c = c.parentElement;
+    anchors.forEach(([a, how]) => { let c = a; while (c.parentElement && c.parentElement !== sc && nv(c.parentElement) <= 1 && nb(c.parentElement) <= 1 && !/ask Real Bot/i.test(T(c.parentElement))) c = c.parentElement;
       if (boxes.some(b => b.c === c)) return; const L = T(c).split('\n').map(x => x.trim()).filter(Boolean), t = L.find(x => !UI.test(x)) || ''; boxes.push({ c }); if (!t) return;
       out.set(L.join('|'), { key: L.join('|'), t, how, kind: kindOf(t, L, how), closed: L.some(x => VR.test(x)), el: c }) });
     // what is left in the list and still reads like a poll: a layout the two rules above do not know
     const par = boxes.length ? boxes[0].c.parentElement : null; const P = par && boxes.every(b => b.c.parentElement === par || b.c.contains(par)) ? par : null;
     let rows = P ? [...P.children] : []; if (!boxes.length) { let c = sc; while (c.children.length === 1) c = c.children[0]; rows = [...c.children] }
-    rows.forEach(r => { const x = T(r); if (!x || boxes.some(b => b.c === r || r.contains(b.c) || b.c.contains(r)) || /Ask Real Bot/.test(x) || EMPTY.test(x)) return;
+    rows.forEach(r => { const x = T(r); if (!x || boxes.some(b => b.c === r || r.contains(b.c) || b.c.contains(r)) || /ask Real Bot/i.test(x) || EMPTY.test(x)) return;
       const L = x.split('\n').map(y => y.trim()).filter(Boolean); if (/\bplayer|scorer|\bpoll\b|\bvotes?\b|\bclosed\b|results|\d+\+ |\?$|\d+%/im.test(x)) out.set(L.join('|'), { key: L.join('|'), t: L[0], how: 'row', kind: L.filter(y => /^\d+%/.test(y)).length >= 2 ? 'other' : 'verify', closed: /closed/i.test(x), el: r }) });
     return out };
   // is something drawn in the middle of the window, or is it still an empty space?
   const drawn = sc => { const q = sc.getBoundingClientRect(), y = q.top + q.height / 2; return sc.scrollHeight < q.height + 5 || [...sc.querySelectorAll('div')].some(d => { if (d.children.length || !T(d)) return false; const r = d.getBoundingClientRect(); return r.bottom > y - 200 && r.top < y + 200 }) };
-  // go down the whole list, half a window at a time, until the end stays the end
+  const botLast = sc => { const top = d => d.getBoundingClientRect().top, b = leaves(/ask Real Bot/i, sc).map(top); return b.length > 0 && ![...leaves(VR, sc), ...leaves(BOX, sc)].some(d => top(d) > Math.max(...b)) };
+  // go down the whole list, half a window at a time, until the end stays the end. The last thing in it is Real's "Ask Real Bot" card; after some games it is a card such as "Halftime: ask Real Bot", which counts only at the very bottom
   const walk = async f => { const w = box(); if (!w) return false; let sc = list(w); if (!sc) return EMPTY.test(T(w)); go(sc, 0); await S(350);
     for (let k = 0, end = 0; k < 200; k++) { if (!sc.isConnected) { sc = box() && list(box()); if (!sc) return false } for (let i = 0; i < 12 && !drawn(sc); i++) { sc.dispatchEvent(new Event('scroll')); await S(200) } if (!drawn(sc)) rec.blank = 1;
       if (/Ask Real Bot/.test(T(sc)) || (sc.scrollHeight <= sc.clientHeight + 5 && drawn(sc) && cards(box()).size)) rec.end = 1; if (await f(cards(box())) === true) return true;
-      const b = sc.scrollTop, h = sc.scrollHeight; go(sc, b + Math.max(120, sc.clientHeight * o.step)); await S(280); if (sc.scrollTop <= b + 1 && sc.scrollHeight <= h) { if (++end >= 3) break; await S(350) } else end = 0 }
+      const b = sc.scrollTop, h = sc.scrollHeight; go(sc, b + Math.max(120, sc.clientHeight * o.step)); await S(280); if (sc.scrollTop <= b + 1 && sc.scrollHeight <= h) { if (++end >= 3) { if (botLast(sc)) rec.end = 1; break } await S(350) } else end = 0 }
     return true };
   // ---- one results window
   const RX = /^(\d+)\n(?:[^\n]{1,4}\n)?([^\n]+)\n([\d,]+) votes?$/;
