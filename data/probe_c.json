@@ -1,6 +1,6 @@
 [
  {
-  "pid": 419955,
+  "pid": 420257,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -23,8 +23,8 @@
   "info": {
    "type": "player",
    "sport": "ncaaf",
-   "gameId": 48324,
-   "pollId": 419955,
+   "gameId": 48326,
+   "pollId": 420257,
    "isAnytimePlay": true,
    "commentsDisabled": false
   },
