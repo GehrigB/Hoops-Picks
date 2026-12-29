@@ -65,13 +65,17 @@ function tkTest(R,L){const D=[...new Set(R.map(r=>r.d))].sort(),by={};R.forEach(
 // "on" only with enough checked players and days, and only while it is clearly closer (t: average gain per day over its usual swing)
 function tkLearn(R){const L=30,out={n:R.length,days:new Set(R.map(r=>r.d)).size};if(R.length<200)return Object.assign(out,{on:0});
   const T=tkTest(R,L),F=tkFit(R,L);return Object.assign(out,{a:tkR(F.a,1e4),b:tkR(F.b,1e4),old:tkR(T.old,1e4),cor:tkR(T.cor,1e4),t:tkR(T.t,100),said:tkR(avg(R.map(r=>tkEx(r.z))),1e4),hit:tkR(avg(R.map(r=>r.y)),1e4),on:T.t>=2&&T.days>=6&&T.n>=300&&F.b>.3&&F.b<2?1:0})}
+// his place on Real's list once the poll's results are saved; a player nobody picked comes after the whole list
+function tkPlace(r,po,day){if(r[13]!=null)return r[13];const P=(DSI[po.stat]||[]).find(P=>P.day===day),q=P&&P.rows.find(x=>lsSame(x.name,r[0]));return q?q.place:P?P.rows.length+1:Math.max(0,...po.r.map(x=>x[13]||0))+1}
 function tkCalib(days){const back={m:21,w:21,l:100,c:75}[LG]||40,live=[],play=[],sum={},bk=Array.from({length:10},()=>[0,0,0]);
   days.forEach(T=>T.polls.forEach(po=>{const S=sum[po.stat]=sum[po.stat]||{n:0,said:0,hit:0,dnp:0,top:{n:0,said:0,hit:0,ev:0,karma:0,open:0}};
     po.r.filter(r=>r.length>12).forEach(r=>{const v=r[12],y=v!=null&&v>=po.k?1:0,ok=r[8]!=="out"&&r[8]!=="wait";
       if(r[4]!=null&&(v!=null||LG==="f")&&r[6]<2&&!(r[6]&&(LG==="h"||LG==="l")&&T.day<="2026-12-27"))live.push({d:T.day,stat:po.stat,src:r[6]?"dk":"own",z:tkLg(tkCl(r[4])),y});
       if(r[5]!=null&&(r[8]==="ok"||r[8]==="?"))play.push({d:T.day,z:tkLg(tkCl(r[5])),y:v!=null?1:0,n:r[0]});
       if(!ok)return;S.n++;S.said+=r[3];S.hit+=y;if(v==null)S.dnp++;const b=bk[Math.min(9,Math.floor(r[3]*10))];b[0]++;b[1]+=r[3];b[2]+=y});
-    po.r.filter(r=>r[8]!=="out"&&r[8]!=="wait").slice(0,5).forEach(r=>{if(r.length<13)return;const y=r[12]!=null&&r[12]>=po.k,t=S.top;t.n++;t.said+=r[3];if(y)t.hit++;if(!y||r[13]){t.ev+=r[11]||0;if(y)t.karma+=plPay(r[13])}else t.open++})}));
+    po.r.filter(r=>r[8]!=="out"&&r[8]!=="wait").slice(0,5).forEach(r=>{if(r.length<13)return;const y=r[12]!=null&&r[12]>=po.k,t=S.top;t.n++;t.said+=r[3];if(y)t.hit++;
+      // expected and earned karma count the same players: none of a poll's until Real's places are in (a miss must not count before a hit can), and none if Real asked for another line or never posted it
+      if(po.real==null){if(T.day>=tkAdd(dayKey(new Date()),-7))t.open++;return}if(po.real!==po.k)return;t.ev+=r[11]||0;if(y)t.karma+=plPay(tkPlace(r,po,T.day))})}));
   const done=new Set(live.filter(r=>r.src==="own").map(r=>r.d)),seed=tkReplay(back).filter(r=>!done.has(r.d)).map(r=>({d:r.d,stat:r.stat,src:"own",z:tkLg(tkCl(r.p)),y:r.y})),all=[...seed,...live],stats={};
   [...new Set(all.map(r=>r.stat))].forEach(s=>{stats[s]={own:tkLearn(all.filter(r=>r.stat===s&&r.src==="own"))};const d=live.filter(r=>r.stat===s&&r.src==="dk");if(d.length)stats[s].dk=tkLearn(d)});
   const seen=new Set(),P=play.filter(r=>{const k=r.d+r.n;return !seen.has(k)&&seen.add(k)});   // once per player and day, not once per stat
