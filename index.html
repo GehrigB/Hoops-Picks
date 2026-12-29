@@ -222,7 +222,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <textarea id="tpaste" aria-label="T-Rank rows from barttorvik.com" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v146 (in-game player polls: lower, more realistic karma if he hits)</p>
+<p class="note" id="ver">Page version: v147 (college player chances now count home court and how strong the two teams are)</p>
 </main>
 
 <script>
@@ -1231,17 +1231,34 @@ const CBQ={"Points":{w:.985,u:.94,K:30,M:.3,op:.5,a:2.6,b:.08},"Rebounds":{w:.95
 let CBE=null,CBEN=0;
 // every team's games with what it made and what it allowed, and the league's averages
 function cbEnv(){if(CBE&&CBEN===byPlayer.size)return CBE;const st=Object.keys(CBQ),G={},T={},lt={},rate={};let mn=0,nt=0;st.forEach(s=>{lt[s]=0;rate[s]=0});
-  byPlayer.forEach(g=>g.forEach(r=>{const x=G[r.game]=G[r.game]||{d:r.date,t:{}},t=x.t[r.team]=x.t[r.team]||{};mn+=+r.min||0;st.forEach(s=>{const v=STATF[s](r)||0;t[s]=(t[s]||0)+v;rate[s]+=v})}));
-  const opp={};Object.entries(G).forEach(([id,x])=>{const n=Object.keys(x.t);if(n.length!==2)return;opp[id]={[n[0]]:n[1],[n[1]]:n[0]};n.forEach((a,i)=>{(T[a]=T[a]||[]).push({d:x.d,o:n[1-i],m:x.t[a],al:x.t[n[1-i]]});nt++;st.forEach(s=>lt[s]+=x.t[a][s])})});
+  byPlayer.forEach(g=>g.forEach(r=>{const x=G[r.game]=G[r.game]||{d:r.date,t:{}},t=x.t[r.team]=x.t[r.team]||{};mn+=+r.min||0;st.forEach(s=>{const v=STATF[s](r)||0;t[s]=(t[s]||0)+v;rate[s]+=v});(x.l=x.l||{})[r.team]=r.loc==="H"?1:r.loc==="A"?-1:0}));
+  const opp={};Object.entries(G).forEach(([id,x])=>{const n=Object.keys(x.t);if(n.length!==2)return;opp[id]={[n[0]]:n[1],[n[1]]:n[0]};n.forEach((a,i)=>{(T[a]=T[a]||[]).push({d:x.d,o:n[1-i],m:x.t[a],al:x.t[n[1-i]],l:x.l[a]});nt++;st.forEach(s=>lt[s]+=x.t[a][s])})});
   st.forEach(s=>{lt[s]/=nt||1;rate[s]/=mn||1});CBEN=byPlayer.size;return CBE={T,opp,lt,rate,c:{}}}
 // how much more or less than average a team makes ("m") or allows ("al", corrected for the offenses it met), pulled toward average by 5 games
 function cbTeam(team,s,kind,before){const E=cbEnv(),key=[team,s,kind,before||""].join("|");if(E.c[key]!=null)return E.c[key];const L=(E.T[team]||[]).filter(x=>!before||x.d<before);
   return E.c[key]=(L.reduce((a,x)=>a+x[kind][s]/(kind==="al"?cbTeam(x.o,s,"m",before):1),0)+5*E.lt[s])/(L.length+5)/E.lt[s]}
 // rows: his games, oldest first; fac: scoring factor from the sportsbooks' total and spread (points only), which replaces the opponent's record
-function cbHit(rows,stat,k,opp,before,fac){const q=CBQ[stat],f=STATF[stat];if(!q)return null;const E=cbEnv(),L=rows.slice(-20).reverse();let s=0,mw=0,ms=0,mv=0;
+// loc: 1 at home, -1 away, 0 neutral court; left out, the chance is not adjusted for the court and the two teams (cbFix)
+function cbHit(rows,stat,k,opp,before,fac,loc){const q=CBQ[stat],f=STATF[stat];if(!q)return null;const E=cbEnv(),L=rows.slice(-20).reverse();let s=0,mw=0,ms=0,mv=0;
   L.forEach((r,i)=>{const w=Math.pow(q.w,i),u=Math.pow(q.u,i),m=+r.min||0;s+=w*(f(r)||0);mw+=w*m;ms+=u*m;mv+=u});if(!mw)return null;
   const o=fac&&stat==="Points"?fac:opp?1+q.op*(cbTeam(opp,stat,"al",before)-1):1,mu=Math.max(.01,(s+q.K*E.rate[stat])/(mw+q.K)*(ms+q.M*22)/(mv+q.M)*o);
-  return Math.max(.003,Math.min(.98,cntTail(k,mu,q.a*mu+q.b*mu*mu)))}
+  const p=Math.max(.003,Math.min(.98,cntTail(k,mu,q.a*mu+q.b*mu*mu)));return loc==null?p:cbFix(p,rows,stat,k,opp,before,loc)}
+/* College (v147): home court and how strong the two teams are, which the formula above does not know. Players of much weaker teams hit less than said (23% said, 18% happened)
+   and players of the better team more. Winner of a contest of 40 models (Dec 28, 2026) in its shortest form: learned on games up to Dec 8 it was closer on Dec 9 to 27 in all
+   six stats, men and women, also on top of the sportsbooks' spread and total. The numbers below are learned on all games up to Dec 27.
+   CBX: start, his chance (log-odds), home court, his share of the average team's total, his points, rebounds and assists per minute (logs, against the average player),
+   the line (log), his team's rating less the opponent's, and the size of that gap (minutes shrink in blowouts). */
+const CBX=LG==="w"?{"Points":[1.1289,.0355,.0796,-.2627,.1549,.0481,.1571,-.5025,.0868,-.1873],"Rebounds":[.1397,-.0261,.1118,-.1532,.2189,.2308,-.0908,-.2121,.0331,-.1453],"Assists":[.4744,.016,.1893,.1174,.1076,-.282,-.4058,-.095,.0901,-.0833]}
+  :{"Points":[1.3619,.0214,.0498,-.1455,-.0208,-.009,.0931,-.5091,.0115,-.1479],"Rebounds":[-.1058,.0037,.0661,-.135,.1789,.1273,-.132,-.0732,.0456,-.0825],"Assists":[.238,-.036,.1537,-.0506,.0329,-.1758,-.1353,-.182,.0196,-.0377]};
+// team ratings: average margin corrected for home court and for the opponents met, in steps of the usual gap between teams
+function cbRate(before){const E=cbEnv(),key="rating|"+(before||"");if(E.c[key])return E.c[key];const g={};let R={};
+  Object.entries(E.T).forEach(([t,L])=>{const a=L.filter(x=>!before||x.d<before).map(x=>[x.o,x.m.Points-x.al.Points-3*(x.l||0)]);if(a.length){g[t]=a;R[t]=0}});const N=Object.keys(g);
+  for(let i=0;i<25;i++){const n={};N.forEach(t=>n[t]=g[t].reduce((s,x)=>s+x[1]+(R[x[0]]||0),0)/(g[t].length+2));R=n}
+  const sd=N.length>5?Math.max(.1,Math.sqrt(N.reduce((s,t)=>s+R[t]*R[t],0)/N.length)):10;N.forEach(t=>R[t]/=sd);return E.c[key]=R}
+function cbFix(p,rows,stat,k,opp,before,loc){const c=CBX[stat];if(!c||!rows.length)return p;const E=cbEnv(),R=cbRate(before),n=rows.length,mn=Math.max(1,rows.reduce((s,r)=>s+(+r.min||0),0)),sum=s=>rows.reduce((a,r)=>a+(STATF[s](r)||0),0);
+  const per=s=>Math.log((sum(s)+30*E.rate[s])/(mn+30)/E.rate[s]),d=(R[rows[n-1].team]||0)-(opp?R[opp]||0:0),l=lgO(p);
+  const z=c[0]+c[1]*l+c[2]*loc+c[3]*Math.log((sum(stat)+.5)/n/Math.max(1,E.lt[stat]))+c[4]*per("Points")+c[5]*per("Rebounds")+c[6]*per("Assists")+c[7]*Math.log(k)+c[8]*d+c[9]*Math.abs(d);
+  return isFinite(z)?Math.max(.003,Math.min(.98,exO(l+Math.max(-.6,Math.min(.6,z))))):p}
 /* College: minutes left open by regulars who are out, as a share of a full game, less what his own recent games already show of it. On 37,000 men's and 43,000 women's
    chances of December 2026, players hit less than said with everybody back (24% said, 21% happened) and more with several regulars out (24% said, 31% happened).
    Before a game we know who is on the out list; of regulars who missed the last game about 55% miss the next one too. CBF: how much it counts, kept low because of that. */
@@ -1362,7 +1379,7 @@ function plPast(){const S=[],FULL=FCT,real=LG==="m"||LG==="w"?plDays():null;
     DST.days[day].polls.forEach(po=>{const q=dsParseT(po.t);if(!q)return;const P=(DSI[q.stat]||[]).find(x=>x.day===day);if(!P)return;const C=[],by=new Map(P.rows.map(r=>[r.key,r])),G=real?null:plGames(q.stat,day);
       const push=(name,p,game,sig,hit,tm)=>{const key=LG==="f"?fcListed(dsK(name)):dsK(name),row=by.get(key),g=G&&G.get(key);C.push({key,p,game,tm,row:!!row,hit:row?(row.hit?1:0):hit?1:0,place:row?row.place:P.rows.length+1,sig:sig||(g?plSig(g.v,q.k,g.star):null)})};
       if(LG==="n"||LG==="h"||FB){if(FMS[q.stat])Object.entries(FRM).forEach(([id,t])=>t.m.forEach(m=>{if(m.d!==day)return;const on=new Map(m.p.map(p=>[p[0],p]));fmTeamCands(id,m.v,m.h,q.stat,q.k,day).forEach(o=>{const a=on.get(o.name);if(a)push(o.name,o.p,m.e,null,FMS[q.stat].f(a)>=q.k,id)})}))}
-      else if(real){const f=STATF[q.stat];if(f)recs.forEach(([g,i])=>{const h=g.slice(0,i);if(avg(h.slice(-8).map(f))<q.k*.5)return;const op=(cbEnv().opp[g[i].game]||{})[g[i].team];let p=cbHit(h,q.stat,q.k,op,g[i].date);if(p==null){byPlayer.set("__pl",h);p=playerModel("__pl",q.stat,q.k,1).p}if(p!=null)push(g[i].player,p,g[i].game,plSig(h.map(f).reverse(),q.k,avg(h.map(r=>r.pts))),f(g[i])>=q.k,g[i].team)})}
+      else if(real){const f=STATF[q.stat];if(f)recs.forEach(([g,i])=>{const h=g.slice(0,i);if(avg(h.slice(-8).map(f))<q.k*.5)return;const op=(cbEnv().opp[g[i].game]||{})[g[i].team];let p=cbHit(h,q.stat,q.k,op,g[i].date,0,g[i].loc==="H"?1:g[i].loc==="A"?-1:0);if(p==null){byPlayer.set("__pl",h);p=playerModel("__pl",q.stat,q.k,1).p}if(p!=null)push(g[i].player,p,g[i].game,plSig(h.map(f).reverse(),q.k,avg(h.map(r=>r.pts))),f(g[i])>=q.k,g[i].team)})}
       else if(LG==="f"&&FCIX[q.stat])Object.entries(FULL).forEach(([id,t])=>t.m.forEach(m=>{if(m.d!==day||!FCT[id])return;const on=new Map(m.p.map(p=>[p[0],p]));
         fcfTeam({id,m:FCT[id].m},FCT[m.v]?{id:m.v,m:FCT[m.v].m}:null,q.stat,q.k,null).forEach(o=>{const a=on.get(o.name);if(a)push(o.name,o.p,id<m.v?id+m.v:m.v+id,null,a[FCIX[q.stat]]>=q.k,id)})}));
       const ok=new Set(C.filter(c=>c.row).map(c=>c.game)),D=C.filter(c=>ok.has(c.game)).sort((a,b)=>b.p-a.p);if(D.length>=15)S.push({day,stat:q.stat,C:D,G:dsGameN(day)||ok.size})})})}
@@ -1482,7 +1499,7 @@ function dsBase(po,games,props){const out=new Map();props=props||DSPR;
       const GP=gamePlayers(x.g),tn=[...new Set(GP.map(p=>p.team))];
       GP.forEach(pl=>{const rows=byPlayer.get(pl.pid);if(!rows||rows.length<3)return;if(avg(rows.slice(-8).map(f))<po.k*0.5)return;
         const tm=rows[rows.length-1].team,sd=tm?sideOf(x.g,tm):null,fac=env&&sd?env.fac(sd,po.stat):1;
-        let p=cbHit(rows,po.stat,po.k,tn.length===2?tn.find(t=>t!==pl.team):null,null,env&&sd?fac:0);if(p==null)p=playerModel(pl.pid,po.stat,po.k,fac).p;
+        let p=cbHit(rows,po.stat,po.k,tn.length===2?tn.find(t=>t!==pl.team):null,null,env&&sd?fac:0,x.g.neutral?0:sd==="H"?1:sd==="A"?-1:0);if(p==null)p=playerModel(pl.pid,po.stat,po.k,fac).p;
         const fr=p!=null?cbFree(pl.pid,tm,x):null;if(fr)p=exO(lgO(p)+(CBF[po.stat]||0)*fr.f);
         if(p!=null)add(x,pl.name,p,"his last "+Math.min(20,rows.length)+" games"+(fr&&fr.f>=.2&&fr.n.length?", more to do with "+fr.n.slice(0,2).join(" and ")+" out":""),{pid:pl.pid,team:tm,miss:cbMiss(rows)})});return}
     if(LG==="f"){const pp=FCPP[x.id],kind=po.stat==="Goals"?"goal":po.stat==="Assists"?"assist":null;
