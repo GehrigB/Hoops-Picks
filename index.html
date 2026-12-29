@@ -92,7 +92,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 </style>
 <link rel="stylesheet" href="ui/style.css?v=148">
 </head>
-<body data-tab="home">
+<body data-tab="today">
 <a class="skip" href="#content">Skip to content</a>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></symbol>
@@ -105,11 +105,11 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
 </defs></svg>
 <header class="top"><div class="topin">
-<h1><button type="button" id="brand" aria-label="Hardwood Picks, home"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M9 7v18M23 7v18M9 16h14"/></svg><span>Hardwood <b>Picks</b></span></button></h1>
+<h1><button type="button" id="brand" aria-label="Hardwood Picks, game picks"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M9 7v18M23 7v18M9 16h14"/></svg><span>Hardwood <b>Picks</b></span></button></h1>
 <nav class="nav" id="mainnav" aria-label="Main">
-<button id="tb-home" data-tab="home" type="button">Home</button>
 <button id="tb-today" data-tab="today" type="button">Game picks</button>
 <button id="tb-psp" data-tab="psp" type="button">Player picks</button>
+<button id="tb-home" data-tab="home" type="button">Scores and lines</button>
 <button id="tb-ev" data-tab="ev" type="button">EV calculator</button>
 <button id="tb-stand" data-tab="stand" type="button">Standings</button>
 <button id="tb-hist" data-tab="hist" type="button">History</button>
@@ -266,12 +266,12 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <textarea id="tpaste" aria-label="T-Rank rows from barttorvik.com" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v148 (new look: home page, live scores, lines, slip, game center, standings)</p>
+<p class="note" id="ver">Page version: v148 (new look, picks open first; live scores, lines, slip, game center, standings)</p>
 </main>
 <footer class="foot"><p><b>Hardwood Picks is information only.</b> It does not take bets, hold money or place wagers. Picks are statistical estimates, not guarantees. Scores, standings and DraftKings lines come from ESPN's public feeds and can be late or wrong, so check with your sportsbook before you act on them.</p>
 <p>21+ in most US states. If betting stops being fun, call or text <a href="tel:18004262537">1-800-GAMBLER</a> or visit <a href="https://www.ncpgambling.org/" target="_blank" rel="noopener">ncpgambling.org</a>. You can also <button type="button" class="lnk" data-go="my" data-sec="m-limits">set a limit or take a break</button>.</p></footer>
 <aside id="slip" aria-label="Practice slip"></aside>
-<nav class="dock" aria-label="Quick"><button type="button" data-go="home"><svg class="i"><use href="#i-home"/></svg>Home</button><button type="button" data-go="today"><svg class="i"><use href="#i-games"/></svg>Games</button><button type="button" data-go="psp"><svg class="i"><use href="#i-player"/></svg>Players</button><button type="button" id="d-slip"><svg class="i"><use href="#i-slip"/></svg>Slip<span class="cnt" data-cnt>0</span></button><button type="button" id="d-more"><svg class="i"><use href="#i-more"/></svg>More</button></nav>
+<nav class="dock" aria-label="Quick"><button type="button" data-go="today"><svg class="i"><use href="#i-games"/></svg>Picks</button><button type="button" data-go="psp"><svg class="i"><use href="#i-player"/></svg>Players</button><button type="button" data-go="home"><svg class="i"><use href="#i-home"/></svg>Scores</button><button type="button" id="d-slip"><svg class="i"><use href="#i-slip"/></svg>Slip<span class="cnt" data-cnt>0</span></button><button type="button" id="d-more"><svg class="i"><use href="#i-more"/></svg>More</button></nav>
 <dialog id="dlg-game" class="dlg wide" aria-label="Game center"></dialog>
 <dialog id="dlg-find" class="dlg" aria-label="Search"></dialog>
 <dialog id="dlg-more" class="dlg sheet" aria-label="More pages"></dialog>
@@ -433,7 +433,7 @@ const STATF={"Points":r=>r.pts,"Rebounds":r=>r.reb,"Assists":r=>r.ast,"3-pointer
 let byPlayer=new Map(),roster=[],curPid=null;const BOXG=new Set();
 const avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
 // about 11 MB for college basketball: on the home page it waits until the page has drawn and the browser is idle
-new Promise(ok=>{const h=(location.hash||"").slice(1);if(TRK||PRO||LG==="f"||(h&&h!=="home"))return ok();
+new Promise(ok=>{const h=(location.hash||"").slice(1);if(TRK||PRO||LG==="f"||h!=="home")return ok();
   const go=()=>("requestIdleCallback" in window?requestIdleCallback(ok,{timeout:4000}):setTimeout(ok,1500));document.addEventListener("hp-tab",e=>{if(e.detail!=="home")ok()});
   if(document.readyState==="complete")go();else window.addEventListener("load",()=>setTimeout(go,1200))}).then(()=>fetch("data/player_games"+SF+".json")).then(r=>{if(!r.ok)throw 0;return r.json()}).then(rows=>{
   rows.forEach(r=>{BOXG.add(String(r.game));if(!byPlayer.has(r.pid))byPlayer.set(r.pid,[]);byPlayer.get(r.pid).push(r)});
@@ -1950,7 +1950,7 @@ $("psd").addEventListener("input",renderToday);
 let HIST=null;
 const TABS=["home","today","ev","psp","stand","hist","data","my"];
 function showTab(t){
-  if(!TABS.includes(t))t=TRK?"today":"home";   // the tracking job works on the games tab
+  if(!TABS.includes(t))t="today";   // the picks open first
   TABS.forEach(k=>{$("tab-"+k).hidden=k!==t;const b=$("tb-"+k);b.classList.toggle("on",k===t);if(k===t)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   document.body.dataset.tab=t;
   try{history.replaceState(null,"","#"+t)}catch(e){}
