@@ -6,7 +6,7 @@
 <title>Hardwood Picks – CBB</title>
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
---bg:#f6f4ef;--card:#fff;--ink:#1c1b19;--mute:#6b675f;--line:#dcd8cf;--acc:#d9531e;--good:#1c7a4a;--bad:#b3261e;--warn:#9a6a00}
+--bg:#f6f4ef;--card:#fff;--ink:#1c1b19;--mute:#6b675f;--line:#dcd8cf;--acc:#c2410c;--btn:#c2410c;--good:#1c7a4a;--bad:#b3261e;--warn:#9a6a00}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15130f;--card:#1f1c17;--ink:#f1ede4;--mute:#a39e92;--line:#363229;--acc:#ff7a45;--good:#4cc287;--bad:#ff7b72;--warn:#e3b341}}
 :root[data-theme="dark"]{--bg:#15130f;--card:#1f1c17;--ink:#f1ede4;--mute:#a39e92;--line:#363229;--acc:#ff7a45;--good:#4cc287;--bad:#ff7b72;--warn:#e3b341}
 html{color-scheme:light dark;scroll-padding-top:env(safe-area-inset-top,0px)}
@@ -25,7 +25,7 @@ input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);b
 textarea{resize:vertical;min-height:54px}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 button{font:inherit;cursor:pointer;border-radius:8px;padding:10px 14px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
-button.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.p{background:var(--btn);border-color:var(--btn);color:#fff;font-weight:600}
 .btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .pick{font-size:30px;font-weight:700;letter-spacing:-.02em;margin:2px 0}
 .over{color:var(--good)}.under{color:var(--bad)}.pass{color:var(--warn)}
@@ -57,7 +57,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 .tabs{display:flex;gap:8px;margin:0 0 16px;overflow-x:auto;padding-bottom:4px}
 .tabs button{flex:0 0 auto;white-space:nowrap}
 .tabs button{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 18px;font:inherit;font-weight:600;cursor:pointer}
-.tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.tabs button.on{background:var(--btn);border-color:var(--btn);color:#fff}
 .hstat{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
 .hstat div{border:1px solid var(--line);border-radius:10px;padding:10px}
 .hstat b{display:block;font-size:20px}
@@ -219,10 +219,10 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <div id="tab-data" hidden>
 <section class="card" style="margin-top:16px"><h2>Team database (from Bart Torvik)</h2>
 <p class="empty" style="margin-top:0">Open the T-Rank table on barttorvik.com (women's is at barttorvik.com/ncaaw), select the rows (all of them is best), copy, and paste here. Then pick teams in the form.</p>
-<textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
+<textarea id="tpaste" aria-label="T-Rank rows from barttorvik.com" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v144 (blend odds, hit chance and EV in the game details, short labels in the list)</p>
+<p class="note" id="ver">Page version: v145 (clearer messages, labeled boxes, darker orange buttons)</p>
 </main>
 
 <script>
@@ -740,7 +740,7 @@ function ppBlock(g,ac,hc,ol){try{gpCheck();
     html+=`<div class="gpp" data-gid="${esc(g.id)}" data-key="${esc(po.key)}" style="margin-top:8px"><span class="gl">Player poll: ${esc(po.stat)} ${po.k}+ ${po.assumed?"(Real's poll for this game isn't up yet, so this is the usual poll; picks here aren't logged to History)":isP?(pj[0]&&pj[0].byAvg?"(places guessed from who is likeliest to hit, until placement history builds up; add players below to use Real's list)":"(projected from how each player usually places in past polls, weighted toward recent ones; add players below to use Real's real list)"):"(add the players from Real's list with their place)"}</span>`+
       (env?`<div class="empty"><small>Sportsbook blend (${env.src}): total ${env.T.toFixed(1)}${env.S===null?"":", "+esc(g.home.abbr)+" "+sgn(env.S)}. Implied points ${esc(g.away.abbr)} ${env.ap.toFixed(1)}, ${esc(g.home.abbr)} ${env.hp.toFixed(1)}. Hit chances are scaled for this game${env.ha&&env.aa?"":" (pace only: not enough team data)"}.</small></div>`:`<div class="empty"><small>No sportsbook lines for this game yet, so hit chances use recent games only.</small></div>`)+(rs.length?`<div>${rs.map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?(r.ev>0?"pos":"neg"):""}">${esc(r.m.name)}</b> <small>${isP?(r.c.avg!=null?`usually places ${r.c.avg.toFixed(1)} (${r.c.n} polls)`:"no poll history, estimated"):"#"+r.c.rank} · ${r.m.live?gpLive(r.m)+" · ":""}${(r.m.p*100).toFixed(0)}% hit${r.m.fac&&Math.abs(r.m.fac-1)>0.004?` (×${r.m.fac.toFixed(2)})`:""} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small>${isP?"":` <button class="x" data-px="${esc(r.c.pid)}" type="button">✕</button>`}</div>`).join("")}</div>`:"")+
       (isP?gpLeft(gc):"")+(bad.length?`<div class="empty">${bad.map(c=>esc(c.name)).join(", ")}: no player data yet <button class="x" data-px="${esc(bad[0].pid)}" type="button">✕</button></div>`:"")+
-      `<div style="margin-top:4px"><input class="ppn" list="${dl}" placeholder="Player" autocomplete="off" style="width:11em"> <input class="ppr" type="number" min="1" step="1" value="${list.length+1}" style="width:4.5em" title="Place in Real's poll (1 = most picked)"> <button data-pa type="button">Add</button> <small class="ppmsg empty"></small></div></div>`});
+      `<div style="margin-top:4px"><input class="ppn" aria-label="Player to add, ${esc(po.stat)} ${po.k}+, ${esc(g.away.abbr)} at ${esc(g.home.abbr)}" list="${dl}" placeholder="Player" autocomplete="off" style="width:11em"> <input class="ppr" aria-label="Place in Real's poll, 1 is most picked" type="number" min="1" step="1" value="${list.length+1}" style="width:4.5em" title="Place in Real's poll (1 = most picked)"> <button data-pa type="button">Add</button> <small class="ppmsg empty"></small></div></div>`});
   return {html:html+"</div>",pills,cell:cell||'<small class="empty">no player data yet</small>'}}catch(e){return {html:"",pills:"",cell:'<small class="empty">no player data yet</small>'}}}
 
 /* ---------- NBA player polls: hit chances from sportsbook player props, karma from where players usually place ---------- */
@@ -1559,7 +1559,7 @@ function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
   plTrain();const chk=new Map();
   if(open.length)notes+='<p class="sub" style="font-size:12px;margin:0 0 6px">Players are listed by EV (chance to hit × karma), best first, so their projected places are not in order.</p>';
   if(games.length)polls.forEach(po=>{const rs=dsLeft(po,games);rs.slice(0,8).forEach(r=>chk.set(r.gid,games.find(x=>x.id===r.gid)));if(rs.length)dsLog(po,rs[0],rs.length,lock,games);const logged=PLOG["ds|"+day+"|"+po.stat];
-    html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":po.posted?"(Real's line)":po.carried?"(your last line; not posted yet)":`(not posted yet: Real's line from ${po.from?po.from.slice(5).replace("-","/"):"its usual post"})`}</span>`;
+    html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" aria-label="Real's line for ${esc(po.stat)}" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":po.posted?"(Real's line)":po.carried?"(your last line; not posted yet)":`(not posted yet: Real's line from ${po.from?po.from.slice(5).replace("-","/"):"its usual post"})`}</span>`;
     if(logged&&dsGone(logged,games))html+=`<div><small>Best pick of the day${closed?"":" so far"}: <b>${esc(logged.name)}</b>, EV ${logged.ev.toFixed(1)} (${(logged.p*100).toFixed(0)}% to hit, ~${logged.pts} karma if he hits). His game has started, so this is saved. ${closed?"Graded once tonight's results are saved.":"The best players still to come:"}</small></div>`;
     if(closed){if(!logged)html+='<div class="empty"><small>Every game has started and no pick was saved.</small></div>'}
     else if(rs.length)html+=(rs[0].fb?`<div><small class="empty">No sportsbook prices for these games yet, so these come from each player's own recent games. They switch to the sportsbooks once you load prices.</small></div>`:"")+((L)=>L[0]+(L.length>1?dsDet(day+"|"+po.stat+"|more",W,`${L.length-1} more player${L.length>2?"s":""}`,L.slice(1).join("")):""))(rs.slice(0,8).map((r,n)=>dsDet(day+"|"+po.stat+"|"+(r.pid||r.key),W,`${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <span class="empty">${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${hm(r.start)}</span><small>${(r.p*100).toFixed(0)}% to hit · ${r.place?dsOrd(Math.round(r.place))+" place":"place unknown"} · ~${Math.round(r.pts)} karma · <b>EV ${r.ev.toFixed(1)}</b>${r.live.s==="ok"?"":` · <span class="empty">${esc(r.live.t)}</span>`}</small>`,`<small><span class="${r.live.s==="ok"?"pos":"empty"}">${r.live.s==="ok"?"✓ ":""}${esc(r.live.t)}</span> · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${(x=>x?`<b>${po.k}+ in ${x.h} of his last ${x.n}</b>${x.n>5?` (${x.h5} of last ${x.n5})`:""} · `:"")(dsL20(r.key,po.stat,po.k,r.pid,r.v))}${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:r.sat&&LG==="f"?"no place from a match he started yet, so his popularity is guessed from his hit chance":"not in Real's lists yet, so his popularity is guessed from his hit chance"}${r.sat?` (left out ${r.sat} poll${r.sat>1?"s":""} he ${LG==="f"?"did not start":"sat out"})`:""} → ${r.lo?`projected ${dsOrd(Math.round(r.place))} (likely ${dsOrd(Math.round(r.lo))} to ${dsOrd(Math.round(r.hi))})`:`about ${r.place?dsOrd(Math.round(r.place)):"?"}`}</small>`,"pr")))+
@@ -1647,7 +1647,7 @@ function renderToday(){
     const dpe=dpGet(g.id),kd=f=>f==="sppoll"?"spread":"total";
     const pv=f=>{const v=dpe&&dpe.m&&dpe.m[f];const n=parseFloat(v);if(!isNaN(n))return n;return autoLine(g.id,kd(f))};
     const inp=(f,ph)=>{const mv=dpe&&dpe.m&&dpe.m[f],a=autoLine(g.id,kd(f)),au=!mv&&a!==null;
-      return `<input class="lnin${au?" auto":""}" data-gid="${esc(g.id)}" data-f="${f}" value="${esc(mv||(au?String(a):""))}" placeholder="${ph}" inputmode="decimal" size="6"${au?' title="Read from Real. Type a number to override it."':""}>`};
+      return `<input class="lnin${au?" auto":""}" data-gid="${esc(g.id)}" data-f="${f}" aria-label="Real ${f==="sppoll"?"spread, home line":"total"}, ${esc(g.away.abbr)} at ${esc(g.home.abbr)}" value="${esc(mv||(au?String(a):""))}" placeholder="${ph}" inputmode="decimal" size="6"${au?' title="Read from Real. Type a number to override it."':""}>`};
     const spread=pv("sppoll"),total=pv("topoll");
     // smallest bet Real allows on each poll: Real only shows it to signed-in users, so it comes from your Min 10 taps (saved per poll, synced),
     // then from Real's poll data when an update job could read it, then the old one-per-game setting, then 10 for winner polls / 0 otherwise
@@ -1742,7 +1742,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
     const openDef="early",tm=t=>new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
     slateHtml=(live.length>10?"":live.map(r=>r.html).join(""))+parts.map(([k,lab,rs])=>{const sk=key+":"+k;if(!(sk in SLOPEN))SLOPEN[sk]=k===openDef;const op=SLOPEN[sk];
       return `<tr class="sl" data-sl="${sk}"><td colspan="2"><span class="car">${op?"▾":"▸"}</span> <b>${lab}</b> · ${rs.length} game${rs.length>1?"s":""} · ${[...new Set([tm(rs[0].t),tm(rs[rs.length-1].t)])].join(" to ")}</td></tr>`+(op?rs.map(r=>r.html).join(""):"")}).join("")}
-  body.innerHTML=slateHtml||shown.length?(slateHtml||shown.map(r=>r.html).join("")):'<tr><td colspan="2" class="empty">No games involving the selected conferences found for '+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day":"today")+'.</td></tr>';
+  body.innerHTML=slateHtml||shown.length?(slateHtml||shown.map(r=>r.html).join("")):'<tr><td colspan="2" class="empty" style="white-space:normal">'+(STARTED?(STARTED>1?`All ${STARTED} games`:"The only game")+(useConf?" in your conferences":"")+(DAYOFF?" tomorrow":" today")+(STARTED>1?" have":" has")+" already started."+(DAYOFF?"":" Press Tomorrow for the next ones."):(useConf&&hidden.length?"No games involving the selected conferences found for ":"No games found for ")+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day.":"today."))+'</td></tr>';
   {const nd=$("noodds"),unm=ODDS?ODDS.events.filter(e=>!usedEv.has(e.id)&&dayKey(new Date(e.commence_time))===key).map(e=>`${e.away_team} @ ${e.home_team}`):[];
    nd.hidden=!noOdds.length;if(noOdds.length){$("nosum").textContent=`${noOdds.length} game${noOdds.length>1?"s":""} without odds (why)`;
    $("nolist").innerHTML=noOdds.map(esc).join("<br>")+(unm.length?"<br><br>Games in the odds data that did not match a game here:<br>"+unm.map(esc).join("<br>"):"")+"<br><br>If a game is listed under both, the team names differ between ESPN and the odds feed. Tell me the two spellings and I will add them. If it is only in the first list, the books have not posted it (or The Odds API does not carry it) yet, so press Refresh odds later."}}
@@ -1950,7 +1950,7 @@ function placeTable(){
   h+=`<p class="sub" style="font-size:13px;margin:2px 0 6px">Tracking <b>${npl}</b> players across <b>${np}</b> closed polls${Object.keys(by).length?" ("+Object.entries(by).map(([s,n])=>n+" "+(STSHORT[s]||s)).join(", ")+")":""}${PLACE&&PLACE.updated?`, last updated ${new Date(PLACE.updated).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}`:""}. `+
     (mine.length?`Of your ${mine.length} finished player picks, <b>${got}</b> have their poll's placements recorded${got<mine.length?" (the rest are recorded after the next update)":""}. `:"")+
     `A player's average place is what sets the karma in the picks: place 1 pays 10, place 2 pays 20, up to 100 from 10th. Recent polls count more.</p>`+
-    `<input id="ptq" placeholder="Search a player" autocomplete="off" style="max-width:16em;margin-bottom:6px"><div class="wrap"><table><thead><tr><th>Player</th><th>Stat</th><th>Polls</th><th>Average place</th><th>Last places</th><th>Karma at that place</th></tr></thead><tbody id="pttb">${ptRows("")}</tbody></table></div>`;
+    `<input id="ptq" aria-label="Search a player" placeholder="Search a player" autocomplete="off" style="max-width:16em;margin-bottom:6px"><div class="wrap"><table><thead><tr><th>Player</th><th>Stat</th><th>Polls</th><th>Average place</th><th>Last places</th><th>Karma at that place</th></tr></thead><tbody id="pttb">${ptRows("")}</tbody></table></div>`;
   return h}
 function wireTracker(){const q=$("ptq");if(q)q.oninput=()=>{const t=$("pttb");if(t)t.innerHTML=ptRows(q.value)}}
 // picks already saved whose game (or day) has no result yet
@@ -2115,7 +2115,7 @@ function renderPC(){
   const stat=$("pstat").value,k=parseFloat($("pk").value),loss=parseFloat($("pmiss").value)||0;
   const rows=PC.map((c,i)=>{const m=playerModel(c.pid,stat,k);if(m.err)return {i,c,err:m.err};const pts=ptsFor(c.rank);return {i,c,m,pts,ev:m.p*pts-(1-m.p)*loss}});
   const ok=rows.filter(r=>!r.err).sort((a,b)=>b.ev-a.ev),bad=rows.filter(r=>r.err);
-  body.innerHTML=ok.map((r,n)=>`<tr${n===0?' style="font-weight:700"':""}><td><input class="prk" data-i="${r.i}" type="number" min="1" step="1" value="${r.c.rank}" style="width:64px"></td><td>${n===0?"★ ":""}${esc(r.m.name)} <small>${esc(r.m.team||"")}</small></td><td>${(r.m.p*100).toFixed(1)}%</td><td>${r.m.hit} of ${r.m.m}</td><td>${r.pts}</td><td class="${r.ev>0?"pos":"neg"}">${(r.ev>=0?"+":"")+r.ev.toFixed(1)}</td><td class="${r.ev>0?"pos":"neg"}"><b>${r.ev>0?"Bet 100":"Bet 0"}</b></td><td><button class="x" data-r="${r.i}" aria-label="Remove">✕</button></td></tr>`).join("")+
+  body.innerHTML=ok.map((r,n)=>`<tr${n===0?' style="font-weight:700"':""}><td><input class="prk" aria-label="Place in the poll, ${esc(r.m.name)}" data-i="${r.i}" type="number" min="1" step="1" value="${r.c.rank}" style="width:64px"></td><td>${n===0?"★ ":""}${esc(r.m.name)} <small>${esc(r.m.team||"")}</small></td><td>${(r.m.p*100).toFixed(1)}%</td><td>${r.m.hit} of ${r.m.m}</td><td>${r.pts}</td><td class="${r.ev>0?"pos":"neg"}">${(r.ev>=0?"+":"")+r.ev.toFixed(1)}</td><td class="${r.ev>0?"pos":"neg"}"><b>${r.ev>0?"Bet 100":"Bet 0"}</b></td><td><button class="x" data-r="${r.i}" aria-label="Remove">✕</button></td></tr>`).join("")+
     bad.map(r=>`<tr><td>${r.c.rank}</td><td colspan="6" class="empty">${esc(r.c.name)}: ${esc(r.err)}</td><td><button class="x" data-r="${r.i}">✕</button></td></tr>`).join("");
   $("pcnote").textContent=ok.length?`Best pick: ${ok[0].m.name} (${ok[0].m.stat} ${isNaN(k)?"":k+"+"}), ${ok[0].ev.toFixed(1)} expected karma. A player pick is not a bet: a miss costs nothing.`+(ok.length>1?` Next best: ${ok[1].m.name} at ${ok[1].ev.toFixed(1)}.`:""):(PC.length?"":"Add the players from the poll to rank them.");
 }
@@ -2302,10 +2302,14 @@ const b64e=t=>btoa(unescape(encodeURIComponent(t))),b64d=t=>decodeURIComponent(e
 let ghSha=null,ghTimer=null,ghBusy=false,ghForce=false,ghAgain=false;
 const syncMsg=t=>{const e=$("syncst");if(e)e.textContent=t?"· "+t:""};
 function dpPrune(o){Object.keys(o).forEach(k=>{if(!o[k]||Date.now()-o[k].ts>864e5)delete o[k]});return o}
+// why GitHub said no: its hourly limit (60 reads without a token) is not a token problem
+function ghWhy(r){const lim=r.status===429||r.status===403&&r.headers.get("x-ratelimit-remaining")==="0",t=parseFloat(r.headers.get("x-ratelimit-reset"));
+  if(lim)return "GitHub's hourly limit is used up"+(t>0?", works again at "+new Date(t*1000).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):", try again later");
+  return r.status===401||r.status===403?(GH.token?"GitHub refused (check the token)":"GitHub refused to read the saved lines, try again later"):"GitHub error "+r.status}
 async function ghGet(path){
   const r=await fetch(ghUrl(path)+"?t="+Date.now(),{headers:ghHead(),cache:"no-store"});
   if(r.status===404)return {sha:null,data:{}};
-  if(!r.ok)throw new Error(r.status===401||r.status===403?"GitHub refused (check the token)":"GitHub error "+r.status);
+  if(!r.ok)throw new Error(ghWhy(r));
   const j=await r.json();let d={};try{d=JSON.parse(b64d(j.content))||{}}catch(e){}return {sha:j.sha,data:d}}
 function ghMerge(remote){let changed=false;
   Object.keys(remote).forEach(k=>{const l=DP[k],r=remote[k];if(!l||r.ts>l.ts){DP[k]=r;changed=true}});return changed}
@@ -2854,7 +2858,7 @@ function fcInit(){
   const bx=document.createElement("div");bx.id="fcbox";
   bx.innerHTML=`<details style="margin:8px 0"><summary style="cursor:pointer">Poll prices from Real</summary>
 <p class="hint">Real only shows these prices to its signed-in app, so the site can't fetch them. Until you add them, those polls count as even money and only the winner shows Real's moneyline. To add them: 1) Press <b>Copy helper script</b>. 2) On web.realapp.com (signed in), press F12, open the <b>Console</b> tab, paste the script and press Enter. 3) It copies the prices for today's and tomorrow's polls. Paste them below. The script only asks Real for the polls you can already see, and nothing leaves your browser except this paste.</p>
-<div class="btns"><button id="fcphelp" type="button">Copy helper script</button></div><textarea id="fcpotxt" rows="2" style="width:100%" placeholder="Paste the prices here"></textarea>
+<div class="btns"><button id="fcphelp" type="button">Copy helper script</button></div><textarea id="fcpotxt" aria-label="Poll prices from Real" rows="2" style="width:100%" placeholder="Paste the prices here"></textarea>
 <div class="btns"><button class="p" id="fcpoadd" type="button">Add prices</button></div><p class="empty" id="fcpost"></p></details>
 <div class="row"><label>League <select id="fcl"></select></label></div>`;
   const wrap=document.querySelector("#todaycard .wrap");wrap.parentNode.insertBefore(bx,wrap);
