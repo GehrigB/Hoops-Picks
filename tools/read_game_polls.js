@@ -4,6 +4,7 @@
 // player poll can sit anywhere in the list, not only at the end), and reads each player poll's "View results" list with its poll id.
 // Read only: it clicks the gear, "Polls" and "View results", and closes the windows again. It never touches a poll's answer box, and it makes
 // no request of its own: the poll id comes from the browser's list of what the page itself loaded.
+// With {mid:true} it also reads the results of the player polls posted during the game (kind midgame). They are kept apart: never used for a player's usual place.
 // If it returns more:true it ran out of time: run it again on the same page, it carries on where it was.
 //
 // How a poll is found (any one is enough):  results  a "View results" link      box  a "Select a player..." box      row  anything else in the list
@@ -14,7 +15,7 @@
 //                     "failed" the window could not be read; "stop" signed out, a robot check or a rate limit: stop the run
 // Results are kept in localStorage.__gres[<sport>|<day>|<code>]: polls {id,t,kind,r:[[place,player,votes]]}
 (async (sport, day, opt) => {
-  const o = Object.assign({ ms: 32000, tries: 2, passes: 2, step: .5, pause: 900 }, opt || {}), t0 = Date.now(), late = () => Date.now() - t0 > o.ms;
+  const o = Object.assign({ ms: 32000, tries: 2, passes: 2, step: .5, pause: 900, mid: false, skip: null }, opt || {}), t0 = Date.now(), late = () => Date.now() - t0 > o.ms;
   const S = ms => new Promise(r => setTimeout(r, ms)), T = d => (d.innerText || '').trim(), W = d => d.getBoundingClientRect().width > 0;
   const code = location.pathname.replace(/^\//, ''), KEY = sport + '|' + day + '|' + code;
   const load = () => { try { return JSON.parse(localStorage.__gres || '{}') } catch (e) { return {} } };
@@ -63,22 +64,23 @@
     return PLAIN.test(t) ? 'player' : 'verify' };
   const cards = w => { const sc = list(w), out = new Map(); if (!sc) return out;
     const anchors = [...leaves(VR, sc).map(a => [a, 'results']), ...leaves(BOX, sc).map(a => [a, 'box'])], nv = d => leaves(VR, d).length, nb = d => leaves(BOX, d).length, boxes = [];
-    anchors.forEach(([a, how]) => { let c = a; while (c.parentElement && c.parentElement !== sc && nv(c.parentElement) <= 1 && nb(c.parentElement) <= 1 && !/Ask Real Bot/.test(T(c.parentElement))) c = c.parentElement;
+    anchors.forEach(([a, how]) => { let c = a; while (c.parentElement && c.parentElement !== sc && nv(c.parentElement) <= 1 && nb(c.parentElement) <= 1 && !/ask Real Bot/i.test(T(c.parentElement))) c = c.parentElement;
       if (boxes.some(b => b.c === c)) return; const L = T(c).split('\n').map(x => x.trim()).filter(Boolean), t = L.find(x => !UI.test(x)) || ''; boxes.push({ c }); if (!t) return;
       out.set(L.join('|'), { key: L.join('|'), t, how, kind: kindOf(t, L, how), closed: L.some(x => VR.test(x)), el: c }) });
     // what is left in the list and still reads like a poll: a layout the two rules above do not know
     const par = boxes.length ? boxes[0].c.parentElement : null; const P = par && boxes.every(b => b.c.parentElement === par || b.c.contains(par)) ? par : null;
     let rows = P ? [...P.children] : []; if (!boxes.length) { let c = sc; while (c.children.length === 1) c = c.children[0]; rows = [...c.children] }
-    rows.forEach(r => { const x = T(r); if (!x || boxes.some(b => b.c === r || r.contains(b.c) || b.c.contains(r)) || /Ask Real Bot/.test(x) || EMPTY.test(x)) return;
+    rows.forEach(r => { const x = T(r); if (!x || boxes.some(b => b.c === r || r.contains(b.c) || b.c.contains(r)) || /ask Real Bot/i.test(x) || EMPTY.test(x)) return;
       const L = x.split('\n').map(y => y.trim()).filter(Boolean); if (/\bplayer|scorer|\bpoll\b|\bvotes?\b|\bclosed\b|results|\d+\+ |\?$|\d+%/im.test(x)) out.set(L.join('|'), { key: L.join('|'), t: L[0], how: 'row', kind: L.filter(y => /^\d+%/.test(y)).length >= 2 ? 'other' : 'verify', closed: /closed/i.test(x), el: r }) });
     return out };
   // is something drawn in the middle of the window, or is it still an empty space?
   const drawn = sc => { const q = sc.getBoundingClientRect(), y = q.top + q.height / 2; return sc.scrollHeight < q.height + 5 || [...sc.querySelectorAll('div')].some(d => { if (d.children.length || !T(d)) return false; const r = d.getBoundingClientRect(); return r.bottom > y - 200 && r.top < y + 200 }) };
-  // go down the whole list, half a window at a time, until the end stays the end
+  const botLast = sc => { const top = d => d.getBoundingClientRect().top, b = leaves(/ask Real Bot/i, sc).map(top); return b.length > 0 && ![...leaves(VR, sc), ...leaves(BOX, sc)].some(d => top(d) > Math.max(...b)) };
+  // go down the whole list, half a window at a time, until the end stays the end. The last thing in it is Real's "Ask Real Bot" card; after some games it is a card such as "Halftime: ask Real Bot", which counts only at the very bottom
   const walk = async f => { const w = box(); if (!w) return false; let sc = list(w); if (!sc) return EMPTY.test(T(w)); go(sc, 0); await S(350);
     for (let k = 0, end = 0; k < 200; k++) { if (!sc.isConnected) { sc = box() && list(box()); if (!sc) return false } for (let i = 0; i < 12 && !drawn(sc); i++) { sc.dispatchEvent(new Event('scroll')); await S(200) } if (!drawn(sc)) rec.blank = 1;
-      if (/Ask Real Bot/.test(T(sc))) rec.end = 1; if (await f(cards(box())) === true) return true;
-      const b = sc.scrollTop, h = sc.scrollHeight; go(sc, b + Math.max(120, sc.clientHeight * o.step)); await S(280); if (sc.scrollTop <= b + 1 && sc.scrollHeight <= h) { if (++end >= 3) break; await S(350) } else end = 0 }
+      if (/Ask Real Bot/.test(T(sc)) || (sc.scrollHeight <= sc.clientHeight + 5 && drawn(sc) && cards(box()).size)) rec.end = 1; if (await f(cards(box())) === true) return true;
+      const b = sc.scrollTop, h = sc.scrollHeight; go(sc, b + Math.max(120, sc.clientHeight * o.step)); await S(280); if (sc.scrollTop <= b + 1 && sc.scrollHeight <= h) { if (++end >= 3) { if (botLast(sc)) rec.end = 1; break } await S(350) } else end = 0 }
     return true };
   // ---- one results window
   const RX = /^(\d+)\n(?:[^\n]{1,4}\n)?([^\n]+)\n([\d,]+) votes?$/;
@@ -105,20 +107,27 @@
   rec.why = ''; rec.end = rec.status === 'more' ? rec.end : 0; rec.blank = rec.status === 'more' ? rec.blank : 0; let w = stopWhy(); if (w) { rec.why = w; return done('stop') }
   if (!await open()) { rec.why = stopWhy() || 'the Polls window did not open'; return done(stopWhy() ? 'stop' : 'failed') }
   const note = m => m.forEach(c => { if (!rec.cards.some(x => x.key === c.key)) rec.cards.push({ key: c.key, t: c.t, how: c.how, kind: c.kind, closed: c.closed, read: rec.polls.some(p => p.key === c.key) ? 1 : 0 }) });
+  const wanted = c => (o.mid ? /^(player|verify|midgame)$/ : /^(player|verify)$/).test(c.kind) && !c.read && !(o.skip && o.skip.test && o.skip.test(c.kind));
+  const take = (c, got) => { c.n = (c.n || 0) + 1; c.why = got.why;
+    if (!got.why) { c.read = 1; c.why = ''; const old = rec.polls.findIndex(p => p.id === got.id), P = { id: got.id, key: c.key, t: c.t, kind: c.kind, r: got.r }; if (old >= 0) rec.polls[old] = P; else rec.polls.push(P) }
+    else if (got.why === 'no poll id') c.n = o.tries;   // only a fresh tab shows it again
+    keep() };
+  // what is on screen is read right away, so the list is not gone through again for every poll
+  const visit = async m => { note(m); while (!late() && box()) { let hit = null; for (const [k, h] of cards(box())) { const c = rec.cards.find(x => x.key === k); if (c && wanted(c) && !c.n && c.closed && leaves(VR, h.el).length) { hit = [c, h]; break } } if (!hit) return; take(hit[0], await readOne(hit[1])); if (stopWhy()) return true; await S(o.pause) } return true };
   // the list is gone through until a whole pass shows nothing new
-  if (!rec.listed) { for (let p = 0, n = -1; p < o.passes + 2 && (p < o.passes || rec.cards.length !== n); p++) { n = rec.cards.length; if (!await walk(m => note(m))) { if (!await open()) break } } rec.listed = 1; keep() }
+  if (!rec.listed) { for (let p = 0, n = -1; p < o.passes + 2 && (p < o.passes || rec.cards.length !== n); p++) { n = rec.cards.length; const w2 = await walk(visit); w = stopWhy(); if (w) { rec.why = w; return done('stop') } if (late()) return done('more'); if ((!w2 || !box()) && !await open()) break } rec.listed = 1; keep() }
   if (!rec.cards.length) { const e = box() && EMPTY.test(T(box())); if (!e) { rec.listed = 0; rec.why = 'the Polls window is empty but does not say so' } return done(e ? 'none' : 'failed') }
+  // a poll that was caught while it was being drawn shows up a second time, without its buttons: the whole copy is the one that counts
+  rec.cards = rec.cards.filter(c => !(c.how === 'row' && rec.cards.some(x => x !== c && x.how !== 'row' && x.t === c.t))); keep();
   for (const c of rec.cards) {
-    if (!/^(player|verify)$/.test(c.kind) || c.read) continue;
+    if (!wanted(c)) continue;
     if (!c.closed) { c.why = c.how === 'row' ? 'layout not known: look at it by hand' : 'still open'; continue }
     while (!c.read && (c.n || 0) < o.tries) {
       if (late()) { return done('more') }
       if (!box() && !await open()) { c.why = 'the Polls window did not open again'; break }
       let got = null; await walk(async m => { note(m); const h = m.get(c.key); if (h && leaves(VR, h.el).length) { got = await readOne(h); return true } });
-      c.n = (c.n || 0) + 1; if (!got) { c.why = 'not found again in the list'; keep(); continue } c.why = got.why;
-      if (!got.why) { c.read = 1; c.why = ''; const old = rec.polls.findIndex(p => p.id === got.id), P = { id: got.id, key: c.key, t: c.t, kind: c.kind, r: got.r }; if (old >= 0) rec.polls[old] = P; else rec.polls.push(P) }
-      else if (got.why === 'no poll id') { c.n = o.tries }   // only a fresh tab shows it again
-      keep(); w = stopWhy(); if (w) { rec.why = w; return done('stop') } await S(o.pause) }
+      if (!got) { c.n = (c.n || 0) + 1; c.why = 'not found again in the list'; keep(); continue }
+      take(c, got); w = stopWhy(); if (w) { rec.why = w; return done('stop') } await S(o.pause) }
   }
   return done(rec.cards.some(x => x.why) || !rec.end || rec.blank ? 'partial' : 'ok');
 })

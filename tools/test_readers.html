@@ -29,7 +29,7 @@ function card(p){if(p.raw)return h("div",{},h("div",{},p.raw.map(x=>h("div",{},x
 function gamePage(s){document.querySelectorAll(".res,.win,.menu,.bar").forEach(x=>x.remove());app.replaceChildren(h("div",{},"Final"));let shown=!s.late,L=s.polls.slice();
   const openWin=()=>{const isLoaded=()=>shown;const w=h("div",{cls:"win"},h("div",{style:"display:flex"},h("div",{style:"width:50%"},"Polls"),h("div",{style:"width:50%"},"Leaderboard")));document.body.append(w);
     const fill=()=>{if(s.never)return;if(!s.polls.length){w.append(h("div",{},h("div",{},"Nothing to see here... yet")));return}
-      const sc=virt(()=>[...L,{raw:["Ask Real Bot","Road games this season"]}],130,x=>card(x));w.append(sc);
+      const sc=virt(()=>[...L,...(s.noBot?[]:[{raw:["Ask Real Bot","Road games this season"]}])],130,x=>card(x));w.append(sc);
       if(s.more)sc.addEventListener("scroll",()=>{if(!sc.did&&sc.scrollTop+sc.clientHeight>sc.scrollHeight-5){sc.did=1;setTimeout(()=>{L=L.concat(s.more);sc.paint()},450)}});
       if(s.change&&!sc.ch)setTimeout(()=>{L=s.change(L);sc.paint()},1500)};
     s.late?setTimeout(fill,s.late):fill()};
@@ -49,6 +49,11 @@ const G={
  "list changes while it is read":()=>({polls:[...J(0,0,4),poll("Player to get 4+ rebounds",{want:1}),team("Spread -3.5")],change:L=>[...J(0,0,2),...L]}),
  "the same title twice in one game":()=>({polls:[poll("Player to get 2+ receptions",{want:1}),...J(0,0,4),poll("Player to get 2+ receptions",{want:1})]}),
  "the user has voted: his player is in the box":()=>({polls:[...J(0,0,4),poll("Player to score a TD in this game",{want:1,box:"Mike Matthews"})]}),
+ "a short list that does not fill the window":()=>({noBot:1,polls:[team("Pick the winner"),poll("Player to get a goal in this game",{want:1})]}),
+ "a bot card for that game comes last":()=>({noBot:1,polls:[team("Total points 139.5"),poll("Player to get 12+ points",{want:1}),...J(0,0,3),team("Live spread MD by 31.5"),{raw:["Halftime: ask Real Bot","8 pts at the half","4th quarter scoring this season"]}]}),
+ "a bot card for that game is in the middle":()=>({polls:[...J(0,0,4),{raw:["Halftime: ask Real Bot","4th quarter scoring this season"]},...J(0,0,4),poll("Player to get 12+ points",{want:1})]}),
+ "a poll that shows up half drawn for a moment":()=>({polls:[{raw:["Player to get 17+ points","Closed"]},...J(0,0,3),poll("Player to get 17+ points",{want:1})],change:L=>L.filter(p=>!p.raw)}),
+ "results of polls posted during the game, when asked for":()=>({opt:{mid:true},mid:6,polls:[...J(0,0,6),poll("Player to score a TD in this game",{want:1})]}),
  "no polls":()=>({polls:[],expect:"none"}),
  "the window never loads (must not count as no polls)":()=>({polls:[poll("Player to get 9+ points")],never:1,expect:"failed"}),
  "poll id does not show (must be reported)":()=>({polls:[poll("Player to get 9+ points",{noId:1})],expect:"partial"})};
@@ -86,9 +91,9 @@ const [PI,PN]=(Q.get("part")||"1/1").split("/").map(Number);let TI=0;const mine=
  log("IN-GAME POLLS          found / there"+(old?"   (by hand before)":""));
  for(const [n,mk] of Object.entries(G)){if(!mine(n,only))continue;const s=mk(),all=[...s.polls,...(s.more||[])],want=all.filter(p=>p.want),chk=all.filter(p=>p.check);let hand="";
   if(old){window.EASY=1;gamePage(s);const g=await byHand();window.EASY=0;const c=want.slice();const k=g.filter(t=>{const i=c.findIndex(p=>p.t===t);if(i>=0)c.splice(i,1);return i>=0}).length;hand="   ("+k+")";tot[0]+=k}
-  gamePage(s);localStorage.removeItem("__gres");let r;for(let i=0;i<8;i++){r=await gr("t",n);if(!r.more)break}
+  gamePage(s);localStorage.removeItem("__gres");let r;for(let i=0;i<8;i++){r=await gr("t",n,s.opt);if(!r.more)break}
   const rec=Object.values(JSON.parse(localStorage.__gres))[0],ok=want.filter(p=>rec.polls.some(q=>q.id===p.id&&q.kind==="player"&&q.t===p.t&&sameRows(q.r,p.rows))).length,extra=rec.polls.filter(q=>q.kind==="player"&&!want.some(p=>p.id===q.id)).length,dbl=rec.polls.length-new Set(rec.polls.map(q=>q.id)).size;
-  const st=s.expect?r.status===s.expect:r.status==="ok"||(chk.length&&r.status==="partial"),pass=ok===want.length&&!extra&&!dbl&&st&&r.verify.length>=chk.length&&(chk.length||!r.verify.length);if(!pass)bad++;tot[1]+=ok;tot[2]+=want.length;
+  const mids=rec.polls.filter(q=>q.kind==="midgame"),midOk=mids.length===(s.mid||0)&&mids.every(q=>all.some(p=>p.id===q.id&&p.t===q.t&&sameRows(q.r,p.rows)));const st=midOk&&(s.expect?r.status===s.expect:r.status==="ok"||(chk.length&&r.status==="partial")),pass=ok===want.length&&!extra&&!dbl&&st&&r.verify.length>=chk.length&&(chk.length||!r.verify.length);if(!pass)bad++;tot[1]+=ok;tot[2]+=want.length;
   R.game[n]={pass,ok,want:want.length,extra,dbl,status:r.status,r};log((pass?"ok   ":"FAIL ")+n+": "+ok+"/"+want.length+hand+"  "+r.status+(r.verify.length?", to check "+r.verify.length:"")+(extra?", wrong "+extra:"")+(dbl?", double "+dbl:""))}
  log((old?"by hand "+tot[0]+", ":"")+"now "+tot[1]+" of "+tot[2]);tot=[0,0,0];log("\nDAILY POLLS");
  const count=(r,k,s)=>{const rec=JSON.parse(localStorage.__dres||"{}")["t|"+k];return (s.polls||[]).filter(p=>!p.open&&rec&&rec.polls.some(q=>q.t===p.t&&sameRows(q.r,p.rows))).length};

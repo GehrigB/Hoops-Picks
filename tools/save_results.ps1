@@ -20,6 +20,7 @@ $day = if ($src.date) { [string]$src.date } else { (Get-Date).ToString("yyyy-MM-
 $byFile = @{}
 $added = 0; $skipped = 0
 . (Join-Path $PSScriptRoot "poll_days.ps1"); $show = @()   # the polls for polls.html
+$late = @()   # polls of a day that should have been read before
 foreach ($p in @($src.polls)) {
   $sp = [string]$p.sport
   if (-not $suffix.ContainsKey($sp.ToLower())) { Write-Host "skip poll $($p.pid): unknown sport '$sp'"; $skipped++; continue }
@@ -43,6 +44,7 @@ foreach ($p in @($src.polls)) {
   if ($was -and @($was.r).Count -gt $rows.Count) { Write-Host "KEPT $sp $($p.pid): the saved list is longer ($(@($was.r).Count) against $($rows.Count))"; continue }
   $byFile[$f][[string]$p.pid] = [ordered]@{ d = $day; t = [string]$p.title; r = @($rows | ForEach-Object { [ordered]@{ n = [string]$_.n; p = [int]$_.p } }) }
   $show += @{ d = $day; sp = $sp.ToLower(); t = "pre"; q = [string]$p.title; id = $p.pid; e = [string]$p.game; u = [string]$p.code; a = @($full | ForEach-Object { , @([string]$_.n, [int]$_.p, $(if ($null -ne $_.v) { [int]$_.v } else { $null })) }) }
+  if (-not $was -and $day -lt (Get-Date).AddDays(-2).ToString("yyyy-MM-dd")) { $late += $day }
   $added++
 }
 foreach ($f in $byFile.Keys) {
@@ -55,6 +57,7 @@ foreach ($f in $byFile.Keys) {
 }
 # the page with all polls: when this fails, the results above are saved and pushed all the same
 $pages = @(); try { $pages = @(Add-PollDays $show $root) } catch { Write-Host "POLL PAGE not updated: $_" }
+try { $pages += @(Add-Recovered $late $root "pre-game polls" "Found when the morning task looked at the day again.") } catch { Write-Host "RECOVERY LOG not updated: $_" }
 Write-Host "RESULTS saved $added polls, skipped $skipped"
 if ($NoPush -or $byFile.Count -eq 0) { exit 0 }
 Push-Location $root
