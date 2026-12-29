@@ -63,6 +63,21 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 .hstat b{display:block;font-size:20px}
 .hstat span{color:var(--mute);font-size:12.5px}
 .pos{color:var(--good)}.neg{color:var(--bad)}
+[hidden]{display:none!important}
+summary{cursor:pointer}
+.pr{border-bottom:1px solid var(--line);padding:6px 0}.pr>summary>small{display:block;padding-left:1.1em}.pr>small{display:block;padding:4px 0 2px 1.1em;color:var(--mute)}
+.more{margin:4px 0 0}.more>summary{padding:6px 0;color:var(--mute);font-size:13px}
+@media(max-width:700px){
+main{display:flex;flex-direction:column;padding:12px 12px 32px}
+main>.sub{order:1;font-size:12.5px}main>#ver{order:2}   /* the description goes below the picks */
+h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
+.tabs{flex-wrap:wrap;gap:6px;overflow:visible;padding-bottom:0;margin-bottom:10px}
+.tabs button{padding:8px 10px;font-size:13px}
+#lgbar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}#lgbar button{padding:8px 0}
+#todaycard{margin-top:4px!important}.wrap{margin-top:8px}
+#daybar button{padding:8px 7px;font-size:12px}.sl td,#today .gm td:last-child{white-space:normal}#today .pill{margin:3px 4px 0 0}#tab-psp>h2{display:none}
+}
+@media(max-width:350px){#lgbar button{font-size:11.5px}}
 </style>
 </head>
 <body>
@@ -82,15 +97,10 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div id="tab-today">
 <section class="card" style="margin-top:16px" id="todaycard">
 <h2 id="tdtitle">Today's games: model vs the lines</h2>
-<details id="syncbox" style="margin-bottom:8px"><summary>Sync poll lines across devices <small id="syncst" class="empty"></small></summary>
-<p class="hint">Your typed Real lines are saved in your GitHub repo (data files), so every browser and phone sees the same ones. Reading works for anyone who can open the repo. To save from a device, paste a GitHub token once on that device: GitHub, Settings, Developer settings, Fine-grained tokens, only this repository, permission "Contents: Read and write". The token stays in this browser only.</p>
-<div class="row"><label>Repo <input id="ghrepo" size="22" placeholder="GehrigB/Hoops-Picks"></label> <label>Token <input id="ghtok" type="password" size="22" placeholder="github_pat_..."></label> <button id="ghsave" type="button">Save and sync</button> <button id="ghnow" type="button">Sync now</button> <button id="ghoff" type="button" class="x">Remove token</button></div></details>
 <div class="tabs" id="daybar" style="margin-bottom:8px"><button id="dy-0" class="on" type="button">Today</button><button id="dy-1" type="button">Tomorrow</button><button id="rlbtn" type="button" style="margin-left:auto">Real lines: on</button><button id="bktog" type="button">Book lines: off</button></div>
-<p class="empty" id="tinfo" style="margin-top:0">Loading today's games…</p>
-<label for="confs" style="margin-top:0">Show games involving these conferences (Torvik codes, comma-separated)</label>
-<input id="confs" value="ACC, B10, B12, SEC, BE, P12" style="max-width:420px">
-<details id="oddsbox" style="margin:12px 0"><summary style="cursor:pointer">Sportsbook odds: Pinnacle, FanDuel, Bovada, BetMGM, DraftKings (optional, uses your own free key)</summary>
-<p class="empty" style="margin-top:8px">Get a free key at <a href="https://the-odds-api.com" target="_blank" rel="noopener">the-odds-api.com</a>, paste it below, and the table will compare the model against real sportsbook lines. Your key is saved only in this browser and is sent only to the-odds-api.com. Each refresh costs about 2 credits from your own monthly allowance, and odds never refresh unless you press the button.</p>
+<p class="empty" id="tshort" style="margin:0 0 6px;font-size:13px">Loading today's games…</p>
+<details id="oddsbox" style="margin:6px 0"><summary>Sportsbook odds</summary>
+<p class="empty" style="margin-top:8px">Pinnacle, FanDuel, Bovada, BetMGM and DraftKings (optional, uses your own free key). Get a free key at <a href="https://the-odds-api.com" target="_blank" rel="noopener">the-odds-api.com</a>, paste it below, and the table will compare the model against real sportsbook lines. Your key is saved only in this browser and is sent only to the-odds-api.com. Each refresh costs about 2 credits from your own monthly allowance, and odds never refresh unless you press the button.</p>
 <div class="row"><div><label for="okey">Your Odds API key</label><input id="okey" type="password" autocomplete="off" placeholder="Paste your key"></div><div><label for="bk">Compare the model against</label><select id="bk"><option value="espn">ESPN feed</option><option value="fanduel">FanDuel</option><option value="draftkings">DraftKings</option><option value="pinnacle">Pinnacle</option><option value="betmgm">BetMGM</option><option value="bovada">Bovada</option></select></div></div>
 <div class="row"><div><label for="oauto">Refresh the odds by itself while this page is open</label><select id="oauto"><option value="0">Off</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option></select></div></div>
 <div class="btns"><button class="p" id="osave">Save key and load odds</button><button id="orefresh">Refresh odds</button><button id="oclear">Remove key</button></div>
@@ -98,6 +108,16 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <div class="wrap"><table><thead><tr><th style="width:5.5em">Time</th><th>Matchup</th></tr></thead><tbody id="today"></tbody></table></div>
 <details id="noodds" style="margin-top:10px" hidden><summary class="empty" id="nosum"></summary><div id="nolist" class="empty" style="margin-top:6px"></div></details>
 <details id="thid" style="margin-top:10px" hidden><summary class="empty" id="thsum"></summary><div id="thlist" class="empty" style="margin-top:6px"></div></details>
+<details id="confbox" style="margin-top:10px"><summary>Choose conferences</summary>
+<label for="confs">Show games involving these conferences (Torvik codes, comma-separated)</label>
+<input id="confs" value="ACC, B10, B12, SEC, BE, P12" style="max-width:420px">
+</details>
+<details id="howbox" style="margin-top:10px"><summary>How this works, and data status</summary>
+<p class="empty" id="tinfo" style="margin-top:0">Loading today's games…</p>
+</details>
+<details id="syncbox" style="margin-top:10px"><summary>Sync poll lines across devices <small id="syncst" class="empty"></small></summary>
+<p class="hint">Your typed Real lines are saved in your GitHub repo (data files), so every browser and phone sees the same ones. Reading works for anyone who can open the repo. To save from a device, paste a GitHub token once on that device: GitHub, Settings, Developer settings, Fine-grained tokens, only this repository, permission "Contents: Read and write". The token stays in this browser only.</p>
+<div class="row"><label>Repo <input id="ghrepo" size="22" placeholder="GehrigB/Hoops-Picks"></label> <label>Token <input id="ghtok" type="password" size="22" placeholder="github_pat_..."></label> <button id="ghsave" type="button">Save and sync</button> <button id="ghnow" type="button">Sync now</button> <button id="ghoff" type="button" class="x">Remove token</button></div></details>
 </section>
 </div>
 <div id="tab-ev" hidden>
@@ -143,7 +163,6 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <h2 style="margin:0 0 12px">Player Stat Pick</h2>
 <section class="card" id="dailycard">
 <h3 style="margin:0 0 4px">Daily player stat polls</h3>
-<p class="sub" style="font-size:13px;margin:0 0 8px">Real's daily "Player stat picks" post has one poll per stat (for example 22+ points, 6+ assists) covering every game that day. Picks stay up here until the last game starts, and each player drops off when his own game starts. Karma depends on how many people picked your player: the most-picked pays 10, then 10 more per place up to 200 at 20th, then 1 more per place (21st pays 201, 30th 210). A miss costs nothing. So the pick is the player with the best chance to hit times the karma at the place Real's own past results say he will land.</p>
 <div id="dailybody"></div>
 </section>
 <div id="pspman">
@@ -203,7 +222,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v136 (men's college injuries now load; expected and earned karma count the same polls)</p>
+<p class="note" id="ver">Page version: v137 (phone layout: picks first, shorter player cards, tabs that fit)</p>
 </main>
 
 <script>
@@ -1511,39 +1530,48 @@ const dlLeft=ms=>{const m=Math.max(0,Math.round(ms/6e4));return m>=60?Math.floor
 // log one day's picks without drawing them (so today keeps being tracked while you look at tomorrow)
 function dsLogDay(day){const games=dsGames(day);if(!games.some(dsOpen))return;const lock=Math.min(...games.map(x=>x.start));
   dsPolls(day).forEach(po=>{const rs=dsLeft(po,games);if(rs.length)dsLog(po,rs[0],rs.length,lock,games)})}
+// a part of the card that opens with a tap and stays as you left it when the card is redrawn. Phones start with the short version, wide screens with everything open
+const DSINTRO=`<p class="sub" style="font-size:12px;margin:6px 0">Real's daily "Player stat picks" post has one poll per stat (for example 22+ points, 6+ assists) covering every game that day. Picks stay up here until the last game starts, and each player drops off when his own game starts. Karma depends on how many people picked your player: the most-picked pays 10, then 10 more per place up to 200 at 20th, then 1 more per place (21st pays 201, 30th 210). A miss costs nothing. So the pick is the player with the best chance to hit times the karma at the place Real's own past results say he will land.</p>`;
+const DSTG={},dsWide=()=>!matchMedia("(max-width:700px)").matches;
+const dsDet=(key,def,sum,body,cls)=>{const o=key in DSTG?DSTG[key]:def;return `<details class="${cls||"more"}" data-dk="${esc(key)}" data-o="${o?1:0}"${o?" open":""}><summary>${sum}</summary>${body}</details>`};
+$("dailybody").addEventListener("toggle",e=>{const d=e.target;if(!d.dataset||!d.dataset.dk||(d.open?"1":"0")===d.dataset.o)return;d.dataset.o=d.open?"1":"0";DSTG[d.dataset.dk]=d.open},true);
 function dailyRender(){const c=$("dailycard"),b=$("dailybody");if(!c||!b)return;
   if(DSOFF)try{dsLogDay(dsDay(0))}catch(e){}
   const now=Date.now(),day=dsDay(),games=dsGames(day),lock=games.length?Math.min(...games.map(x=>x.start)):null,polls=dsPolls(day),TW=DSOFF?"tomorrow":"today";
   const nd=Object.keys((DST&&DST.days)||{}).length,open=games.filter(dsOpen),gone=games.length-open.length,closed=games.length>0&&!open.length,next=open.length?Math.min(...open.map(x=>x.start)):lock,last=games.length?Math.max(...games.map(x=>x.start)):null,hm=t=>new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+  const W=dsWide(),P12='<p class="sub" style="font-size:12px;margin:0 0 6px">';let notes=DSINTRO,warn="";
   let html=`<div class="tabs" style="margin:0 0 8px"><button type="button" class="dsday${DSOFF?"":" on"}" data-o="0">Today</button><button type="button" class="dsday${DSOFF?" on":""}" data-o="1">Tomorrow</button></div>`+
     (DSOFF?`<p class="sub" style="font-size:12px;margin:0 0 6px">${polls.length&&polls[0].posted?"Tomorrow's polls are posted, so these are Real's lines.":"Tomorrow's polls are not posted yet: these use the newest lines known until Real posts them (the page picks them up by itself)."} The picks use the prices out so far and keep updating until the games start; History keeps the best one.</p>`:"")+
-    `<p class="sub" style="font-size:12px;margin:0 0 6px">${nd?`Using Real's results from <b>${nd}</b> day${nd>1?"s":""} of daily polls`+(DST.updated?` (saved ${new Date(DST.updated).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})})`:"")+".":LG==="w"?"Real has not posted a daily women's poll on any day checked since Dec 14, so these only matter if one goes up. The lines are guesses, and the places come from how the men's polls went.":"No daily results from Real saved yet for this sport, so places are rough guesses."} `+
-    (games.length?`${games.length} game${games.length>1?"s":""} ${TW}${closed?", and all of them have started.":gone?`, ${gone} already started (those players are off the list). Next start ${hm(next)}, in ${dlLeft(next-now)}. Picks stay open until the last game starts at ${hm(last)}.`:`. First start ${hm(next)}, in ${dlLeft(next-now)}. Picks stay open until the last game starts at ${hm(last)}.`}`:`No games ${TW}`+(DSOFF?" listed yet.":"."))+
+    `<p class="sub" style="font-size:13px;margin:0 0 6px">${nd?"":LG==="w"?"Real has not posted a daily women's poll on any day checked since Dec 14, so these only matter if one goes up. The lines are guesses, and the places come from how the men's polls went. ":"No daily results from Real saved yet for this sport, so places are rough guesses. "}`+
+    (notes+=nd?P12+`Using Real's results from <b>${nd}</b> day${nd>1?"s":""} of daily polls`+(DST.updated?` (saved ${new Date(DST.updated).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})})`:"")+".</p>":"","")+
+    (games.length?`${games.length} game${games.length>1?"s":""} ${TW}${closed?", all started":gone?`, ${gone} started · next ${hm(next)}, in ${dlLeft(next-now)} · last ${hm(last)}`:` · first ${hm(next)}, in ${dlLeft(next-now)} · last ${hm(last)}`}`:`No games ${TW}`+(DSOFF?" listed yet.":"."))+
     ((PRO||LG==="f")&&OKEY&&!closed&&games.length?` <button type="button" id="dsload">Load player prices</button>`:PRO&&!OKEY?(DKT?" DraftKings' player lines load on their own"+(games.some(x=>Object.keys((DKP[x.id]||{on:{}}).on).length)?" (loaded).":"."):" Add your odds key in Today's games to load the sportsbooks' player prices."):"")+`</p>`;
   plTrain();const chk=new Map();
-  if(open.length)html+='<p class="sub" style="font-size:12px;margin:0 0 6px">Players are listed by EV (chance to hit × karma), best first, so their projected places are not in order.</p>';
+  if(open.length)notes+='<p class="sub" style="font-size:12px;margin:0 0 6px">Players are listed by EV (chance to hit × karma), best first, so their projected places are not in order.</p>';
   if(games.length)polls.forEach(po=>{const rs=dsLeft(po,games);rs.slice(0,8).forEach(r=>chk.set(r.gid,games.find(x=>x.id===r.gid)));if(rs.length)dsLog(po,rs[0],rs.length,lock,games);const logged=PLOG["ds|"+day+"|"+po.stat];
     html+=`<div style="margin:12px 0"><span class="gl"><b>${esc(dsLabel(po.stat,po.k))}</b> · line <input type="number" class="dsline" data-st="${esc(po.stat)}" value="${po.k}" min="1" step="1" style="width:4.5em" title="Real changes the lines every day: set today's"> ${po.edited?"(set by you)":po.posted?"(Real's line)":po.carried?"(your last line; not posted yet)":`(not posted yet: Real's line from ${po.from?po.from.slice(5).replace("-","/"):"its usual post"})`}</span>`;
     if(logged&&dsGone(logged,games))html+=`<div><small>Best pick of the day${closed?"":" so far"}: <b>${esc(logged.name)}</b>, EV ${logged.ev.toFixed(1)} (${(logged.p*100).toFixed(0)}% to hit, ~${logged.pts} karma if he hits). His game has started, so this is saved. ${closed?"Graded once tonight's results are saved.":"The best players still to come:"}</small></div>`;
     if(closed){if(!logged)html+='<div class="empty"><small>Every game has started and no pick was saved.</small></div>'}
-    else if(rs.length)html+=(rs[0].fb?`<div><small class="empty">No sportsbook prices for these games yet, so these come from each player's own recent games. They switch to the sportsbooks once you load prices.</small></div>`:"")+rs.slice(0,8).map((r,n)=>`<div>${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <small>${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${new Date(r.start).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} · <span class="${r.live.s==="ok"?"pos":"empty"}">${r.live.s==="ok"?"✓ ":""}${esc(r.live.t)}</span> · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${(x=>x?`<b>${po.k}+ in ${x.h} of his last ${x.n}</b>${x.n>5?` (${x.h5} of last ${x.n5})`:""} · `:"")(dsL20(r.key,po.stat,po.k,r.pid,r.v))}${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:r.sat&&LG==="f"?"no place from a match he started yet, so his popularity is guessed from his hit chance":"not in Real's lists yet, so his popularity is guessed from his hit chance"}${r.sat?` (left out ${r.sat} poll${r.sat>1?"s":""} he ${LG==="f"?"did not start":"sat out"})`:""} → ${r.lo?`projected ${dsOrd(Math.round(r.place))} (likely ${dsOrd(Math.round(r.lo))} to ${dsOrd(Math.round(r.hi))})`:`about ${r.place?dsOrd(Math.round(r.place)):"?"}`} · ~${Math.round(r.pts)} karma · EV ${r.ev.toFixed(1)}</small></div>`).join("")+
+    else if(rs.length)html+=(rs[0].fb?`<div><small class="empty">No sportsbook prices for these games yet, so these come from each player's own recent games. They switch to the sportsbooks once you load prices.</small></div>`:"")+((L)=>L[0]+(L.length>1?dsDet(day+"|"+po.stat+"|more",W,`${L.length-1} more player${L.length>2?"s":""}`,L.slice(1).join("")):""))(rs.slice(0,8).map((r,n)=>dsDet(day+"|"+po.stat+"|"+(r.pid||r.key),W,`${n===0?"★ ":""}<b class="${n===0?"pos":""}">${esc(r.name)}</b> <span class="empty">${esc(r.a.abbr||r.a.name)} @ ${esc(r.h.abbr||r.h.name)} ${hm(r.start)}</span><small>${(r.p*100).toFixed(0)}% to hit · ${r.place?dsOrd(Math.round(r.place))+" place":"place unknown"} · ~${Math.round(r.pts)} karma · <b>EV ${r.ev.toFixed(1)}</b>${r.live.s==="ok"?"":` · <span class="empty">${esc(r.live.t)}</span>`}</small>`,`<small><span class="${r.live.s==="ok"?"pos":"empty"}">${r.live.s==="ok"?"✓ ":""}${esc(r.live.t)}</span> · ${(r.p*100).toFixed(0)}% to hit (${esc(r.src)}) · ${(x=>x?`<b>${po.k}+ in ${x.h} of his last ${x.n}</b>${x.n>5?` (${x.h5} of last ${x.n5})`:""} · `:"")(dsL20(r.key,po.stat,po.k,r.pid,r.v))}${r.hist?`${(r.share*100).toFixed(1)}% of votes lately, places ${r.places.slice(-4).join(", ")}`:r.sat&&LG==="f"?"no place from a match he started yet, so his popularity is guessed from his hit chance":"not in Real's lists yet, so his popularity is guessed from his hit chance"}${r.sat?` (left out ${r.sat} poll${r.sat>1?"s":""} he ${LG==="f"?"did not start":"sat out"})`:""} → ${r.lo?`projected ${dsOrd(Math.round(r.place))} (likely ${dsOrd(Math.round(r.lo))} to ${dsOrd(Math.round(r.hi))})`:`about ${r.place?dsOrd(Math.round(r.place)):"?"}`}</small>`,"pr")))+
       (rs.left.length&&rs.left[0].p>=rs[0].p*.6?`<div class="empty"><small>Left out for now: ${rs.left.filter(r=>r.p>=rs[0].p*.6).slice(0,5).map(r=>`${esc(r.name)} (${esc(r.live.t)})`).join(", ")}.</small></div>`:"");
     else html+=`<div class="empty"><small>${PRO?(games.some(x=>DSPR[x.id])&&games.every(x=>!DSPR[x.id]||!Object.keys(DSPR[x.id].stats||{}).length)?"The sportsbooks have not posted player prices for these games yet (they usually do the day of the games). Press Load player prices again later.":DSMK[po.stat]?"No player prices yet: press Load player prices.":"Needs player prices for today's games (they list who is playing), then uses each player's record in Real's past polls."):LG==="f"?"No recent matches saved for these teams yet.":"No players found yet: the player data or schedule is still loading."}</small></div>`;
     html+=`</div>`});
-  if(!closed&&games.length&&PLM)html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${PLM.ok?`Placement projection: learned from ${PLM.days} days of Real's results. On days it had not seen, its karma guess was off by ${PLM.miss.toFixed(0)} on average, against ${PLM.old.toFixed(0)} for the plain vote-share formula, and ${(PLM.inr*100).toFixed(0)}% of players landed inside the likely range.${PLM.trim<.99?` EV is hit chance × karma, cut by ${Math.round((1-PLM.trim)*100)}% because the card's top picks have earned less than that so far (${PLM.np} checked).`:""}`:"The placement projection is not beating the plain vote-share formula on recent days, so the formula is used until it does."}</p>`;
+  if(!closed&&games.length&&PLM)notes+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${PLM.ok?`Placement projection: learned from ${PLM.days} days of Real's results. On days it had not seen, its karma guess was off by ${PLM.miss.toFixed(0)} on average, against ${PLM.old.toFixed(0)} for the plain vote-share formula, and ${(PLM.inr*100).toFixed(0)}% of players landed inside the likely range.${PLM.trim<.99?` EV is hit chance × karma, cut by ${Math.round((1-PLM.trim)*100)}% because the card's top picks have earned less than that so far (${PLM.np} checked).`:""}`:"The placement projection is not beating the plain vote-share formula on recent days, so the formula is used until it does."}</p>`;
   if(CAL){const on=Object.entries(CAL.stats).filter(([,x])=>(x.own&&x.own.on)||(x.dk&&x.dk.on)).map(([s])=>s);
-    html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Every tracked player is saved before the games and graded from ESPN's box scores, not only the picks above. ${on.length||(CAL.play&&CAL.play.on)?`What that taught is correcting ${[...on.map(esc),...(CAL.play&&CAL.play.on?["the chance he plays"]:[])].join(", ")}.`:"The chances have matched what happened so far, so nothing is being corrected."}</p>`}
+    notes+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Every tracked player is saved before the games and graded from ESPN's box scores, not only the picks above. ${on.length||(CAL.play&&CAL.play.on)?`What that taught is correcting ${[...on.map(esc),...(CAL.play&&CAL.play.on?["the chance he plays"]:[])].join(", ")}.`:"The chances have matched what happened so far, so nothing is being corrected."}</p>`}
   if(!closed&&games.length){dsGameCounts();const gc=Object.keys((DST&&DST.days)||{}).sort().slice(-10).map(dsGameN).filter(Boolean),ga=gc.length?avg(gc):0,gr=ga?games.length/ga:1;
-    if(ga&&(gr>1.25||gr<.8))html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${gr>1?"Bigger":"Smaller"} day than usual: ${games.length} game${games.length>1?"s":""}, against about ${Math.round(ga)} on recent poll days. ${gr>1?"Votes spread over more players, so the same player usually lands further down the list and pays more.":DSSLATE[1]?"Votes bunch up on fewer players, so everyone usually lands higher on the list and pays less.":"Even small college days have plenty of players, so the places hardly change."} The karma guesses include this.</p>`;
+    if(ga&&(gr>1.25||gr<.8))notes+=`<p class="sub" style="font-size:12px;margin:0 0 6px">${gr>1?"Bigger":"Smaller"} day than usual: ${games.length} game${games.length>1?"s":""}, against about ${Math.round(ga)} on recent poll days. ${gr>1?"Votes spread over more players, so the same player usually lands further down the list and pays more.":DSSLATE[1]?"Votes bunch up on fewer players, so everyone usually lands higher on the list and pays less.":"Even small college days have plenty of players, so the places hardly change."} The karma guesses include this.</p>`;
     setTimeout(()=>lsCheck(day,[...chk.values()].filter(Boolean),next),50);
     const pt=games.map(x=>DSPR[x.id]&&Object.keys(DSPR[x.id].stats||{}).length?DSPR[x.id].ts:0).filter(Boolean),po=pt.length?Math.min(...pt):0;
-    html+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Player status is checked live while this page is open: every 5 minutes, every 2 in the last hour. Anyone out, questionable or not on Real's list for the game is left out until that changes, so look again just before his game starts. A list saying "active" does not mean he plays, so ${LG==="n"?"the NBA's own starting fives and DraftKings' player lines are checked too (a regular without a line usually sits), and ":LG==="h"||LG==="l"?"DraftKings' player lines are checked too (a regular without a line often sits), and ":LG==="c"?"Covers' list of players skipping their bowl (transfer portal, NFL draft, injury) is checked too, and ":LG==="m"?"Covers' injury list is checked too, and ":""}${LG==="f"?"each team's confirmed lineup is used as soon as it is out (about an hour before its kickoff); until then the chance to hit counts how often he starts":"the chance to hit includes the chance he "+(FB?"gets the ball":"plays")+" at all"}.${po&&now-po>36e5?` Player prices are from ${new Date(po).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}: load them again close to the next game.`:""}</p>`}
+    if(po&&now-po>36e5)warn=P12+`Player prices are from ${hm(po)}: load them again close to the next game.</p>`;
+    notes+=`<p class="sub" style="font-size:12px;margin:0 0 6px">Player status is checked live while this page is open: every 5 minutes, every 2 in the last hour. Anyone out, questionable or not on Real's list for the game is left out until that changes, so look again just before his game starts. A list saying "active" does not mean he plays, so ${LG==="n"?"the NBA's own starting fives and DraftKings' player lines are checked too (a regular without a line usually sits), and ":LG==="h"||LG==="l"?"DraftKings' player lines are checked too (a regular without a line often sits), and ":LG==="c"?"Covers' list of players skipping their bowl (transfer portal, NFL draft, injury) is checked too, and ":LG==="m"?"Covers' injury list is checked too, and ":""}${LG==="f"?"each team's confirmed lineup is used as soon as it is out (about an hour before its kickoff); until then the chance to hit counts how often he starts":"the chance to hit includes the chance he "+(FB?"gets the ball":"plays")+" at all"}.</p>`}
+  html+=warn+dsDet("how",false,"How these picks are worked out",notes);
   // recent results straight from Real: how deep the hitters went, and how our logged picks did
   const recent=Object.values(DSI).flat().sort((x,y)=>x.day<y.day?1:x.day>y.day?-1:0).slice(0,24);
-  if(recent.length){html+=`<h4 style="margin:16px 0 4px">Recent results from Real</h4><div class="wrap"><table><thead><tr><th>Day</th><th>Poll</th><th>Voters</th><th>Hit</th><th>Most picked</th><th>Best paying hit</th><th>Our pick</th></tr></thead><tbody>`+
+  if(recent.length){html+=dsDet("recent",W,"Recent results from Real",`<div class="wrap"><table><thead><tr><th>Day</th><th>Poll</th><th>Voters</th><th>Hit</th><th>Most picked</th><th>Best paying hit</th><th>Our pick</th></tr></thead><tbody>`+
     recent.map(P=>{const top=P.rows[0],best=P.rows.filter(r=>r.hit&&!r.ns).sort((a,b)=>b.place-a.place)[0],e=PLOG["ds|"+P.day+"|"+P.stat];let ours='<span class="empty">–</span>';
       if(e&&e.k===P.k){const r=dsResult(e);ours=`<b>${esc(e.name)}</b> `+(r?(r.res==="W"?`<span class="pos">hit${r.ns?"":", #"+r.place} +${dsPay(r.place)}</span>`:`<span class="neg">miss</span>`+(r.ns?" <small>did not start</small>":r.place?` #${r.place}`:""))+(e.place&&r.place&&!r.ns?` <small>(projected #${e.place})</small>`:""):"<small>waiting</small>")}
-      return `<tr><td>${P.day}</td><td>${esc(P.t)}</td><td>${P.v}</td><td>${P.hits} of ${P.rows.length}</td><td>${esc(top.name)} ${top.hit?'<span class="pos">hit</span>':'<span class="neg">miss</span>'} <small>${(top.share*100).toFixed(0)}%</small></td><td>${best?esc(best.name)+" #"+best.place+" +"+dsPay(best.place):"–"}</td><td>${ours}</td></tr>`}).join("")+`</tbody></table></div>`}
+      return `<tr><td>${P.day}</td><td>${esc(P.t)}</td><td>${P.v}</td><td>${P.hits} of ${P.rows.length}</td><td>${esc(top.name)} ${top.hit?'<span class="pos">hit</span>':'<span class="neg">miss</span>'} <small>${(top.share*100).toFixed(0)}%</small></td><td>${best?esc(best.name)+" #"+best.place+" +"+dsPay(best.place):"–"}</td><td>${ours}</td></tr>`}).join("")+`</tbody></table></div>`)}
   if(LG==="w")html=html.replace(/\b(his|he|He|him)\b(?![^<]*>)/g,x=>({his:"her",he:"she",He:"She",him:"her"})[x]);
   b.innerHTML=html;
   b.querySelectorAll(".dsline").forEach(i=>i.onchange=()=>{const v=parseInt(i.value);const o=DSL[day]=DSL[day]||{};if(v>0)o[i.dataset.st]=v;else delete o[i.dataset.st];
@@ -1569,7 +1597,7 @@ function renderToday(){
   const body=$("today");if(!body)return;
   $("tdtitle").textContent=(DAYOFF?"Tomorrow's":"Today's")+" games: model vs the lines";[0,1].forEach(n=>$("dy-"+n).classList.toggle("on",n===DAYOFF));
   const info=$("tinfo");
-  if(!SCHED){info.textContent="No schedule file yet. It appears after the first scheduled update runs (Actions tab).";body.innerHTML="";return}
+  if(!SCHED){$("tshort").textContent=info.textContent="No schedule file yet. It appears after the first scheduled update runs (Actions tab).";body.innerHTML="";return}
   const key=dayKey(new Date(Date.now()+DAYOFF*864e5));
   const games=SCHED.games.filter(g=>dayKey(new Date(g.start))===key).sort((x,y)=>new Date(x.start)-new Date(y.start));
   fillPollGames(games);
@@ -1693,12 +1721,15 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
       info.textContent+=` Sportsbook odds: ${ODDS?ODDS.events.length+" games loaded ("+Math.max(0,Math.round((Date.now()-ODDS.fetched)/60000))+" min ago)":(OKEY?"not loaded yet (press Refresh odds)":"no key saved")}${ODDS?`, ${mt.length} of ${pre.length} upcoming games matched`:""}${ODDS&&un.length?`. No match for: ${un.slice(0,4).map(g=>g.away.name+" @ "+g.home.name).join("; ")}${ODDS.events.length?` (the service lists e.g. ${ODDS.events.slice(0,2).map(e=>e.away_team+" @ "+e.home_team).join("; ")})`:""}`:""}.`}
     info.textContent+=(NOMIN?"":` Real minimum bets: ${RLST.srv} from the update job, ${RLST.br} read directly (${RLST.np==null?"…":RLST.np} games with polls found)${RLST.bad.length?", "+RLST.bad.length+" failed ("+[...new Set(RLST.bad)].slice(0,2).join("; ")+")":""}.`)+` Real feeds: ${ok.length} read, ${bad.length} failed.`+(LG==="w"?(RLSPORT?` Women's sport name in Real: ${RLSPORT}.`:RLTRIED.length?` Women's names tried: ${RLTRIED.join(", ")}.`:""):"")+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
   if(!RLOFF)info.textContent+=` Lines marked in color come straight from Real's own polls (${nR} of ${games.length} games so far); type a number in a box to replace one.`}catch(e){}
+  {const m=t=>{const n=Math.round((Date.now()-t)/6e4);return n<1?"just now":n<90?n+" min ago":Math.round(n/60)+" h ago"},bad=RLOFF?0:games.filter(g=>(RL[g.id]||{}).none).length,left=shown.filter(r=>!r.fin).length;   // the one line above the games; the rest is under "How this works"
+   $("tshort").textContent=`${left} game${left===1?"":"s"} to come${useConf?" in your conferences":""} · ${ODDS?"odds "+m(ODDS.fetched):OKEY?"odds not loaded: press Refresh odds":"no sportsbook odds: add your key below"}${bad?` · ${bad} of Real's games could not be read (see How this works)`:""}`}
   let slateHtml=null;
-  if(shown.length>10){   // a big slate: split into an early and a late box, only the open one is drawn
-    const half=Math.ceil(shown.length/2),parts=[["early","Early slate",shown.slice(0,half)],["late","Late slate",shown.slice(half)]];
-    const live=shown.findIndex(r=>!r.fin),openDef=live<0||live<half?"early":"late",tm=t=>new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
-    slateHtml=parts.map(([k,lab,rs])=>{const sk=key+":"+k;if(!(sk in SLOPEN))SLOPEN[sk]=k===openDef;const op=SLOPEN[sk];
-      return `<tr class="sl" data-sl="${sk}"><td colspan="2"><span class="car">${op?"▾":"▸"}</span> <b>${lab}</b> · ${rs.length} games · ${tm(rs[0].t)} to ${tm(rs[rs.length-1].t)}</td></tr>`+(op?rs.map(r=>r.html).join(""):"")}).join("")}
+  const fins=shown.filter(r=>r.fin),live=shown.filter(r=>!r.fin);
+  if(live.length>10||fins.length){   // a big slate: split into an early and a late box, only the open one is drawn; finished games go in a closed box at the end
+    const half=Math.ceil(live.length/2),parts=live.length>10?[["early","Early slate",live.slice(0,half)],["late","Late slate",live.slice(half)]]:[];if(fins.length)parts.push(["fin","Finished",fins]);
+    const openDef="early",tm=t=>new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+    slateHtml=(live.length>10?"":live.map(r=>r.html).join(""))+parts.map(([k,lab,rs])=>{const sk=key+":"+k;if(!(sk in SLOPEN))SLOPEN[sk]=k===openDef;const op=SLOPEN[sk];
+      return `<tr class="sl" data-sl="${sk}"><td colspan="2"><span class="car">${op?"▾":"▸"}</span> <b>${lab}</b> · ${rs.length} game${rs.length>1?"s":""} · ${[...new Set([tm(rs[0].t),tm(rs[rs.length-1].t)])].join(" to ")}</td></tr>`+(op?rs.map(r=>r.html).join(""):"")}).join("")}
   body.innerHTML=slateHtml||shown.length?(slateHtml||shown.map(r=>r.html).join("")):'<tr><td colspan="2" class="empty">No games involving the selected conferences found for '+(DAYOFF?"tomorrow. Lines for tomorrow often appear later in the day":"today")+'.</td></tr>';
   {const nd=$("noodds"),unm=ODDS?ODDS.events.filter(e=>!usedEv.has(e.id)&&dayKey(new Date(e.commence_time))===key).map(e=>`${e.away_team} @ ${e.home_team}`):[];
    nd.hidden=!noOdds.length;if(noOdds.length){$("nosum").textContent=`${noOdds.length} game${noOdds.length>1?"s":""} without odds (why)`;
@@ -2655,6 +2686,7 @@ function fcRender(quiet){try{if(!$("tab-psp").hidden)dailyRender()}catch(e){}
   const days=[...new Set(all.map(g=>dayKey(new Date(g.dt))))].sort();
   info.textContent=all.length?`${games.length} matches ${DAYOFF?"tomorrow":"today"}. Match lists loaded for: ${days.join(", ")||"nothing"}. Winner chances come from Real's own odds${FCODDS?" blended with the sportsbooks where loaded":""}; total goals and both-teams-score are worked out from them with a goals model. A pick only shows when Real has that poll up.`:"No matches yet. The scheduled job (Actions, Update FC matches) finds them automatically; the first runs take a while to scan Real's match ids.";
   {const ks=Object.keys(FCPST);if(ks.length){const ok=ks.filter(x=>FCPST[x]===200).length;const bad=ks.filter(x=>FCPST[x]!==200).map(x=>FCPST[x]);info.textContent+=` Poll prices from Real: ${ok} read`+(bad.length?`, ${bad.length} failed (${[...new Set(bad)].slice(0,3).join("; ")})`:"")+"."}}
+  {const n=games.filter(g=>!FCFIN[g.id]&&new Date(g.dt).getTime()>Date.now()).length;$("tshort").textContent=all.length?`${n} match${n===1?"":"es"} to come ${DAYOFF?"tomorrow":"today"}`:info.textContent}
   if(!games.length){body.innerHTML="";if(!quiet)try{fcLoadFeeds()}catch(e){}return}
   const pillP=x=>x?`<span class="pill pos" title="Pick one player; a miss costs nothing. Expected karma ${x.ev.toFixed(1)}">${esc(x.lab)}</span>`:"";
   const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(x.mn||0)}${x.mn?" (Real minimum bet "+x.mn+")":""}">${esc(sh(x.lab))}${x.ao!=null?" ("+(x.est?"~":"")+fmtO(x.ao)+")":""} ${x.bet?"100":(x.mn||0)}</span>`:"";
@@ -2790,11 +2822,10 @@ async function fcAuto(){   // keeps the sportsbook prices fresh by itself, insid
     await fcPlayerPrices()}catch(e){}finally{FCAUTO=false}}
 function fcInit(){
   document.title="FC "+document.title;$("dstat").textContent="FC: Real's soccer section.";
-  ["tb-ev","pspman","tb-data","rlbtn","bktog","confs"].forEach(i=>{const e=$(i);if(e)e.hidden=true});
-  const cl=document.querySelector('label[for="confs"]');if(cl)cl.hidden=true;
+  ["tb-ev","pspman","tb-data","rlbtn","bktog","confbox"].forEach(i=>{const e=$(i);if(e)e.hidden=true});
   const sb=document.querySelector(".sub");if(sb)sb.textContent="Soccer picks from Real's odds and the sportsbooks, with a goals model for totals and both-teams-score.";
   const bx=document.createElement("div");bx.id="fcbox";
-  bx.innerHTML=`<details style="margin:8px 0"><summary style="cursor:pointer">Poll prices from Real (total goals and both-teams-score odds)</summary>
+  bx.innerHTML=`<details style="margin:8px 0"><summary style="cursor:pointer">Poll prices from Real</summary>
 <p class="hint">Real only shows these prices to its signed-in app, so the site can't fetch them. Until you add them, those polls count as even money and only the winner shows Real's moneyline. To add them: 1) Press <b>Copy helper script</b>. 2) On web.realapp.com (signed in), press F12, open the <b>Console</b> tab, paste the script and press Enter. 3) It copies the prices for today's and tomorrow's polls. Paste them below. The script only asks Real for the polls you can already see, and nothing leaves your browser except this paste.</p>
 <div class="btns"><button id="fcphelp" type="button">Copy helper script</button></div><textarea id="fcpotxt" rows="2" style="width:100%" placeholder="Paste the prices here"></textarea>
 <div class="btns"><button class="p" id="fcpoadd" type="button">Add prices</button></div><p class="empty" id="fcpost"></p></details>
@@ -2803,8 +2834,8 @@ function fcInit(){
   $("fcphelp").onclick=async()=>{const t=fcPollHelper();try{await navigator.clipboard.writeText(t);$("fcpost").textContent="Script copied. Paste it into the console on web.realapp.com."}catch(e){$("fcpotxt").value=t;$("fcpost").textContent="Could not copy automatically. The script is in the box above: copy it from there."}};
   $("fcpoadd").onclick=()=>{$("fcpost").textContent=fcAddPollOdds($("fcpotxt").value);$("fcpotxt").value="";fcRender(true)};
   $("fcl").onchange=()=>{FCSEL=$("fcl").value;try{localStorage.setItem(LK("hp-fcsel"),FCSEL)}catch(e){}fcRender()};
-  const op=document.querySelector("#oddsbox > p");if(op)op.textContent="Get a free key at the-odds-api.com, paste it below and press Save key and load odds. Win, draw, total and player goal and assist prices load by themselves while the page is open (set how often below). Your key stays in this browser and goes only to the-odds-api.com.";
-  const so=document.querySelector("#oddsbox summary");if(so)so.textContent="Sportsbook odds for FC (optional, your own free key; costs about 2 credits per league per refresh)";
+  const op=document.querySelector("#oddsbox > p");if(op)op.textContent="Optional, uses your own free key: about 2 credits per league per refresh. Get a free key at the-odds-api.com, paste it below and press Save key and load odds. Win, draw, total and player goal and assist prices load by themselves while the page is open (set how often below). Your key stays in this browser and goes only to the-odds-api.com.";
+  const so=document.querySelector("#oddsbox summary");if(so)so.textContent="Sportsbook odds";
   setInterval(()=>{if(!document.hidden&&!$("tab-today").hidden)fcLoadFeeds()},120000);
   fcServer();setInterval(()=>{if(!document.hidden)fcServer()},600000);
   fcRender()}
@@ -2820,7 +2851,7 @@ async function fcServer(){   // matches found automatically by the scheduled job
 
 if(PRO){document.title=PRO.name+" "+document.title;
   $("dstat").textContent=LG==="n"?"NBA: Real's basketball section. Picks come from the blended sportsbook odds (no Torvik ratings).":PRO.name+": Real's "+(LG==="l"?"NFL":LG==="h"?"NHL":"college football")+" section. "+(LG==="h"?"Winner and over/under":"Spread and total")+" picks come from the blended sportsbook odds; player polls ("+(LG==="h"?"anytime goal, shots":"anytime TD, receptions, yards")+") from the books' player props.";;
-  ["pspman","tb-data","confs"].forEach(i=>{const e=$(i);if(e)e.hidden=true});const cl=document.querySelector('label[for="confs"]');if(cl)cl.hidden=true;$("confs").value="";
+  ["pspman","tb-data","confbox"].forEach(i=>{const e=$(i);if(e)e.hidden=true});$("confs").value="";
   const sb=document.querySelector(".sub");if(sb)sb.textContent=LG==="n"?"NBA picks for Real's spread, total and player polls, from the sportsbook blend.":PRO.name+" picks for Real's "+(LG==="h"?"winner and over/under":"spread and total")+" and player polls, from the sportsbook blend.";
   if(PRO){setInterval(()=>{if(!document.hidden)nbProps()},300000);setTimeout(nbProps,5000)}
   document.querySelectorAll('#hsub button[data-hs="model"],#hsub button[data-hs="both"]').forEach(b=>b.hidden=true);try{if(HSEC==="model"||HSEC==="both")HSEC="blend"}catch(e){}}
