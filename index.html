@@ -222,7 +222,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v139 (the browser tab name shows the sport you are on)</p>
+<p class="note" id="ver">Page version: v140 (small-conference games no longer slip into the game list, postponed games no longer show as 0–0)</p>
 </main>
 
 <script>
@@ -1622,9 +1622,9 @@ function renderToday(){
     const a=lookupTeam(g.away.name),h=lookupTeam(g.home.name);
     const ab=t=>t.abbr||t.name;
     const title=`<span title="${esc(g.away.name)} @ ${esc(g.home.name)}">${esc(ab(g.away))} @ ${esc(ab(g.home))}</span>${g.neutral?" (neutral)":""}`;
-    // teams missing from the Torvik table can't be filtered by conference, so they are kept when odds exist for the game
-    if(useConf&&(a||h)&&!(inConf(a)||inConf(h))){skip.add(g.id);hidden.push(`${g.away.name}${a&&a.conf?" ("+a.conf+")":""} @ ${g.home.name}${h&&h.conf?" ("+h.conf+")":""}`);return null}
-    if(g.state==="post")return {t:t0,best:-8,fin:true,html:`<tr><td>Final</td><td>${title} <span class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</span></td></tr>`};
+    // only games with a team from your conferences. Two teams that are both missing from the Torvik table are small schools, so that game is hidden too
+    if(useConf&&!(inConf(a)||inConf(h))){skip.add(g.id);hidden.push(`${g.away.name}${a&&a.conf?" ("+a.conf+")":""} @ ${g.home.name}${h&&h.conf?" ("+h.conf+")":""}`);return null}
+    if(g.state==="post")return {t:t0,best:-8,fin:true,html:g.completed===false&&!(+g.away.score||+g.home.score)?`<tr><td>Not played</td><td>${title} <span class="empty">postponed or canceled</span></td></tr>`:`<tr><td>Final</td><td>${title} <span class="empty">${esc(g.away.score||"")}–${esc(g.home.score||"")}</span></td></tr>`};
     const m=(a&&h)?modelTeams(a,h,g.neutral):null;let best=-1,sp="—",tp="—",spl="—",tpl="—",mkS=null,mkT=null,lbS="",lbT="";
     const oe=ODDS?findOdds(g):null,ol=oe?bookLines(oe):null;
     if(oe)usedEv.add(oe.id);
