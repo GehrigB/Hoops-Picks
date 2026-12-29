@@ -39,8 +39,11 @@ Test-Is "sources differ by a basket" (Join-CovGames $cb $cs)[$cb[1].id] "y"
 $r = Get-DayCoverage cbb "2026-12-18" $cb $cs $L @((New-Poll d)) $cfg $now; Test-Is "extra not found: open the small games" "$($r.rows[1].s) $($r.queue.Count) $($r.queue[0].code)" "notusual 1 y"
 $r = Get-DayCoverage cbb "2026-12-18" $cb $cs $L @((New-Poll d), (New-Poll d)) $cfg $now; Test-Is "extra found: leave them" "$($r.day.state) $($r.queue.Count)" "ok 0"
 # mid-game polls, a game that Real does not list, leagues without polls, no guessing
+$cfg.midgame = $true
 $r = Get-DayCoverage nfl "2026-12-18" $one @((New-Scan "f" "Celtics 100-90 Knicks" ok 2 3)) $L1 @((New-Poll f), (New-Poll f), (New-Poll f), (New-Poll f mid), (New-Poll f mid @())) $cfg $now
 Test-Is "mid-game results" "$($r.rows[0].s) $($r.rows[0].r)/$($r.rows[0].m)" "question 1/3"
+$cfg.midgame = $false; $r = Get-DayCoverage nfl "2026-12-18" $one @((New-Scan "f" "Celtics 100-90 Knicks" ok 2 3)) $L1 @((New-Poll f), (New-Poll f), (New-Poll f), (New-Poll f mid @())) $cfg $now
+Test-Is "pre-game only: mid-game questions are no gap" "$($r.rows[0].s) $($r.queue.Count)" "ok 0"
 $r = Get-DayCoverage fc "2026-12-18" @((New-Game fc $A $B 60 "3920")) @() $L1 @() $cfg $now; Test-Is "not on Real's page: nothing to collect, no alert" "$($r.rows[0].s) $($r.alerts.Count) $($r.queue.Count)" "nolist 0 0"
 $r = Get-DayCoverage fc "2026-12-18" @((New-Game fc $A $B 60 "3918")) @((New-Scan "k" "Celtics 100-90 Knicks" none)) $L1 @() $cfg $now; Test-Is "FA Cup has no player polls" "$($r.rows[0].s) $($r.day.state)" "none ok"
 $twin = @((New-Game wcbb (New-Team "X1" "Alpha" 70) (New-Team "X2" "Beta" 60)), (New-Game wcbb (New-Team "X3" "Gamma" 70) (New-Team "X4" "Delta" 60)))

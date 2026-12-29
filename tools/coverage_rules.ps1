@@ -57,7 +57,7 @@ function Get-DayCoverage([string]$sp, [string]$d, $Games, $Seen, $List, $Saved, 
         if (-not $isOld -and -not $tries) { "wait" } elseif ($List -and -not $c) { $why = "Real's day page does not have this game"; "nolist" } elseif ($read) { $why = "its Polls window was read to the end and has $(if ($pre) { "only $pre" } else { 'no' }) pre-game player poll$(if ($pre -ne 1) { 's' }), where this kind of game normally has $u"; if ($pre) { "part" } else { "missing" } }
         elseif ($tries) { $why = "the page was opened but not read to the end$(if ($x.w) { ": $($x.w)" })"; if ($pre) { "part" } else { "failed" } } else { $why = if ($List) { "the reader never opened this game" } else { "Real's day page was not read" }; if ($pre) { "part" } else { "missing" } } }
       elseif ($x -and $tries -and -not $read) { $why = "the page was opened but not read to the end$(if ($x.w) { ": $($x.w)" })"; "failed" }
-      elseif ($open) { $why = "$open of $midN player polls posted during the game have no results yet"; "question" }
+      elseif ($open -and $cfg.midgame) { $why = "$open of $midN player polls posted during the game have no results yet"; "question" }
       elseif ($pre -or $midN) { "ok" } elseif ($read) { "none" }
       elseif ($List -and -not $c) { $why = "Real's day page does not have this game"; "nolist" } elseif (-not $isOld -and -not $List) { "wait" } else { "notusual" }
     if ($u -and $st -ne "nolist") { $want += $u; $usualGames++; if ($pre -ge $u) { $full++ } elseif ($st -eq "wait") { $wait++ } }

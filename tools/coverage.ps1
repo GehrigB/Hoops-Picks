@@ -8,11 +8,11 @@
 #         data/coverage/scans-<month>.json what the readers saw (tools/save_scans.ps1): lists (Real's day pages) and games (their Polls windows)
 #         data/polls/<day>.json, data/dstats_X.json   the saved polls
 # A game's state:
-#   ok        every poll Real normally posts is saved, and nothing seen in its Polls window is without results
+#   ok        every poll Real normally posts is saved, and its Polls window was not left half read
 #   none      its Polls window was read to the end: Real posted no player poll. Not a gap
 #   notusual  not opened. Real does not post player polls for this kind of game, and that day's count adds up. Not checked one by one
 #   nolist    finished, but Real's day page does not have the game: there is no page to read
-#   question  a player poll posted during the game is saved without its results
+#   question  only when config.json says midgame: a player poll posted during the game is saved without its results
 #   part      fewer pre-game polls than usual        missing   none of the usual polls
 #   failed    the page was opened but not read to the end
 #   wait      finished less than waitHours ago: the next read has not been
