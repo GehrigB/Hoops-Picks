@@ -1,0 +1,9 @@
+[
+{"at":"2026-12-27","days":"Dec 20","n":90,"what":"pre-game polls","why":"The whole day was skipped: the morning task only noticed a missed day when its daily polls were missing too."},
+{"at":"2026-12-28","days":"Dec 14 to 19","n":276,"what":"pre-game polls","why":"In-game polls had not been collected yet on those days."},
+{"at":"2026-12-28","days":"Dec 20 to 25","n":10,"what":"pre-game polls","why":"Real's poll number did not show at the first click, or the poll was taken for one posted during the game."},
+{"at":"2026-12-29","days":"Dec 1 to 13","n":885,"what":"pre-game polls","why":"Those days had never been read."},
+{"at":"2026-12-29","days":"Dec 1 to 13","n":195,"what":"daily polls","why":"Those days had never been read."},
+{"at":"2026-12-29","days":"Dec 15 to 19","n":16,"what":"daily polls","why":"Real titles some day pages \"Page Not Found\" although they hold polls, and a sport that was missed was only looked for one day back."},
+{"at":"2026-12-29","days":"Dec 17 to 19","n":3,"what":"pre-game polls","why":"One sat above other polls in the list, and only the end of the list was read. Two were in small-school games that were not opened."}
+]

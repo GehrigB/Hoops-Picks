@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Poll coverage · Hardwood Picks</title>
+<link rel="icon" href="ui/icon.svg"><link rel="stylesheet" href="ui/style.css">
+<style>
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}main{max-width:960px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:26px;margin:10px 0 4px}h2{font-size:18px;margin:28px 0 6px}p{margin:6px 0}.m{color:var(--mute);font-size:13px}a{color:var(--acc)}
+.f{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0 6px}.f label{font-size:13px;color:var(--mute);min-width:0}.f .full{grid-column:1/-1}
+.f select,.f input{display:block;box-sizing:border-box;width:100%;min-height:44px;margin-top:2px;font:inherit;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.t{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}.t div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}.t b{display:block;font-size:22px;line-height:1.25}.t span{font-size:13px;color:var(--mute)}
+@media(max-width:640px){.f,.t{grid-template-columns:1fr 1fr}}
+.tb{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin:6px 0}th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:500;font-size:12px}.l{text-align:left}
+.g{border-bottom:1px solid var(--line);padding:9px 0}.g b{overflow-wrap:anywhere}.st{font-size:13px;font-weight:600}.good{color:var(--good)}.badc{color:var(--bad)}.warnc{color:var(--warn)}
+.al{border:1px solid var(--warn);border-radius:10px;padding:8px 14px;margin:12px 0}.al ul{margin:4px 0;padding-left:20px}
+#more{font:inherit;min-height:44px;padding:8px 18px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;margin-top:12px}
+</style></head><body><main><p><a href="index.html">← Back to the picks</a> · <a href="polls.html">All Real polls</a></p><h1>Poll coverage</h1><p class="m" id="up" role="status">Loading…</p><div id="al"></div>
+<div class="f"><label class="full">Team or player <input id="q" type="search" autocomplete="off" placeholder="For example Duke or Wembanyama"></label>
+<label>Sport <select id="s"></select></label><label>League <select id="l"></select></label><label>Day <select id="d"></select></label><label>Status <select id="t"></select></label></div>
+<div id="sum"></div><h2>Games</h2><p class="m" id="n" role="status"></p><div id="out"></div><button id="more" type="button" hidden>Show more</button><div id="rec"></div>
+<details style="margin-top:24px"><summary>How this is counted</summary><ul class="m">
+<li>Finished games come from ESPN's scoreboards. They are compared with Real's own day pages and with the polls that are saved here.</li>
+<li>Real does not post player polls for every game. Before a game it normally posts one for NBA, NHL and major-conference men's college games, two for NFL and soccer, and three for college football. Most sports also get one extra poll a day, on any game.</li>
+<li>FA Cup and women's college games that were opened had none. Coverage is counted only over games that should have polls.</li>
+<li>For games that were not opened, the day's total is the check: when the polls saved are as many as the day's games add up to, nothing was passed over in the kinds of games Real normally covers.</li>
+<li>A poll that was not read is shown as missing. Nothing is filled in.</li></ul></details></main>
+<script>
+const $=i=>document.getElementById(i),E=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])),N=x=>Number(x||0).toLocaleString("en-US"),nz=s=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’‘]/g,"'").toLowerCase();
+try{const t=(JSON.parse(localStorage.getItem("hp-ui-prefs"))||{}).theme||"dark";if(t!=="system")document.documentElement.dataset.theme=t}catch(e){}
+const day=d=>new Date(d+"T12:00:00").toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"});
+const SP={nba:"NBA",nhl:"NHL",nfl:"NFL",cfb:"College football",cbb:"Men's college basketball",wcbb:"Women's college basketball",fc:"Soccer"},OR=Object.keys(SP);
+const ST={ok:["Complete","good"],question:["Mid-game results missing","warnc"],part:["Some polls missing","badc"],missing:["Polls missing","badc"],failed:["Could not be read","badc"],none:["Checked: Real posted no player polls",""],notusual:["Not opened: Real normally has no player polls here",""],nolist:["Not on Real",""],wait:["Waiting for the next read",""]};
+let R=[],D=[],IX,list=[],shown=0,run=0;const PD={};
+const pct=(a,b)=>b?(a===b?"100%":Math.min(99.9,100*a/b).toFixed(1)+"%"):"–",sum=(a,f)=>a.reduce((n,x)=>n+(+f(x)||0),0);
+const T=(h,r)=>`<div class="tb"><table><thead><tr>${h.map((x,i)=>`<th${i?"":' class="l"'}>${x}</th>`).join("")}</tr></thead><tbody>${r.map(x=>`<tr>${x.map((y,i)=>`<td${i?"":' class="l"'}>${y}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+const opt=(el,a,v)=>{el.innerHTML=a.map(([k,t])=>`<option value="${E(k)}">${E(t)}</option>`).join("");el.value=a.some(x=>x[0]===v)?v:a[0][0]};
+const should=x=>x.u>0&&x.s!=="nolist"&&x.s!=="wait",full=x=>should(x)&&x.p>=x.u,row=(nm,a)=>{const s=a.filter(should);return[E(nm),N(a.length),N(a.filter(x=>x.p||x.m).length),N(s.length),pct(s.filter(full).length,s.length),sum(a,x=>x.m)?pct(sum(a,x=>x.r),sum(a,x=>x.m)):"–",N(a.filter(x=>x.s==="none").length),N(a.filter(x=>x.s==="notusual").length),N(a.filter(x=>x.s==="nolist").length)]};
+const HEAD=["","Finished games","With player polls","Should have polls","Pre-game polls saved","Mid-game results saved","Opened, none posted","Not opened","Not on Real"];
+const by=(a,f)=>{const m=new Map();a.forEach(x=>{const k=f(x);m.has(k)?m.get(k).push(x):m.set(k,[x])});return[...m]};
+// a player is looked up in the saved polls of the chosen days
+const polls=d=>PD[d]=PD[d]||fetch(`data/polls/${d}.json`).then(r=>r.ok?r.json():{polls:[]}).then(j=>j.polls.filter(p=>p.t==="pre"||p.t==="mid").map(p=>({u:p.u,k:p.a.map(a=>nz(a[0]))}))).catch(()=>{delete PD[d];return[]});
+async function go(){const me=++run,s=$("s").value,l=$("l").value,d=$("d").value,t=$("t").value,w=nz($("q").value).split(/\s+/).filter(Boolean);
+ let a=R.filter(x=>(s==="all"||x.sp===s)&&(l==="all"||x.l===l)&&(d==="all"||x.d===d));let who=0;
+ if(w.length){const team=a.filter(x=>w.every(y=>x.k.includes(y))),ds=[...new Set(a.map(x=>x.d))];$("n").textContent="Looking through the polls…";const P=new Set();await Promise.all(ds.map(async z=>(await polls(z)).forEach(p=>{if(p.k.some(n=>w.every(y=>n.includes(y))))P.add(z+p.u)})));if(me!==run)return;a=a.filter(x=>team.includes(x)||(x.c&&P.has(x.d+x.c)));who=a.length-team.length}
+ const sh=a.filter(should),days=D.filter(x=>(s==="all"||x.sp===s)&&(d==="all"||x.d===d)),miss=sum(sh,x=>Math.max(0,x.u-x.p)),q=sum(a,x=>x.m-x.r),tile=(v,x)=>`<div><b>${v}</b><span>${x}</span></div>`;
+ const plain=l==="all"&&!w.length,extra=plain?sum(days.filter(x=>x.state==="short"),x=>Math.max(0,x.need-x.got))-miss:0,gone=miss+Math.max(0,extra);
+ $("sum").innerHTML=`<div class="t">${tile(N(a.length),"finished games")}${tile(N(a.filter(x=>x.p||x.m).length),"with player polls")}${tile(N(a.filter(x=>!x.p&&!x.m).length),"without player polls")}${tile(N(a.filter(x=>/^(question|part)$/.test(x.s)).length),"with incomplete polls")}${tile(pct(sh.filter(full).length,sh.length),"of games that should have pre-game polls have them all")}${tile(N(gone),"pre-game polls missing")}${tile(N(q),"mid-game polls without results")}${tile(N(a.filter(x=>x.s==="failed").length),"pages that could not be read")}</div>`
+ +(d==="all"?"":"")+`<h2>By sport</h2>${T(["Sport",...HEAD.slice(1)],by(a,x=>x.sp).sort((x,y)=>OR.indexOf(x[0])-OR.indexOf(y[0])).map(([k,v])=>row(SP[k],v)))}`+(a.some(x=>x.sp==="fc")?`<h2>By league</h2>${T(["League",...HEAD.slice(1)],by(a.filter(x=>x.sp==="fc"),x=>x.l).sort().map(([k,v])=>row(k,v)))}`:"")
+ +(d==="all"?`<details${a.length<400?" open":""}><summary style="margin-top:16px;cursor:pointer">By day</summary>${T(["Day",...HEAD.slice(1)],by(a,x=>x.d).sort((x,y)=>x[0]<y[0]?1:-1).map(([k,v])=>row(day(k),v)))}</details>`:"")
+ +(plain?`<h2>Daily polls</h2><p class="m">Real's daily "Player stat picks" post, one a day for most sports.</p>${T(["Sport","Days with games","Days with a post","Posts saved","Days not read"],by(days.filter(x=>x.fin),x=>x.sp).sort((x,y)=>OR.indexOf(x[0])-OR.indexOf(y[0])).map(([k,v])=>[SP[k],N(v.length),N(v.filter(x=>/ok|missing/.test(x.dstate)).length),N(v.filter(x=>x.dstate==="ok").length),N(v.filter(x=>/unread|wait/.test(x.dstate)).length)]))}`:"");
+ list=a.filter(x=>t==="all"||(t==="gap"?/^(question|part|missing|failed)$/.test(x.s):x.s===t)).sort((x,y)=>x.d<y.d?1:x.d>y.d?-1:0);shown=0;$("out").innerHTML="";
+ $("n").textContent=`${N(list.length)} game${list.length===1?"":"s"}${who?`, ${N(who)} because the player is in one of the polls`:""}${list.length?"":t==="gap"?": nothing is missing here":". Try another day, status or name"}.`;more()}
+function more(){$("out").insertAdjacentHTML("beforeend",list.slice(shown,shown+40).map(x=>{const s=ST[x.s]||[x.s,""];return `<div class="g"><b>${E(x.e)}</b> <span class="m">${E(x.l)}, ${day(x.d)}</span><br><span class="st ${s[1]}">${s[0]}</span> <span class="m">${x.p||x.u?`${x.p} pre-game${x.u?` of ${x.u} usual`:""}`:""}${x.m?`${x.p||x.u?", ":""}${x.r} of ${x.m} mid-game with results`:""}${x.n>1?`, opened ${x.n} times`:""}</span>${x.w?`<br><span class="m">${E(x.w[0].toUpperCase()+x.w.slice(1))}.</span>`:""}${x.c?` <a class="m" href="https://www.realapp.com/${E(x.c)}" target="_blank" rel="noopener">Open on Real</a>`:""}</div>`}).join(""));shown=Math.min(shown+40,list.length);$("more").hidden=shown>=list.length}
+$("more").onclick=more;let tm;$("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(go,300)};
+const leagues=()=>opt($("l"),[["all","All leagues"],...[...new Set(R.filter(x=>$("s").value==="all"||x.sp===$("s").value).map(x=>x.l))].sort().map(x=>[x,x])],$("l").value);
+$("s").onchange=()=>{leagues();go()};for(const i of ["l","d","t"])$(i).onchange=go;
+const J=u=>fetch(u,{cache:"no-cache"}).then(r=>{if(!r.ok)throw 0;return r.json()});
+(async()=>{IX=await J("data/coverage/index.json");const M=await Promise.all(IX.months.map(m=>J(`data/coverage/${m}.json`)));M.forEach(m=>{R.push(...m.rows);D.push(...m.days)});R.forEach(x=>x.k=nz(x.e+" "+x.a));
+ const ds=[...new Set(R.map(x=>x.d))].sort().reverse();$("up").textContent=`${day(ds[ds.length-1])} to ${day(ds[0])}. Checked ${new Date(IX.updated).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}.`;
+ $("al").innerHTML=IX.alerts.length?`<div class="al"><b>${IX.alerts.length} thing${IX.alerts.length>1?"s":""} to look at</b><ul>${IX.alerts.slice(0,12).map(a=>`<li>${E(SP[a.sp])}, ${day(a.d)}: ${E(a.w)}</li>`).join("")}</ul>${IX.alerts.length>12?`<p class="m">And ${IX.alerts.length-12} more.</p>`:""}</div>`:"";
+ opt($("s"),[["all","All sports"],...Object.entries(SP).filter(([k])=>R.some(x=>x.sp===k))]);leagues();opt($("d"),[["all","All days"],...ds.map(x=>[x,day(x)])]);opt($("t"),[["gap","Anything missing"],["all","All games"],...Object.entries(ST).map(([k,v])=>[k,v[0]])]);await go();
+ const rec=await J("data/coverage/recovered.json").catch(()=>[]);if(rec.length)$("rec").innerHTML=`<h2>Polls recovered</h2><p>${N(sum(rec,x=>x.n))} polls were collected later, after they had been missed.</p>${rec.slice().reverse().map(x=>`<div class="g"><b>${N(x.n)} ${E(x.what)}</b> <span class="m">${E(x.days)}, recovered ${day(x.at)}</span><br><span class="m">${E(x.why)}</span></div>`).join("")}`})().catch(()=>$("up").textContent="The coverage could not be loaded. Check your connection and reload the page.");
+</script></body></html>

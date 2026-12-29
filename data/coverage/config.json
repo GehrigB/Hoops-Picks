@@ -1,0 +1,18 @@
+{
+  "about": "What Real normally posts, and when to stop looking. tools/coverage.ps1 reads this. usual = pre-game player polls per finished game; extra = one more per day somewhere (Game of the day). Checked against every game of December 1-28, 2026.",
+  "sports": {
+    "nba": { "usual": 1, "extra": 1 },
+    "nhl": { "usual": 1, "extra": 1 },
+    "nfl": { "usual": 2, "extra": 1 },
+    "cfb": { "usual": 3, "extra": 0 },
+    "cbb": { "usual": 0, "extra": 1, "conf": { "2": 1, "4": 1, "7": 1, "8": 1, "21": 1, "23": 1 } },
+    "wcbb": { "usual": 0, "extra": 0 },
+    "fc": { "usual": 2, "extra": 0, "leagues": { "3918": 0 } }
+  },
+  "waitHours": 36,
+  "retryHours": [0, 12, 24, 48],
+  "maxTries": 4,
+  "giveUpDays": 10,
+  "dropBelow": 0.9,
+  "queueMax": 150
+}

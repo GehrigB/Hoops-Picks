@@ -1,6 +1,6 @@
 # Used by save_results.ps1 and save_daily.ps1: adds the player polls they save to data/polls/<day>.json and index.json, which polls.html ("All Real polls") shows.
 # Add-PollDays takes the polls and returns the files it changed. A poll is:
-#   @{ d = "2026-12-29"; sp = "nba"; t = "pre" (in a game) or "day" (daily post); q = title; id = poll id or $null; e = the game page's title; u = the page's code; a = rows }
+#   @{ d = "2026-12-29"; sp = "nba"; t = "pre" (in a game), "mid" (posted during the game) or "day" (daily post); q = title; id = poll id or $null; e = the game page's title; u = the page's code; a = rows }
 # with rows (, @(player, place, votes or $null [, hit 1/0])), the "No one" row left in when it is known.
 # A poll that is there already is only replaced by a longer list, so the December 1-28 scan stays as it is.
 $PollSport = @{ nba = @("Basketball", "NBA"); nhl = @("Hockey", "NHL"); nfl = @("Football", "NFL"); cfb = @("Football", "College football"); ncaaf = @("Football", "College football")
@@ -50,6 +50,8 @@ function Add-PollDays([object[]]$New, [string]$Root) {
       $sp = $PollSport[[string]$p.sp]; if (-not $sp -or -not @($p.a).Count) { continue }
       $u = ([string]$p.u) -replace '^https?://[^/]+', '' -replace '^/', ''; $at = -1
       for ($i = 0; $i -lt $list.Count; $i++) { $o = $list[$i]; if ($(if ($p.id) { "$($o.id)" -eq "$($p.id)" } else { $o.t -eq $p.t -and $o.u -ceq $u -and $o.q -ceq $p.q })) { $at = $i; break } }
+      # a poll posted during the game that was saved as a question only has no number yet: the same question in the same game is that poll
+      if ($at -lt 0 -and $p.t -eq "mid") { for ($i = 0; $i -lt $list.Count; $i++) { $o = $list[$i]; if ($o.t -eq "mid" -and -not $o.id -and -not @($o.a).Count -and $o.u -ceq $u -and $o.q -ceq $p.q) { $at = $i; if ($o.e) { $p.e = $o.e }; break } } }
       if ($at -ge 0 -and @($list[$at].a).Count -ge @($p.a).Count) { continue }
       $e = if ($p.t -eq "day") { "Daily player stat picks" } else { ([string]$p.e) -replace ' (Final Score|Box Score|Match Stats).*$', '' }
       if (-not $e) { $e = "Game not recorded" }
@@ -72,3 +74,11 @@ function Add-PollDays([object[]]$New, [string]$Root) {
   if ($changed.Count) { $changed += $ixf }
   $changed
 }
+
+# Notes polls that were collected late, for the recovery page (coverage.html): data/coverage/recovered.json, one line per run, days and kind of poll
+function Add-Recovered([object[]]$Late, [string]$Root, [string]$What, [string]$Why) {
+  $f = Join-Path $Root "data/coverage/recovered.json"; if (-not $Late.Count -or -not (Test-Path $f)) { return }
+  $u8 = New-Object System.Text.UTF8Encoding($false); $L = New-Object Collections.ArrayList; foreach ($x in ([IO.File]::ReadAllText($f, $u8) | ConvertFrom-Json)) { [void]$L.Add($x) }
+  $ds = @($Late | Sort-Object -Unique); $inv = [Globalization.CultureInfo]::InvariantCulture; $a = ([DateTime]$ds[0]).ToString("MMM d", $inv); $b = ([DateTime]$ds[-1]).ToString("MMM d", $inv)
+  [void]$L.Add([pscustomobject][ordered]@{ at = (Get-Date).ToString("yyyy-MM-dd"); days = $(if ($a -eq $b) { $a } else { "$a to $b" }); n = $Late.Count; what = $What; why = $Why })
+  [IO.File]::WriteAllText($f, "[`n" + (@($L | ForEach-Object { $_ | ConvertTo-Json -Compress }) -join ",`n") + "`n]`n", $u8); $f }

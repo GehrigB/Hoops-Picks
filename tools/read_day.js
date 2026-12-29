@@ -18,7 +18,8 @@
   // a game's address is one short code; its tile holds two teams and a status, which plays and posts do not
   const games = () => { const m = new Map();
     document.querySelectorAll('a[href]').forEach(a => { const p = new URL(a.href, location.href).pathname, t = T(a).replace(/\s*\n\s*/g, ' | '); if (!/^\/[A-Za-z0-9]{8,16}$/.test(p) || !t || t.length > 160 || /^([A-Z]{1,5} \| )?\d+\s*-\s*\d+ \||^[A-Z]\.[^|]*\||·/.test(t)) return;   // plays start with "24-17", players with "J. Name"
-      const st = DONE.test(t) ? 'done' : PRE.test(t) ? 'pre' : LIVE.test(t) ? 'live' : '?'; if (st === '?' && t.split(' | ').length < 4) return; if (!m.has(p)) m.set(p, { p, t, st }) });
+      const st = DONE.test(t) ? 'done' : PRE.test(t) ? 'pre' : LIVE.test(t) ? 'live' : '?'; if (st === '?' && t.split(' | ').length < 4) return; if (st === '?' && /\| (goals?|ast|sot|xG|pts|reb|yds?|td|sv|hits?|sog)\b/i.test(t)) return;   // a player with his statistics
+      if (!m.has(p)) m.set(p, { p, t, st }) });
     return [...m.values()] };
   const posts = () => { const h = leaves(/^Posts$/)[0]; if (!h) return null; let b = h; while (b && T(b).split('\n').length < 3) b = b.parentElement;
     if (!b) return null; const L = T(b).split('\n').map(x => x.trim()), i = L.indexOf('Posts'), out = []; for (const x of L.slice(i + 1)) { if (/^(Top plays|View more|Power ranking|Top [A-Z]|Games)/.test(x)) break; if (!/^[\d.,]+k?$|^\d+[smhdwy]$|^now$/i.test(x) && x) out.push(x) } return out };

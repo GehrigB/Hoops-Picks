@@ -6,7 +6,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans
 h1{font-size:26px;margin:10px 0 4px}h2{font-size:18px;margin:28px 0 6px}p{margin:6px 0}.m{color:var(--mute);font-size:13px}a{color:var(--acc)}
 .w{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin:6px 0}th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:500;font-size:12px}.l{text-align:left}
 select{font:inherit;font-size:16px;min-height:44px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}button{font:inherit;min-height:44px;padding:8px 18px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
-</style></head><body><main><p><a href="index.html">← Back to the picks</a> · <a href="polls.html">All Real polls</a></p><h1>Who really played</h1><p class="m" id="up">Loading…</p><div id="out"></div></main>
+</style></head><body><main><p><a href="index.html">← Back to the picks</a> · <a href="coverage.html">Poll coverage</a> · <a href="polls.html">All Real polls</a></p><h1>Who really played</h1><p class="m" id="up">Loading…</p><div id="out"></div></main>
 <script>
 const $=i=>document.getElementById(i),E=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])),N=x=>Number(x||0).toLocaleString("en-US");
 try{const t=(JSON.parse(localStorage.getItem("hp-ui-prefs"))||{}).theme||"dark";if(t!=="system")document.documentElement.dataset.theme=t}catch(e){}
