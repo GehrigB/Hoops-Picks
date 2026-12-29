@@ -5,6 +5,8 @@
      verified   Real's finished list has the player, for the same stat and the same line, and the projection was saved before the day's first game
      unlisted   the list is finished but nobody picked him: he has no place, so he is counted apart and never as right
      pending    Real's list has not been read yet (up to a week)
+     missed     he is not verified to have played that day (data/participation, tools/verify_polls.ps1): his place says how people voted, not how good the
+                projection for a game he plays is, so it is counted apart
      not usable saved after the first game, another line than Real's, no projection, or a list that was never read */
 (function (root) {
   "use strict";
@@ -12,7 +14,7 @@
   const SF = lg => lg === "m" ? "" : "_" + lg;
   // the projection's own changes, by when they went live. From v149 on the saved file names its version itself (v)
   const VERS = [["v108", "2026-12-21T00:00:00Z", "First learned projection"], ["v127", "2026-12-27T17:30:25Z", "Crowding, football and soccer learn too"], ["v132", "2026-12-28T22:07:47Z", "NBA: size of the night"],
-    ["v134", "2026-12-28T23:12:55Z", "Deep places pulled in"], ["v149", null, "NBA and NHL: unlisted players count less"]];
+    ["v134", "2026-12-28T23:12:55Z", "Deep places pulled in"], ["v149", null, "NBA and NHL: unlisted players count less"], ["v152", null, "Only players verified to have played count"]];
   const versOf = T => { if (T.v) return T.v; let v = VERS[0][0]; VERS.forEach(x => { if (x[1] && T.at >= x[1].slice(0, 19)) v = x[0] }); return v };
   // ---- names: the same letters; else the same without Jr. or III; else the same start of the first name and the same last name, when only one fits
   const LET = { "ø": "o", "ł": "l", "đ": "d", "ð": "d", "ı": "i", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th" }, SFX = /[\s,]+(jr|sr|ii|iii|iv|v)\.?$/i;
@@ -44,8 +46,10 @@
   const table = (R, f) => Object.entries(group(R, f)).map(([k, a]) => Object.assign({ k }, stats(a)));
   const addDay = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 
+  // was he verified to have played? e: the poll's entry in data/participation/X.json; no entry means it was not checked
+  const played = (e, n) => { if (!e || !e.ok) return false; if (!e.k) Object.defineProperty(e, "k", { value: new Set(Object.keys(e.x || {}).map(key)) }); return !e.k.has(key(n)) };
   // one sport's daily polls -> rows and what happened to each poll
-  function daily(lg, tracks, D) {
+  function daily(lg, tracks, D, W) {
     const rows = [], polls = [], today = new Date().toISOString().slice(0, 10);
     tracks.forEach(T => { const v = versOf(T), first = Math.min(...T.games.map(g => Date.parse(g.s))), late = T.late || Date.parse(T.at) >= first, day = (D.days || {})[T.day];
       T.polls.forEach(po => {
@@ -56,18 +60,18 @@
         const order = C.slice().sort((a, b) => b[3] - a[3]);
         C.forEach((r, i) => { if (r[9] == null) { q.np++; return } if (why) return;
           const m = P ? find(r[0]) : null, ac = m ? m[0] : r[13] != null ? r[13] : null;   // the page's own match is the fallback (soccer nicknames)
-          const o = { d: T.day, lg, stat: po.stat, name: r[0], pr: Math.max(1, r[9]), ac, sd: po.sd || null, v, spot: i + 1, p: r[3], src: r[6], sat: r.length > 12 && r[12] === null, gone: order.indexOf(r) + 1, poll: lg + T.day + po.stat };
+          const o = { d: T.day, lg, stat: po.stat, name: r[0], pr: Math.max(1, r[9]), ac, sd: po.sd || null, v, spot: i + 1, p: r[3], src: r[6], sat: m ? !played((W.daily || {})[T.day + "|" + P.t], m[1]) : r.length > 12 && r[12] === null, gone: order.indexOf(r) + 1, poll: lg + T.day + po.stat };
           if (ac == null) q.un++; else q.ver++; rows.push(o) });
         polls.push(q);
       }) });
     return { rows, polls };
   }
   // the player polls inside a game: the page guesses what a hit would pay (10 karma a place, up to 100), so its place is a guess from 1 to 10, where 10 is "10th or later"
-  function ingame(lg, log, res) {
-    const rows = [], c = { n: 0, ver: 0, un: 0, late: 0, pending: 0, noresult: 0 }, now = Date.now();
+  function ingame(lg, log, res, W) {
+    const rows = [], c = { n: 0, ver: 0, un: 0, out: 0, late: 0, pending: 0, noresult: 0 }, now = Date.now();
     Object.values(log).forEach(e => { if (!/^(player|pgoal|passist)$/.test(e.kind) || e.ds || !e.pollId || !(e.pts > 0)) return; const st = Date.parse(e.start); if (st > now) return; c.n++;
       if (e.ts > st) { c.late++; return } const P = (res.polls || {})[String(e.pollId)]; if (!P) { c[now - st < 7 * 864e5 ? "pending" : "noresult"]++; return }
-      const m = finder(P.r, x => x.n, [])(e.name); if (!m) { c.un++; return } c.ver++;
+      const m = finder(P.r, x => x.n, [])(e.name); if (!m) { c.un++; return } if (!played((W.polls || {})[String(e.pollId)], m.n)) { c.out++; return } c.ver++;
       rows.push({ d: P.d, lg, stat: e.kind === "pgoal" ? "Anytime goal" : e.kind === "passist" ? "Anytime assist" : e.stat, name: e.name, pr: Math.max(1, Math.min(10, e.pts / 10)), ac: Math.min(10, m.p) }) });
     return { rows, c };
   }
@@ -84,12 +88,12 @@
   }
   function build(src) {
     let rows = [], polls = []; const ing = [], ingC = {}, reader = { lists: 0, rows: 0, bad: 0 };
-    Object.keys(LGS).forEach(lg => { const s = src[lg]; if (!s) return; const a = daily(lg, s.tracks, s.dstats || {}); rows = rows.concat(a.rows); polls = polls.concat(a.polls);
-      const b = ingame(lg, s.plog || {}, s.results || {}); ing.push(...b.rows); ingC[lg] = b.c;
+    Object.keys(LGS).forEach(lg => { const s = src[lg]; if (!s) return; const a = daily(lg, s.tracks, s.dstats || {}, s.part || {}); rows = rows.concat(a.rows); polls = polls.concat(a.polls);
+      const b = ingame(lg, s.plog || {}, s.results || {}, s.part || {}); ing.push(...b.rows); ingC[lg] = b.c;
       // the readers' lists themselves: a place must be 1 + the number of players with more votes (1 more where Real's "No one" row was left out)
       Object.values((s.dstats || {}).days || {}).forEach(D => (D.polls || []).forEach(P => { reader.lists++; reader.rows += P.r.length; let b = 0; P.r.forEach(x => { const g = x[0] - 1 - P.r.filter(y => y[2] > x[2]).length; if (g < 0 || g > 1) b = 1 }); reader.bad += b })) });
-    const V = rows.filter(r => r.ac != null), U = rows.filter(r => r.ac == null), top = V.filter(r => r.spot <= 8), cnt = f => sum(polls.filter(f).map(p => p.n - p.np)), days = [...new Set(V.map(r => r.d))].sort();
-    const totals = { saved: sum(polls.map(p => p.n)), verified: V.length, unlisted: U.length, pending: cnt(p => p.why === "pending"), late: cnt(p => p.why === "late"), line: cnt(p => p.why === "line"), noresult: cnt(p => p.why === "noresult"), noproj: sum(polls.map(p => p.np)), polls: polls.filter(p => !p.why).length, days: days.length };
+    const VA = rows.filter(r => r.ac != null); rows = rows.filter(r => !r.sat); const V = rows.filter(r => r.ac != null), U = rows.filter(r => r.ac == null), top = V.filter(r => r.spot <= 8), cnt = f => sum(polls.filter(f).map(p => p.n - p.np)), days = [...new Set(V.map(r => r.d))].sort();
+    const totals = { saved: sum(polls.map(p => p.n)), verified: V.length, missed: VA.length - V.length, unlisted: U.length, pending: cnt(p => p.why === "pending"), late: cnt(p => p.why === "late"), line: cnt(p => p.why === "line"), noresult: cnt(p => p.why === "noresult"), noproj: sum(polls.map(p => p.np)), polls: polls.filter(p => !p.why).length, days: days.length };
     // a simple guess to beat: everyone in the order of his chance to hit (1st likeliest = 1st place)
     const simple = V.map(r => ({ pr: r.gone, ac: r.ac }));
     const cat = table(V, r => r.lg + "|" + r.stat).map(x => { const g = V.filter(r => r.lg + "|" + r.stat === x.k); return Object.assign(x, { days: new Set(g.map(r => r.d)).size }) });
@@ -107,7 +111,7 @@
     // the same player in the same stat on different days: does the projection move the way his real place moves?
     let mv = 0, ok = 0; Object.values(group(V, r => r.lg + r.stat + key(r.name))).forEach(a => { a.sort((x, y) => x.d < y.d ? -1 : 1); for (let i = 1; i < a.length; i++) { const p = Math.log(a[i].pr / a[i - 1].pr), q = Math.log(a[i].ac / a[i - 1].ac); if (Math.abs(q) < .1 || Math.abs(p) < .01) continue; mv++; if (p * q > 0) ok++ } });
     return { updated: new Date().toISOString(), rules: 1, totals, reader, all: stats(V), unlistedLast: stats(rows.map(r => ({ pr: r.pr, ac: r.ac != null ? r.ac : (polls.find(p => p.lg + p.d + p.stat === r.poll) || {}).list + 1 })).filter(r => isFinite(r.ac))), shown: stats(top), first: stats(V.filter(r => r.spot === 1)), simple: stats(simple),
-      sport: table(V, r => r.lg), shownSport: table(top, r => r.lg), cat, depth: table(V, depth), src: table(V, r => r.src === 0 ? "his own games" : r.src === 3 ? "Real's past polls" : "sportsbook lines"), sat: table(V, r => r.sat ? "did not play" : "played"),
+      sport: table(V, r => r.lg), shownSport: table(top, r => r.lg), cat, depth: table(V, depth), src: table(V, r => r.src === 0 ? "his own games" : r.src === 3 ? "Real's past polls" : "sportsbook lines"), sat: table(VA, r => r.sat ? "did not play" : "played"),
       version: table(V, r => r.v + "|" + r.lg).map(x => Object.assign(x, { days: new Set(V.filter(r => r.v + "|" + r.lg === x.k).map(r => r.d)).size })), versions: VERS.map(v => [v[0], v[2]]), trend, forecast: forecast(rows), alerts, odd: odd.slice(0, 40).map(r => ({ d: r.d, lg: r.lg, stat: r.stat, name: r.name, pr: Math.round(r.pr), ac: r.ac })), oddN: odd.length,
       players: byP.filter(x => x.n >= 4).sort((a, b) => b.n - a.n || a.mae - b.mae).slice(0, 600).map(x => ({ lg: x.lg, name: x.name, n: x.n, mae: x.mae, w5: x.w5, f: x.f })), lean: lean.slice(0, 40).map(x => ({ lg: x.lg, name: x.name, n: x.n, f: x.f, mae: x.mae })), leanN: lean.length, playersN: byP.length, moves: { n: mv, ok },
       ingame: { all: stats(ing), sport: table(ing, r => r.lg), counts: ingC }, polls: polls.map(p => [p.d, p.lg, p.stat, p.k, p.v, p.n, p.ver, p.un, p.why || ""]) };
@@ -115,7 +119,7 @@
   root.HPAcc = { build, LGS, SF, statOf, finder, stats };
   if (typeof module !== "undefined" && typeof process !== "undefined" && require.main === module) {
     const fs = require("fs"), path = require("path"), dir = path.join(__dirname, "..", "data"), read = f => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), "utf8").replace(/^\uFEFF/, "")) } catch (e) { if (e.code === "ENOENT") return null; throw new Error(f + ": " + e.message) } }, src = {};
-    Object.keys(LGS).forEach(lg => { const d = path.join(dir, "track", lg); src[lg] = { tracks: fs.existsSync(d) ? fs.readdirSync(d).filter(f => /^\d{4}-\d\d-\d\d\.json$/.test(f)).sort().map(f => read("track/" + lg + "/" + f)) : [], dstats: read("dstats" + SF(lg) + ".json"), results: read("results" + SF(lg) + ".json"), plog: read("plog" + SF(lg) + ".json") } });
+    Object.keys(LGS).forEach(lg => { const d = path.join(dir, "track", lg); src[lg] = { tracks: fs.existsSync(d) ? fs.readdirSync(d).filter(f => /^\d{4}-\d\d-\d\d\.json$/.test(f)).sort().map(f => read("track/" + lg + "/" + f)) : [], dstats: read("dstats" + SF(lg) + ".json"), results: read("results" + SF(lg) + ".json"), part: read("participation/" + lg + ".json"), plog: read("plog" + SF(lg) + ".json") } });
     const o = build(src), was = read("accuracy.json"), core = x => JSON.stringify(Object.assign({}, x, { updated: 0 }));
     if (was && core(was) === core(o)) console.log("accuracy: nothing new"); else { fs.writeFileSync(path.join(dir, "accuracy.json"), JSON.stringify(o)); console.log("accuracy: " + o.totals.verified + " verified, " + o.totals.pending + " pending") }
     o.alerts.filter(a => a.s === "worse").forEach(a => console.log("::warning::" + LGS[a.lg] + " places are getting worse: off by a factor of " + a.now + ", was " + a.was));

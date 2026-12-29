@@ -114,7 +114,7 @@ async function tkLab(days){const old=(await tkGet("data/lab"+SF+".json"))||{poll
       Object.keys(KF).forEach(id=>{if(o.r[id])return;const t=kfTop(id,R,{sd:po.sd,mx:po.mx||plMax(po.stat),b},3),pay=r=>r.y?plPay(r.pl):0;o.r[id]=[t[0].name,t[0].p,t[0].y,t[0].pl,pay(t[0]),tkR(avg(t.map(pay)),10)];ch++})});
     if(add.length){past.push(...add);pd.add(T.day)}}
   out.b=fit();const gm=await tkGames(out,old);return ch||gm||JSON.stringify(old.b)!==JSON.stringify(out.b)||old.wait!==out.wait?out:null}
-async function tkMain(what){const files=[],log=[],today=dayKey(new Date()),dir="data/track/"+LG+"/",ready=()=>DST&&(LG==="f"?FCT&&Object.keys(FCG||{}).length:PRO?FRM&&ROS&&SCHED:byPlayer.size&&SCHED);
+async function tkMain(what){const files=[],log=[],today=dayKey(new Date()),dir="data/track/"+LG+"/",ready=()=>DST&&PART&&(LG==="f"?FCT&&Object.keys(FCG||{}).length:PRO?FRM&&ROS&&SCHED:byPlayer.size&&SCHED);
   for(let i=0;i<120&&!ready();i++)await new Promise(r=>setTimeout(r,500));await new Promise(r=>setTimeout(r,2500));
   if(!DST||!(LG==="f"?FCT:PRO?FRM:byPlayer.size))return {err:"the data did not load"};
   if(what!=="grade")try{TKIN=(await tkGet("data/track/_in.json"))||{};DSGC={};await dsGameCounts();const T=await tkRecord(today);if(T){files.push([dir+today+".json",T]);log.push("recorded "+T.polls.reduce((s,p)=>s+p.r.length,0)+" chances in "+T.polls.length+" polls"+(TKDK?", "+TKDK:"")+(T.late?" (polls already closed: later games only)":"")+(T.noinj?" (WITHOUT ESPN's injury list)":""))}else log.push("nothing new to record today")}catch(e){log.push("record failed: "+e.message)}
