@@ -20,15 +20,18 @@ foreach ($prop in $src.PSObject.Properties) {
   $rec = $prop.Value
   if (-not $suffix.ContainsKey($sp.ToLower()) -or $day -notmatch '^\d{4}-\d{2}-\d{2}$') { Write-Host "skip $($prop.Name)"; $skipped++; continue }
   $polls = @($rec.polls | Where-Object { $_ -match '^\d+\+ ' } | ForEach-Object { [string]$_ })
+  foreach ($t in @($rec.polls) + @($rec.odd)) { if ($t -and $t -notmatch '^\d+\+ ') { Write-Host "CHECK $($prop.Name): the page cannot use the poll '$t' yet" } }
   if ($polls.Count -eq 0) { $skipped++; continue }
   $f = Join-Path $root ("data\dlines" + $suffix[$sp.ToLower()] + ".json")
   if (-not $byFile.ContainsKey($f)) {
     $days = [ordered]@{}
     if (Test-Path $f) {
-      try { $db = [IO.File]::ReadAllText($f, $utf8) | ConvertFrom-Json; foreach ($d in $db.days.PSObject.Properties) { $days[$d.Name] = $d.Value } } catch {}
+      try { $db = [IO.File]::ReadAllText($f, $utf8) | ConvertFrom-Json; foreach ($d in $db.days.PSObject.Properties) { $days[$d.Name] = $d.Value } } catch { throw "$f cannot be read: nothing was saved, so its older days are not lost ($_)" }
     }
     $byFile[$f] = $days
   }
+  $was = if ($byFile[$f].Contains($day)) { $byFile[$f][$day] }
+  if ($was -and [string]$was.post -eq [string]$rec.post -and @($was.polls).Count -gt $polls.Count) { Write-Host "KEPT $($prop.Name): $(@($was.polls).Count) lines are saved, only $($polls.Count) were read this time"; continue }
   $byFile[$f][$day] = [ordered]@{ post = [string]$rec.post; polls = $polls; seen = (Get-Date).ToUniversalTime().ToString("o") }
   $added++
 }
