@@ -222,7 +222,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <textarea id="tpaste" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v140 (small-conference games no longer slip into the game list, postponed games no longer show as 0–0)</p>
+<p class="note" id="ver">Page version: v141 (hit chance in the game list, one odds credit count for all sports, a warning on old odds)</p>
 </main>
 
 <script>
@@ -460,6 +460,13 @@ const NOMIN=["n","l","c","h","f"].includes(LG),minOf=e=>NOMIN?0:(e.mn||0);
 // the biggest bet Real takes on a game poll: 100, and 200 on college football's bowl polls (seen Dec 26, 2026: a closed bowl poll's average bet was 149)
 const BMX=LG==="c"&&[11,0].includes(new Date().getMonth())?200:100;
 // Bet the most when it beats the smallest bet Real allows (a 0 bet wins 10 times the payout and loses nothing) and clears your bar
+// odds credits belong to the key, not to a sport, so every sport reads the one latest count. A low count from an earlier month no longer holds: credits start over each month
+function creditsSave(left){const n=parseFloat(left);if(isNaN(n))return;try{localStorage.setItem("hp-credits",JSON.stringify({left:n,ts:Date.now()}))}catch(e){}}
+function creditsNow(){try{const c=JSON.parse(localStorage.getItem("hp-credits")||"null");if(c&&typeof c.left==="number")return c;
+    let b=null;Object.keys(localStorage).filter(k=>/^hp-odds(-[a-z])?$/.test(k)).forEach(k=>{const j=JSON.parse(localStorage.getItem(k)||"null");if(j&&j.left!=null&&(!b||j.fetched>b.ts))b={left:parseFloat(j.left),ts:j.fetched}});return b}catch(e){return null}}
+const creditsLow=()=>{const c=creditsNow();return !!c&&c.left<40&&new Date(c.ts).toISOString().slice(0,7)===new Date().toISOString().slice(0,7)};   // keep a reserve of 40
+// sportsbook odds older than this no longer say Bet 100
+const OLDH=6,oldOdds=o=>!!o&&Date.now()-o.fetched>OLDH*36e5,oddsAge=o=>{const h=(Date.now()-o.fetched)/36e5;return h<72?Math.round(h)+" hours":Math.round(h/24)+" days"};
 const goBet=(p,o,mn)=>{if(mn==null)mn=MB;const m=payM(o),ev100=p*BMX*m-(1-p)*BMX,evMin=p*10*m-(1-p)*mn;return ev100>evMin&&p>=impl(betThr())};
 const fairAm=p=>{p=Math.min(.99,Math.max(.01,p));return p<0.5?Math.round(100*(1-p)/p):Math.round(-100*p/(1-p))};
 function renderPoll(r){
@@ -598,8 +605,8 @@ const ceCell=(lab,d,mn)=>`<br><small>Closing Edge: <b class="${d.max?"pos":"neg"
    Never shown as the site's pick: it is saved next to it (frozen at the start of the game) and scored each morning by tools/track.js */
 // game polls: the EV blend's and Closing Edge's chances averaged in log-odds, then whichever side and bet size earns the most karma on average.
 // side 1: away, over; side 2: home, under. o1, o2: Real's odds on each
-function gkGame(ps,o1,o2,mn){const P=ps.filter(p=>typeof p==="number"&&p>0&&p<1);if(!P.length)return {};
-  const p=1/(1+Math.exp(-P.reduce((a,x)=>a+Math.log(x/(1-x)),0)/P.length)),d=ceDecide({s1:p,s2:1-p,pu:0,sig:0},o1,o2,mn);
+function gkGame(ps,o1,o2,mn,old){const P=ps.filter(p=>typeof p==="number"&&p>0&&p<1);if(!P.length)return {};
+  const p=1/(1+Math.exp(-P.reduce((a,x)=>a+Math.log(x/(1-x)),0)/P.length)),d=ceDecide({s1:p,s2:1-p,pu:0,sig:old?1/0:0},o1,o2,mn);
   return {gs:d.side,gp:d.pw,gb:d.max,gao:d.side===1?o1:o2,gev:d.ev}}
 // player polls: go through the places each player could land in (10 karma a place, 100 from 10th on) and multiply prize by chance at each.
 // GK, from 179 polls of Dec 19 to 24, 2026: place = exp(a) x (rank by chance)^b, give or take sd; w: how many past polls that guess is worth;
@@ -795,7 +802,7 @@ function propAcc(j,KIND,W){const acc={};
 async function nbProps(){
   if(!PRO||!OKEY||!ODDS||!SCHED||!SCHED.games)return;
   const now=Date.now(),W=getW();
-  if(ODDS.left!=null&&parseFloat(ODDS.left)<40)return;   // keep a reserve of credits
+  if(creditsLow())return;   // keep a reserve of credits
   const want=g=>[...new Set(RL[g.id].pp.map(x=>x.stat))].filter(s=>NBMK[s]).sort();
   // load again after 3 hours, or sooner when Real has posted a poll on a stat that was not loaded yet
   const todo=SCHED.games.filter(g=>g.state==="pre"&&new Date(g.start).getTime()>now&&new Date(g.start).getTime()-now<30*36e5&&nbEvent(g)&&RL[g.id]&&RL[g.id].pp&&want(g).length&&
@@ -806,7 +813,7 @@ async function nbProps(){
     try{const r=await fetch(`https://api.the-odds-api.com/v4/sports/${PRO.odds}/events/${e.id}/odds?apiKey=${encodeURIComponent(OKEY)}&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=${stats.map(s=>NBMK[s]).join(",")}&oddsFormat=american`);
       if(r.status===401||r.status===429){$("ostat").textContent=r.status===401?"The service rejected that key.":"Out of credits or refreshing too fast.";break}
       if(!r.ok){fail++;continue}
-      left=r.headers.get("x-requests-remaining");cost+=parseFloat(r.headers.get("x-requests-last")||0);
+      left=r.headers.get("x-requests-remaining");creditsSave(left);cost+=parseFloat(r.headers.get("x-requests-last")||0);
       const j=await r.json(),acc=propAcc(j,NBKIND,W);
       NBP[g.id]={ts:Date.now(),stats:acc,asked:stats};got++}
     catch(x){fail++}
@@ -993,7 +1000,7 @@ async function dsProps(){
   if(LG==="f"){FCDSALL=true;try{await fcPlayerPrices()}catch(e){}return}
   if(!PRO||!OKEY||!ODDS||dsBusy)return;
   const now=Date.now(),W=getW(),want=[...new Set(dsPolls(dsDay()).map(p=>DSMK[p.stat]).filter(Boolean))].sort();if(!want.length)return;
-  if(ODDS.left!=null&&parseFloat(ODDS.left)<40)return;   // keep a reserve of credits
+  if(creditsLow())return;   // keep a reserve of credits
   Object.keys(DSPR).forEach(k=>{if(now-DSPR[k].ts>2*864e5)delete DSPR[k]});
   const day=dsGames(dsDay()).filter(x=>x.start>now&&x.g);
   if(day.some(x=>!dsEvent(x.g))&&(!DSEV||DSEV.sport!==PRO.odds||now-DSEV.ts>36e5)){   // the events list costs no credits
@@ -1010,7 +1017,7 @@ async function dsProps(){
     try{const r=await fetch(`https://api.the-odds-api.com/v4/sports/${PRO.odds}/events/${e.id}/odds?apiKey=${encodeURIComponent(OKEY)}&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=${want.join(",")}&oddsFormat=american`);
       if(r.status===401||r.status===429){$("ostat").textContent=r.status===401?"The service rejected that key.":"Out of credits or refreshing too fast.";break}
       if(!r.ok){fail++;continue}
-      left=r.headers.get("x-requests-remaining");cost+=parseFloat(r.headers.get("x-requests-last")||0);
+      left=r.headers.get("x-requests-remaining");creditsSave(left);cost+=parseFloat(r.headers.get("x-requests-last")||0);
       DSPR[x.id]={ts:Date.now(),asked:want,stats:propAcc(await r.json(),DSKIND,W)};if(Object.keys(DSPR[x.id].stats).length)got++;else none++}
     catch(z){fail++}
     if(left!=null&&parseFloat(left)<40)break;
@@ -1646,14 +1653,14 @@ function renderToday(){
       mbS=own("mbS")!=null?own("mbS"):rm("pidS")!=null?rm("pidS"):ov!=null?ov:((rw0&&rw0.winner&&spread===null)?10:0);
       mbT=own("mbT")!=null?own("mbT"):rm("pidT")!=null?rm("pidT"):ov!=null?ov:0;if(NOMIN)mbS=mbT=0;MB=mbS}
     const rodd=(k,test)=>{const rw0=!RLOFF&&RL[g.id],x=rw0&&rw0[k]&&RLMW[rw0[k]];const o=x&&x.o&&x.o.find(test);return o&&isFinite(o.o)?o.o:null};
-    const lg={sp:null,to:null};
+    const lg={sp:null,to:null},OLD=!!ol&&oldOdds(ODDS);let oldS=false;   // OLD: this game's sportsbook odds are too old to bet the most on
     const ac=a&&a.conf||null,hc=h&&h.conf||null;
     spl=`${esc(g.home.abbr)} ${inp("sppoll","line")}`+mini("spread","");
     if(spread!==null){
       const pa=blendAt("spread",ol,spread,sd);
       if(pa===null)sp='<small class="empty">needs odds</small>';
       else{const homeSide=pa<0.5,p=homeSide?1-pa:pa;best=Math.max(best,p);
-        const ao=rodd("pidS",o=>String(o.l).toUpperCase()===(homeSide?g.home.abbr:g.away.abbr).toUpperCase());mkS=goBet(p,ao,mbS);lbS=homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread);
+        const ao=rodd("pidS",o=>String(o.l).toUpperCase()===(homeSide?g.home.abbr:g.away.abbr).toUpperCase());mkS=!OLD&&goBet(p,ao,mbS);oldS=OLD;lbS=homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread);
         sp=blendCell(esc(homeSide?g.home.abbr+" "+sgn(spread):g.away.abbr+" "+sgn(-spread)),p,mkS,ao,mbS);
         lg.sp={bs:homeSide?"H":"A",bp:p,bb:mkS,ao}}
     }else{const rw=!RLOFF&&RL[g.id];
@@ -1664,12 +1671,12 @@ function renderToday(){
           const pB=blendML(ol);let homeF,p;
           if(pB!==null){const gH=goBet(pB,oH,mbS),gA=goBet(1-pB,oA,mbS),eH=pB*payM(oH)-(1-pB),eA=(1-pB)*payM(oA)-pB;homeF=gH!==gA?gH:eH>=eA;p=homeF?pB:1-pB}
           else{homeF=rw.pHome>=0.5;p=homeF?rw.pHome:1-rw.pHome}
-          const ao=homeF?oH:oA,go=goBet(p,ao,mbS);best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs:homeF?"H":"A",bp:p,bb:go,ao};
+          oldS=OLD&&pB!==null;const ao=homeF?oH:oA,go=!oldS&&goBet(p,ao,mbS);best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs:homeF?"H":"A",bp:p,bb:go,ao};
           sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · ${rw.even?"no odds, pays even money":"Real ML "+fmtO(ao)} · ${pB!==null?"books ":""}${(p*100).toFixed(1)}%<br>${go?"Bet "+BMX:"Bet "+MB} · a ${go&&rw.even?BMX:MB} bet wins ${((go&&rw.even?BMX:Math.max(MB,10))*payM(ao)).toFixed(rw.even?0:1)}</small>`}
         else{let pH=null,src="";const S2=wavg(ol,"spread"),M2=blendML(ol);   // Real has no moneyline yet: use the sportsbook blend, then the model
           if(M2!==null){pH=M2;src="books"}else if(S2!==null){pH=cdf(-S2/sd);src="books"}else if(m){pH=cdf(m.margin/sd);src="model"}else if(rw.even&&typeof g.spread==="number"){pH=cdf(-g.spread/sd);src="Real's spread"}
           if(pH===null)sp='<small class="empty">Winner poll (no lines yet)</small>';
-          else{const homeF=pH>=0.5,p=homeF?pH:1-pH,ao=null,go=goBet(p,ao,mbS);   // no Real moneyline yet, so no odds
+          else{const homeF=pH>=0.5,p=homeF?pH:1-pH,ao=null,go=!(oldS=OLD&&src==="books")&&goBet(p,ao,mbS);   // no Real moneyline yet, so no odds
 best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs:homeF?"H":"A",bp:p,bb:go,ao};
             sp=`<b class="${go?"pos":"neg"}">${esc(homeF?g.home.abbr:g.away.abbr)} to win</b><br><small>Winner poll · ${src} · ${fairAm(p)>0?"+":""}${fairAm(p)} · ${(p*100).toFixed(1)}%<br>${go?"Bet "+BMX:"Bet "+MB}</small>`}}
         spl+='<br><small class="empty">'+(rw.even?"Winner poll, no spread":"Winner poll for now")+'</small>'}
@@ -1679,33 +1686,35 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
       const po=blendAt("total",ol,total,ceSd("total"));
       if(po===null)tp='<small class="empty">needs odds</small>';
       else{const over=po>=0.5,p=over?po:1-po;best=Math.max(best,p);
-        const ao=rodd("pidT",o=>over?/over/i.test(o.l):/under/i.test(o.l));mkT=goBet(p,ao,mbT);lbT=(over?"Over ":"Under ")+total;
+        const ao=rodd("pidT",o=>over?/over/i.test(o.l):/under/i.test(o.l));mkT=!OLD&&goBet(p,ao,mbT);lbT=(over?"Over ":"Under ")+total;
         tp=blendCell(`${over?"Over":"Under"} ${total}`,p,mkT,ao,mbT);
         lg.to={bs:over?"O":"U",bp:p,bb:mkT,ao}}
     }else tp='<small class="empty">type the poll line</small>';
+    const oldNote=`<br><small class="neg">Odds are ${OLD?oddsAge(ODDS):""} old, so no Bet 100. Press Refresh odds.</small>`;
+    if(oldS)sp+=oldNote;if(OLD&&mkT!==null)tp+=oldNote;
     // Closing Edge's pick for the same two polls, shown under the blend and saved with it
     try{const up=s=>String(s||"").toUpperCase();
-      if(spread!==null){const pr=ceProb("spread",ol,spread);if(pr){const aA=rodd("pidS",o=>up(o.l)===up(g.away.abbr)),aH=rodd("pidS",o=>up(o.l)===up(g.home.abbr)),d=ceDecide(pr,aA,aH,mbS);
+      if(spread!==null){const pr=ceProb("spread",ol,spread);if(pr){const aA=rodd("pidS",o=>up(o.l)===up(g.away.abbr)),aH=rodd("pidS",o=>up(o.l)===up(g.home.abbr)),d=ceDecide(OLD?Object.assign({},pr,{sig:1/0}):pr,aA,aH,mbS);
         lg.sp=lg.sp||{};Object.assign(lg.sp,{cs:d.side===1?"A":"H",cp:d.pw,cb:d.max,cao:d.side===1?aA:aH,cev:d.ev});
         sp+=ceCell(d.side===1?g.away.abbr+" "+sgn(-spread):g.home.abbr+" "+sgn(spread),d,mbS)}}
-      if(total!==null){const pr=ceProb("total",ol,total);if(pr){const aO=rodd("pidT",o=>/over/i.test(o.l)),aU=rodd("pidT",o=>/under/i.test(o.l)),d=ceDecide(pr,aO,aU,mbT);
+      if(total!==null){const pr=ceProb("total",ol,total);if(pr){const aO=rodd("pidT",o=>/over/i.test(o.l)),aU=rodd("pidT",o=>/under/i.test(o.l)),d=ceDecide(OLD?Object.assign({},pr,{sig:1/0}):pr,aO,aU,mbT);
         lg.to=lg.to||{};Object.assign(lg.to,{cs:d.side===1?"O":"U",cp:d.pw,cb:d.max,cao:d.side===1?aO:aU,cev:d.ev});
         tp+=ceCell((d.side===1?"Over ":"Under ")+total,d,mbT)}}}catch(x){}
     // Grind's pick for the same polls: only saved, never shown here (History, Compare models)
     try{const up=s=>String(s||"").toUpperCase(),c1=pr=>pr?pr.s1/((pr.s1+pr.s2)||1):null;
-      if(spread!==null){lg.sp=lg.sp||{};Object.assign(lg.sp,gkGame([blendAt("spread",ol,spread,sd),c1(ceProb("spread",ol,spread))],rodd("pidS",o=>up(o.l)===up(g.away.abbr)),rodd("pidS",o=>up(o.l)===up(g.home.abbr)),mbS))}
-      if(total!==null){lg.to=lg.to||{};Object.assign(lg.to,gkGame([blendAt("total",ol,total,ceSd("total")),c1(ceProb("total",ol,total))],rodd("pidT",o=>/over/i.test(o.l)),rodd("pidT",o=>/under/i.test(o.l)),mbT))}
+      if(spread!==null){lg.sp=lg.sp||{};Object.assign(lg.sp,gkGame([blendAt("spread",ol,spread,sd),c1(ceProb("spread",ol,spread))],rodd("pidS",o=>up(o.l)===up(g.away.abbr)),rodd("pidS",o=>up(o.l)===up(g.home.abbr)),mbS,OLD))}
+      if(total!==null){lg.to=lg.to||{};Object.assign(lg.to,gkGame([blendAt("total",ol,total,ceSd("total")),c1(ceProb("total",ol,total))],rodd("pidT",o=>/over/i.test(o.l)),rodd("pidT",o=>/under/i.test(o.l)),mbT,OLD))}
       const wk=g.id+"|ml";
-      if(spread===null&&lg.sp&&lg.sp.bs){const rw=RL[g.id],pH=lg.sp.bs==="H"?lg.sp.bp:1-lg.sp.bp;Object.assign(lg.sp,gkGame([1-pH],rw.even?null:rw.mlAway,rw.even?null:rw.mlHome,mbS));lg.sp.line=null;lg.sp.mn=mbS;logPoll(g,"ml",lg.sp,ac,hc)}   // winner polls (hockey's usual one)
+      if(spread===null&&lg.sp&&lg.sp.bs){const rw=RL[g.id],pH=lg.sp.bs==="H"?lg.sp.bp:1-lg.sp.bp;Object.assign(lg.sp,gkGame([1-pH],rw.even?null:rw.mlAway,rw.even?null:rw.mlHome,mbS,oldS));lg.sp.line=null;lg.sp.mn=mbS;logPoll(g,"ml",lg.sp,ac,hc)}   // winner polls (hockey's usual one)
       else if(spread!==null&&PLOG[wk]&&gOpen(g)){delete PLOG[wk];savePLOG()}}catch(x){}
     if(spread!==null){lg.sp=lg.sp||{};if(m){const pm=cdf((m.margin+spread)/sd);lg.sp.ms=pm>=0.5?"H":"A";lg.sp.mp=Math.max(pm,1-pm);lg.sp.mb=lg.sp.mp>=impl(betThr())}lg.sp.line=spread;lg.sp.mn=mbS;logPoll(g,"spread",lg.sp,ac,hc)}
     if(total!==null){lg.to=lg.to||{};if(m){const pm=cdf((m.total-total)/ceSd("total"));lg.to.ms=pm>=0.5?"O":"U";lg.to.mp=Math.max(pm,1-pm);lg.to.mb=lg.to.mp>=impl(betThr())}lg.to.line=total;lg.to.mn=mbT;logPoll(g,"total",lg.to,ac,hc)}
     const mm=!m?"—":m.margin>=0?`${esc(g.home.abbr)} by ${m.margin.toFixed(1)}`:`${esc(g.away.abbr)} by ${(-m.margin).toFixed(1)}`;
     const isOpen=TOPEN.has(String(g.id));
     const PP=ppBlock(g,ac,hc,ol);
-    const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pill=(n,l,v,mn,k)=>{if(mn==null)mn=MB;return v===null?"":`<span class="pill ${v?"pos":"neg"}" title="${n} pick: ${v?"Bet "+BMX:"Bet "+mn}${mn>0?" (Real minimum bet "+mn+")":""}">${esc(sh(l))} ${v?BMX:mn}</span>`+
+    const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pill=(n,l,v,mn,k,p,old)=>{if(mn==null)mn=MB;return v===null?"":`<span class="pill ${old?"none":v?"pos":"neg"}" title="${n} pick: ${v?"Bet "+BMX:"Bet "+mn}${mn>0?" (Real minimum bet "+mn+")":""}">${esc(sh(l))}${p==null?"":" · "+(p*100).toFixed(0)+"%"} · ${old?"old odds":"Bet "+(v?BMX:mn)}</span>`+
       (k&&!NOMIN?`<button type="button" class="mbt${mn>0?" on":""}" data-gid="${esc(g.id)}" data-k="${k}" title="${mn>0?"Real makes you bet at least "+mn+" on this poll. Tap if this poll lets you skip (min 0).":"Tap if Real makes you bet at least 10 on this poll."}">${mn>0?"min "+mn:"min 0"}</button>`:"")};
-    const pills=(mkS===null&&mkT===null&&!PP.pills)?`<span class="pill none">${RL[g.id]&&RL[g.id].none&&realSoft(RL[g.id].st)&&!RLOFF?"Real is busy, trying again soon":"no lines yet"}</span>`:pill("Total",lbT,mkT,mbT,"mbT")+pill(lbS&&/ ML$/.test(lbS)?"Winner":"Spread",lbS,mkS,mbS,"mbS")+PP.pills;
+    const pills=(mkS===null&&mkT===null&&!PP.pills)?`<span class="pill none">${RL[g.id]&&RL[g.id].none&&realSoft(RL[g.id].st)&&!RLOFF?"Real is busy, trying again soon":"no lines yet"}</span>`:pill("Total",lbT,mkT,mbT,"mbT",lg.to&&lg.to.bp,OLD)+pill(lbS&&/ ML$/.test(lbS)?"Winner":"Spread",lbS,mkS,mbS,"mbS",lg.sp&&lg.sp.bp,oldS)+PP.pills;
     const det=`<div class="gdet"><div><span class="gl">Real total</span>${tpl}</div><div><span class="gl">Model total</span>${m?m.total.toFixed(1):"—"}</div><div><span class="gl">Total pick</span>${tp}</div><div><span class="gl">Real spread (home line)</span>${spl}</div><div><span class="gl">Model margin</span>${mm}</div><div><span class="gl">Spread pick</span>${sp}</div>${PP.none?"":`<div><span class="gl">Player pick</span>${PP.cell}</div>`}${NOMIN?"":`<div><span class="gl">Smallest bet Real allows</span>${[["mbS",lbS&&/ ML$/.test(lbS)?"Winner":"Spread",mbS],["mbT","Total",mbT]].map(([k,lab,v])=>`<label style="display:block;font-weight:400">${lab} <select class="mbsel" data-gid="${esc(g.id)}" data-k="${k}"><option value="0"${v===0?" selected":""}>0 (you can skip)</option><option value="10"${v===10?" selected":""}>10 (cannot skip)</option></select></label>`).join("")}</div>`}${PP.html}</div>`;
     const started=g.state!=="pre"||new Date(g.start).getTime()<=Date.now();   // once a game starts the picks leave the screen (they stay saved in History)
     const stTxt=g.state==="post"?`<span class="pill none">Final${g.away.score!=null&&g.home.score!=null&&(g.away.score!==""||g.home.score!=="")?" "+esc(g.away.score)+"–"+esc(g.home.score):""}</span>`:'<span class="pill none">In progress</span>';
@@ -1722,7 +1731,7 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
     info.textContent+=(NOMIN?"":` Real minimum bets: ${RLST.srv} from the update job, ${RLST.br} read directly (${RLST.np==null?"…":RLST.np} games with polls found)${RLST.bad.length?", "+RLST.bad.length+" failed ("+[...new Set(RLST.bad)].slice(0,2).join("; ")+")":""}.`)+` Real feeds: ${ok.length} read, ${bad.length} failed.`+(LG==="w"?(RLSPORT?` Women's sport name in Real: ${RLSPORT}.`:RLTRIED.length?` Women's names tried: ${RLTRIED.join(", ")}.`:""):"")+(bad.length?` Failed: ${bad.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" id "+x.g.id+" ("+x.r.st+")").join(", ")}.`:"")+(empty.length?` Read but no spread, total or winner poll found: ${empty.slice(0,4).map(x=>(x.g.away.abbr||"?")+"@"+(x.g.home.abbr||"?")+" ["+(x.r.hd||"no polls")+"]").join("; ")}.`:"")}
   if(!RLOFF)info.textContent+=` Lines marked in color come straight from Real's own polls (${nR} of ${games.length} games so far); type a number in a box to replace one.`}catch(e){}
   {const m=t=>{const n=Math.round((Date.now()-t)/6e4);return n<1?"just now":n<90?n+" min ago":Math.round(n/60)+" h ago"},bad=RLOFF?0:games.filter(g=>(RL[g.id]||{}).none).length,left=shown.filter(r=>!r.fin).length;   // the one line above the games; the rest is under "How this works"
-   $("tshort").textContent=`${left} game${left===1?"":"s"} to come${useConf?" in your conferences":""} · ${ODDS?"odds "+m(ODDS.fetched):OKEY?"odds not loaded: press Refresh odds":"no sportsbook odds: add your key below"}${bad?` · ${bad} of Real's games could not be read (see How this works)`:""}`}
+   $("tshort").textContent=`${left} game${left===1?"":"s"} to come${useConf?" in your conferences":""} · ${ODDS?(oldOdds(ODDS)?"odds are "+oddsAge(ODDS)+" old: press Refresh odds":"odds "+m(ODDS.fetched)):OKEY?"odds not loaded: press Refresh odds":"no sportsbook odds: add your key below"}${bad?` · ${bad} of Real's games could not be read (see How this works)`:""}`}
   let slateHtml=null;
   const fins=shown.filter(r=>r.fin),live=shown.filter(r=>!r.fin);
   if(live.length>10||fins.length){   // a big slate: split into an early and a late box, only the open one is drawn; finished games go in a closed box at the end
@@ -1831,15 +1840,15 @@ async function loadOddsRaw(){
       oddsStatus(r.status===401?"The service rejected that key. Check that you copied it fully.":(r.status===429||r.status===422)?"Your monthly credits may be used up, or you're refreshing too fast. Try again later.":`The odds service returned an error (${r.status}).`);
       return}
     const ev=await r.json();
-    ODDS={fetched:Date.now(),events:ev,left:r.headers.get("x-requests-remaining"),last:r.headers.get("x-requests-last")};
+    ODDS={fetched:Date.now(),events:ev,left:r.headers.get("x-requests-remaining"),last:r.headers.get("x-requests-last")};creditsSave(ODDS.left);
     try{localStorage.setItem(LK("hp-odds"),JSON.stringify(ODDS))}catch(e){}
     if($("bk").value==="espn"){$("bk").value="fanduel";try{localStorage.setItem(LK("hp-bk"),"fanduel")}catch(e){}}
     oddsStatus("");renderToday();fillPollFromBook();
   }catch(e){oddsStatus("Couldn't reach the odds service. Check your connection and try again.")}
 }
-$("osave").onclick=()=>{const v=$("okey").value.trim();if(v){OKEY=v;try{localStorage.setItem("hp-okey",OKEY)}catch(e){}$("okey").value="";$("okey").placeholder="Key saved in this browser"}loadOdds()};
+$("osave").onclick=()=>{const v=$("okey").value.trim();if(v){if(v!==OKEY)try{localStorage.setItem("hp-credits",JSON.stringify({left:1e6,ts:0}))}catch(e){}OKEY=v;try{localStorage.setItem("hp-okey",OKEY)}catch(e){}$("okey").value="";$("okey").placeholder="Key saved in this browser"}loadOdds()};
 $("orefresh").onclick=loadOdds;
-$("oclear").onclick=()=>{OKEY="";ODDS=null;try{localStorage.removeItem("hp-okey");localStorage.removeItem(LK("hp-odds"));localStorage.removeItem(LK("hp-bk"))}catch(e){}$("okey").value="";$("okey").placeholder="Paste your Odds API key";$("bk").value="espn";oddsStatus("Key and saved odds removed from this browser.");renderToday()};
+$("oclear").onclick=()=>{OKEY="";ODDS=null;try{localStorage.removeItem("hp-okey");localStorage.removeItem("hp-credits");localStorage.removeItem(LK("hp-odds"));localStorage.removeItem(LK("hp-bk"))}catch(e){}$("okey").value="";$("okey").placeholder="Paste your Odds API key";$("bk").value="espn";oddsStatus("Key and saved odds removed from this browser.");renderToday()};
 $("bk").addEventListener("change",()=>{try{localStorage.setItem(LK("hp-bk"),$("bk").value)}catch(e){}renderToday()});
 if(OKEY)$("okey").placeholder="Key saved in this browser (paste a new one to replace it)";
 oddsStatus("");
@@ -1857,7 +1866,7 @@ function autoOdds(){try{
   if(LG==="f")return;
   if(!OKEY||!OAUTO||document.hidden||oBusy)return;
   if(ODDS&&Date.now()-ODDS.fetched<OAUTO*60e3)return;
-  if(ODDS&&ODDS.left!=null&&parseFloat(ODDS.left)<40)return;     // keep a reserve of credits
+  if(creditsLow())return;     // keep a reserve of credits
   const now=Date.now(),near=SCHED&&SCHED.games.some(g=>g.state!=="post"&&Math.abs(new Date(g.start).getTime()-now)<10*3600e3);
   if(!near)return;
   loadOdds()}catch(e){}}
@@ -2623,9 +2632,9 @@ const fcPicks=(g,m)=>{if(!m)return {};const thr=impl(betThr()),f=FCF[g.id]||{},h
     bO={Y:y==null?gs(m.btts):y,N:n==null?gs(1-m.btts):n};
     const S=[["Y",m.btts],["N",1-m.btts]].map(([s,p])=>{const w=payM(bO[s]),go=!est&&goBet(p,bO[s],mn);return {s,p,v:est?p:go?100*(p*w-(1-p)):p*Math.max(10,mn)*w-(1-p)*mn}}).sort((a,b)=>b.v-a.v)[0];
     r.btts={side:S.s,p:S.p,lab:S.s==="Y"?"Both score: Yes":"Both score: No",ao:bO[S.s],est}}
-  [["win","mbW"],["tot","mbT"],["btts","mbB"]].forEach(([k,mk])=>{const x=r[k];if(!x)return;x.mk=mk;x.mn=fcMin(g,f,k,mk);x.bet=!x.est&&goBet(x.p,x.ao,x.mn)});
+  [["win","mbW"],["tot","mbT"],["btts","mbB"]].forEach(([k,mk])=>{const x=r[k];if(!x)return;x.mk=mk;x.mn=fcMin(g,f,k,mk);x.old=oldOdds(FCODDS)&&/ books$/.test(m.src);x.bet=!x.est&&!x.old&&goBet(x.p,x.ao,x.mn)});
   // Grind (saved only): every option of the poll at both bet sizes, whichever earns the most karma on average
-  const gk=(x,ops)=>{if(!x)return;let b=null;ops.forEach(([s,p,o])=>{const w=payM(o),mw=Math.max(10,x.mn||0);[[0,p*mw*w-(1-p)*(x.mn||0)],[1,100*(p*w-(1-p))]].forEach(([mx,ev])=>{if(!b||ev>b.ev+1e-9)b={ev,gs:s,gp:Math.round(p*1e3)/1e3,gb:!!mx,gao:o==null?null:o}})});x.gk=b&&{gs:b.gs,gp:b.gp,gb:b.gb,gao:b.gao}};
+  const gk=(x,ops)=>{if(!x)return;let b=null;ops.forEach(([s,p,o])=>{const w=payM(o),mw=Math.max(10,x.mn||0);[[0,p*mw*w-(1-p)*(x.mn||0)],[1,x.old?-1/0:100*(p*w-(1-p))]].forEach(([mx,ev])=>{if(!b||ev>b.ev+1e-9)b={ev,gs:s,gp:Math.round(p*1e3)/1e3,gb:!!mx,gao:o==null?null:o}})});x.gk=b&&{gs:b.gs,gp:b.gp,gb:b.gb,gao:b.gao}};
   if(r.win)gk(r.win,["H","D","A"].map((s,i)=>{const k=String(s==="H"?g.hk:g.ak).toUpperCase(),pp=fcPollOdd(f,"win",o=>s==="D"?/draw/i.test(o.l):String(o.l).toUpperCase()===k);return [s,m.p[i],pp!=null?pp:ml&&ml[i]!=null?ml[i]:null]}));
   if(r.tot)gk(r.tot,[["O",m.pOver,fcPollOdd(f,"tot",o=>/over/i.test(o.l))],["U",1-m.pOver,fcPollOdd(f,"tot",o=>/under/i.test(o.l))]]);
   if(r.btts)gk(r.btts,[["Y",m.btts,bO.Y],["N",1-m.btts,bO.N]]);
@@ -2701,10 +2710,10 @@ function fcRender(quiet){try{if(!$("tab-psp").hidden)dailyRender()}catch(e){}
   const days=[...new Set(all.map(g=>dayKey(new Date(g.dt))))].sort();
   info.textContent=all.length?`${games.length} matches ${DAYOFF?"tomorrow":"today"}. Match lists loaded for: ${days.join(", ")||"nothing"}. Winner chances come from Real's own odds${FCODDS?" blended with the sportsbooks where loaded":""}; total goals and both-teams-score are worked out from them with a goals model. A pick only shows when Real has that poll up.`:"No matches yet. The scheduled job (Actions, Update FC matches) finds them automatically; the first runs take a while to scan Real's match ids.";
   {const ks=Object.keys(FCPST);if(ks.length){const ok=ks.filter(x=>FCPST[x]===200).length;const bad=ks.filter(x=>FCPST[x]!==200).map(x=>FCPST[x]);info.textContent+=` Poll prices from Real: ${ok} read`+(bad.length?`, ${bad.length} failed (${[...new Set(bad)].slice(0,3).join("; ")})`:"")+"."}}
-  {const n=games.filter(g=>!FCFIN[g.id]&&new Date(g.dt).getTime()>Date.now()).length;$("tshort").textContent=all.length?`${n} match${n===1?"":"es"} to come ${DAYOFF?"tomorrow":"today"}`:info.textContent}
+  {const n=games.filter(g=>!FCFIN[g.id]&&new Date(g.dt).getTime()>Date.now()).length;$("tshort").textContent=all.length?`${n} match${n===1?"":"es"} to come ${DAYOFF?"tomorrow":"today"}${oldOdds(FCODDS)?" · odds are "+oddsAge(FCODDS)+" old: press Refresh odds":""}`:info.textContent}
   if(!games.length){body.innerHTML="";if(!quiet)try{fcLoadFeeds()}catch(e){}return}
   const pillP=x=>x?`<span class="pill pos" title="Pick one player; a miss costs nothing. Expected karma ${x.ev.toFixed(1)}">${esc(x.lab)}</span>`:"";
-  const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pillF=(n,x)=>x?`<span class="pill ${x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(x.mn||0)}${x.mn?" (Real minimum bet "+x.mn+")":""}">${esc(sh(x.lab))}${x.ao!=null?" ("+(x.est?"~":"")+fmtO(x.ao)+")":""} ${x.bet?"100":(x.mn||0)}</span>`:"";
+  const sh=l=>String(l).replace(/^Over /,"O ").replace(/^Under /,"U ").replace(/ win$/," ML").replace(/^Both score: /,"BTTS ");const pillF=(n,x)=>x?`<span class="pill ${x.old?"none":x.bet?"pos":"neg"}" title="${n} pick: ${x.bet?"Bet 100":"Bet "+(x.mn||0)}${x.mn?" (Real minimum bet "+x.mn+")":""}">${esc(sh(x.lab))}${x.ao!=null?" ("+(x.est?"~":"")+fmtO(x.ao)+")":""} · ${(x.p*100).toFixed(0)}% · ${x.old?"old odds":"Bet "+(x.bet?"100":(x.mn||0))}</span>`:"";
   let FCST=0;
   const rows=games.map(g=>{
     const m=fcModel(g),pk=fcPicks(g,m),f=FCF[g.id]||{},mb=FCMB[g.id]||0;Object.values(pk).forEach(x=>x.g=g.id);
@@ -2716,7 +2725,7 @@ function fcRender(quiet){try{if(!$("tab-psp").hidden)dailyRender()}catch(e){}
     const pc=x=>x==null?"—":(x*100).toFixed(0)+"%";
     const mlT=(f.ml&&f.ml.every(x=>x!=null)?f.ml:g.ml)||[null,null,null];
     const cell=(l,v)=>`<div><span class="gl">${l}</span>${v}</div>`;
-    const pc2=(n,x)=>x?`${esc(x.lab)}, ${pc(x.p)}, ${x.bet?"<b>Bet 100</b>":"Bet "+(x.mn||0)}${x.mn?" (Real minimum "+x.mn+")":""}${x.ao==null?"":(x.est?" · guessed odds ":" · Real odds ")+fmtO(x.ao)+", a 0 bet wins "+(10*payM(x.ao)).toFixed(1)}${x.est?"<br><small class='empty'>Type Real's Yes and No odds for a real pick.</small>":""}`:"<span class='empty'>no poll</span>";
+    const pc2=(n,x)=>x?`${esc(x.lab)}, ${pc(x.p)}, ${x.bet?"<b>Bet 100</b>":"Bet "+(x.mn||0)}${x.mn?" (Real minimum "+x.mn+")":""}${x.ao==null?"":(x.est?" · guessed odds ":" · Real odds ")+fmtO(x.ao)+", a 0 bet wins "+(10*payM(x.ao)).toFixed(1)}${x.est?"<br><small class='empty'>Type Real's Yes and No odds for a real pick.</small>":""}${x.old?`<br><small class="neg">Odds are ${oddsAge(FCODDS)} old, so no Bet 100. Press Refresh odds.</small>`:""}`:"<span class='empty'>no poll</span>";
     const det=`<div class="gdet">`+
       cell("Real odds (home / draw / away)",mlT.map(x=>x==null?"—":fmtO(x)).join(" / "))+
       cell("Chances ("+(m?m.src:"—")+")",m?`${esc(fcAb(g.h,g.hk))} ${pc(m.p[0])} · draw ${pc(m.p[1])} · ${esc(fcAb(g.a,g.ak))} ${pc(m.p[2])}`:"—")+
@@ -2731,7 +2740,7 @@ function fcRender(quiet){try{if(!$("tab-psp").hidden)dailyRender()}catch(e){}
       ["pgoal","passist"].map(k=>{const x=pk[k];return x?`<div style="grid-column:1/-1"><span class="gl">${k==="pgoal"?"Anytime goal":"Anytime assist"} poll (pick one player, a miss costs nothing)</span><div class="empty"><small>${esc(fcLuText(g))}.</small></div>`+x.rows.map((r,i)=>`<div>${i===0?"★ ":""}<b>${esc(r.n)}</b> <small>${r.side?esc(r.side==="H"?fcAb(g.h,g.hk):fcAb(g.a,g.ak))+" · ":""}${(r.p*100).toFixed(0)}% to ${k==="pgoal"?"score":"assist"} (${r.est?"estimated from goal prices":r.own!=null?(r.own?"his last "+r.own+" match"+(r.own>1?"es":""):"his position's average"):"sportsbook price, corrected"})${r.go===1?' · <span class="pos">✓ confirmed starter</span>':""}${r.q?" · doubtful":""} · ${r.avg!=null?"usually places "+r.avg.toFixed(1)+" ("+r.hist+" polls)":"no place from a match he started, estimated"} · ~${r.pts.toFixed(0)} karma if he hits · EV ${r.ev.toFixed(1)}</small></div>`).join("")+(x.off&&x.off.length?`<div class="empty"><small>Not starting: ${x.off.map(r=>esc(r.n)).join(", ")}.</small></div>`:"")+`</div>`:""}).join("")+
       ((!pk.pgoal&&!pk.passist)?cell("Player picks: why none",`<small class="empty">Real polls: goal ${f.polls&&f.polls.goal?"yes":"not found"}, assist ${f.polls&&f.polls.assist?"yes":"not found"}${!f.ts?" (feed not loaded yet)":f.none?" (Real feed error: "+esc(f.st)+")":" (feed has: "+esc(f.hd||"nothing")+")"} · Sportsbook player prices: ${FCPP[g.id]?(FCPP[g.id].goal?"goal yes":"goal none")+", "+(FCPP[g.id].assist?"assist yes":"assist none"):(OKEY?"loading automatically":"needs your Odds API key")}</small>`):"")+
       (g.lu&&g.lu.out&&g.lu.out.length?cell("Out or doubtful",g.lu.out.slice(0,8).map(o=>esc(o.n)).join(", ")):"")+
-+`</div>`;
+`</div>`;
     const started=!fin&&new Date(g.dt).getTime()<=Date.now();   // once a match starts the picks leave the screen (they stay saved in History)
     if(fin||started){FCST++;return ""}   // matches that have started leave the list
     return `<tr class="gm" data-gid="${esc(g.id)}"><td>${tm}</td><td><span class="car">${op?"▾":"▸"}</span> ${title} ${pills}</td></tr><tr class="gd"${op?"":" hidden"}><td colspan="2">${det}</td></tr>`});
@@ -2775,7 +2784,7 @@ async function fcOdds(){
   for(const l of ls){
     try{const r=await fetch("https://api.the-odds-api.com/v4/sports/"+FCL[l][1]+"/odds/?apiKey="+encodeURIComponent(OKEY)+"&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=h2h,totals&oddsFormat=american");
       if(!r.ok){if(r.status===401){$("ostat").textContent="The service rejected that key.";return}if(r.status===429){$("ostat").textContent="Out of credits or refreshing too fast.";return}miss.push(FCL[l][0]);continue}
-      (await r.json()).forEach(e=>{e.league=l;ev.push(e)});left=r.headers.get("x-requests-remaining");cost+=parseFloat(r.headers.get("x-requests-last")||0)}
+      (await r.json()).forEach(e=>{e.league=l;ev.push(e)});left=r.headers.get("x-requests-remaining");creditsSave(left);cost+=parseFloat(r.headers.get("x-requests-last")||0)}
     catch(e){miss.push(FCL[l][0])}}
   FCODDS={fetched:Date.now(),events:ev,left,last:cost};try{localStorage.setItem(LK("hp-odds"),JSON.stringify(FCODDS))}catch(e){}
   $("ostat").textContent=`Loaded ${ev.length} matches from ${ls.length-miss.length} leagues`+(left?`, ${left} credits left`:"")+(cost?` (this refresh cost ${cost})`:"")+(miss.length?`. No data for: ${miss.join(", ")}.`:".");
@@ -2811,13 +2820,13 @@ async function fcPlayerPrices(){
   const now=Date.now(),keyD=[0,1].map(n=>dayKey(new Date(now+n*864e5)));
   const todo=Object.values(FCG).filter(g=>new Date(g.dt).getTime()>now&&keyD.includes(dayKey(new Date(g.dt)))&&fcBookEvent(g)&&(FCDSALL||FCF[g.id]&&FCF[g.id].polls&&(FCF[g.id].polls.goal||FCF[g.id].polls.assist))&&(!FCPP[g.id]||now-FCPP[g.id].ts>3*36e5));
   if(!todo.length)return;
-  if(FCODDS&&FCODDS.left!=null&&parseFloat(FCODDS.left)<40)return;   // keep a reserve of credits
+  if(creditsLow())return;   // keep a reserve of credits
   $("ostat").textContent=`Loading player prices for ${todo.length} matches…`;let left=null,cost=0,got=0,fail=0;
   for(const g of todo){const e=fcBookEvent(g),sport=FCL[g.conf][1];
     try{const r=await fetch(`https://api.the-odds-api.com/v4/sports/${sport}/events/${e.id}/odds?apiKey=${encodeURIComponent(OKEY)}&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=player_goal_scorer_anytime,player_assists&oddsFormat=american`);
       if(r.status===401||r.status===429){$("ostat").textContent=r.status===401?"The service rejected that key.":"Out of credits or refreshing too fast.";break}
       if(!r.ok){fail++;continue}
-      left=r.headers.get("x-requests-remaining");cost+=parseFloat(r.headers.get("x-requests-last")||0);
+      left=r.headers.get("x-requests-remaining");creditsSave(left);cost+=parseFloat(r.headers.get("x-requests-last")||0);
       const j=await r.json(),W=getW(),acc={goal:{},assist:{}};
       (j.bookmakers||[]).forEach(b=>{const w=W[b.key]||0;if(!w)return;(b.markets||[]).forEach(mk=>{const kind=mk.key==="player_goal_scorer_anytime"?"goal":mk.key==="player_assists"?"assist":null;if(!kind)return;
         (mk.outcomes||[]).forEach(o=>{const nm=o.description&&!/^(yes|no|over|under)$/i.test(o.description)?o.description:o.name;if(/^(no|under)$/i.test(o.name))return;if(/^over$/i.test(o.name)&&o.point>0.5)return;
@@ -2832,7 +2841,7 @@ async function fcAuto(){   // keeps the sportsbook prices fresh by itself, insid
   if(FCAUTO||!OKEY||!OAUTO||document.hidden)return;FCAUTO=true;
   try{const now=Date.now();
     if(!Object.values(FCG).some(g=>{const t=new Date(g.dt).getTime();return t>now&&t<now+24*36e5}))return;
-    if(FCODDS&&FCODDS.left!=null&&parseFloat(FCODDS.left)<40)return;
+    if(creditsLow())return;
     if(!FCODDS||now-FCODDS.fetched>OAUTO*60e3)await fcOdds();
     await fcPlayerPrices()}catch(e){}finally{FCAUTO=false}}
 function fcInit(){
