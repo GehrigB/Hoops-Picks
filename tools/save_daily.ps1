@@ -17,6 +17,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $src = [IO.File]::ReadAllText($In, $utf8) | ConvertFrom-Json
 $byFile = @{}
 $added = 0; $skipped = 0
+. (Join-Path $PSScriptRoot "poll_days.ps1"); $show = @()   # the polls for polls.html
 foreach ($prop in $src.PSObject.Properties) {
   $sp, $day = $prop.Name.Split("|")
   $rec = $prop.Value
@@ -44,6 +45,7 @@ foreach ($prop in $src.PSObject.Properties) {
       if ($why) { Write-Host "NOT SAVED $($prop.Name) $($q.t): $why"; $false } else { $true }
     })
   if ($polls.Count -eq 0) { $skipped++; continue }
+  foreach ($q in $polls) { $show += @{ d = $day; sp = $sp.ToLower(); t = "day"; q = [string]$q.t; id = $null; e = ""; u = [string]$rec.post; a = @($q.r | ForEach-Object { , @([string]$_[1], [int]$_[0], [int]$_[2], [int]$_[3]) }) } }
   # a poll saved earlier is never lost: one that was not read this time stays, and so does a longer list
   $was = @(if ($byFile[$f].Contains($day)) { $byFile[$f][$day].polls })
   $polls = @(foreach ($q in $polls) {
@@ -63,11 +65,13 @@ foreach ($f in $byFile.Keys) {
   [IO.File]::WriteAllText($f, ($out | ConvertTo-Json -Depth 8 -Compress), $utf8)
   Write-Host "$([IO.Path]::GetFileName($f)): $($keep.Count) days"
 }
+# the page with all polls: when this fails, the results above are saved and pushed all the same
+$pages = @(); try { $pages = @(Add-PollDays $show $root) } catch { Write-Host "POLL PAGE not updated: $_" }
 Write-Host "DAILY saved $added days, skipped $skipped"
 if ($NoPush -or $byFile.Count -eq 0) { exit 0 }
 Push-Location $root
 try {
-  git add -- $byFile.Keys
+  git add -- (@($byFile.Keys) + $pages)
   git diff --cached --quiet
   if ($LASTEXITCODE -eq 0) { Write-Host "nothing new to commit"; exit 0 }
   git commit -q -m "Save Real daily stat poll results"
