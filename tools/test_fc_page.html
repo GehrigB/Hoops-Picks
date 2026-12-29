@@ -1,0 +1,40 @@
+<!DOCTYPE html><meta charset="utf-8"><title>FC loading tests</title>
+<!-- Opens the real page in soccer mode with a stand-in for Real's servers and measures what a visitor sees. Nothing here talks to Real.
+     Serve the folder, then open tools/test_fc_page.html (add ?page=../other.html to test another copy of the page, ?only=slow for one case).
+     The times are real. Open one case per browser window for clean numbers (?only=slow): cases in one window share a thread and slow each other down. Keep the tab in front: a hidden tab slows its timers and spoils the numbers.
+     When done, document.title is "DONE <failed>" and #out holds the results as JSON. -->
+<pre id="out">running</pre><div id="f"></div>
+<script>
+const Q=new URLSearchParams(location.search),PAGE=Q.get("page")||"../index.html",ONLY=Q.get("only"),S=ms=>new Promise(r=>setTimeout(r,ms)),N=12;
+// twelve matches that start in the next hours; match 4 is the one with trouble
+const T0=Date.now(),start=i=>new Date(Math.min(T0+(20+i)*6e4,new Date(T0).setHours(23,58,0,0))).toISOString();
+const teams=["Arsenal","Chelsea","Leeds","Everton","Fulham","Brighton","Hull","Spurs","Villa","Brentford","Newcastle","Sunderland","Liverpool","Man City","Man Utd","Forest","Palace","Bournemouth","Coventry","Ipswich","Burnley","Stoke","Derby","Watford"];
+const feedOf=(id,none)=>({game:{id,dateTime:start(id-1),status:"scheduled",homeTeamId:1,awayTeamId:2,homeMoneyline:120,drawMoneyline:240,awayMoneyline:210,overUnder:2.5,homeTeamScore:null,awayTeamScore:null},players:[{firstName:"Joan",lastName:"Garcia",position:"G",jersey:1,teamId:1,injuryStatus:"Active",id:11},{firstName:"Eric",lastName:"Garcia",position:"D",jersey:24,teamId:1,injuryStatus:"Out",id:12}],
+  posts:none?[]:[{header:"Over/under",additionalInfo:{type:"totaloverunder",pollId:id*10+1}},{header:"Winner",additionalInfo:{type:"gamewinner",pollId:id*10+2}},{header:"Scoring",additionalInfo:{type:"bothteamsscore",pollId:id*10+3}},{header:"Anytime goal",additionalInfo:{type:"player",isAnytimePlay:true,pollId:id*10+4}},{header:"Anytime assist",additionalInfo:{type:"player",isAnytimePlay:true,pollId:id*10+5}}]});
+const served=i=>{const j=feedOf(i+1),P={};j.posts.forEach((p,n)=>P[["tot","win","btts","goal","assist"][n]]=p.additionalInfo.pollId);return {v:5,at:new Date().toISOString(),hd:"x",polls:P,n:5,out:[0,1],roster:j.players.map(p=>[p.firstName+" "+p.lastName,p.position,p.injuryStatus==="Out"?"O":"","H",p.id,p.jersey])}};
+const list=c=>({updated:new Date().toISOString(),seen:{},games:Object.fromEntries([...Array(N)].map((_,i)=>[i+1,{id:String(i+1),conf:"EPL",h:teams[2*i],a:teams[2*i+1],hk:"H"+i,ak:"A"+i,dt:start(i),st:"scheduled",ou:2.5,ml:[120,240,210],...(c&&c.served?{f:served(i)}:{})}]))});
+// name: [what Real does, how long to watch in seconds]
+const CASES={normal:[{},14],slow:[{ms:2500},40],hang:[{hang:4},40],error:[{err:4},14],empty:[{none:4},14],busy:[{limit:5},14],nolist:[{list:"fail"},10],twice:[{twice:1},14],served:[{served:1},14],down:[{served:1,ms:1e9},25]};
+// ?prof=1: time spent in each function of the page, slowest first
+function prof(w){const P=w.__P={},S=[];Object.keys(w).filter(k=>{try{return typeof w[k]==="function"&&!/native code/.test(Function.prototype.toString.call(w[k]))&&k!=="fetch"&&!k.startsWith("__")}catch(e){return false}}).forEach(k=>{const f=w[k];w[k]=function(...a){const t=performance.now();S.push(0);try{return f.apply(this,a)}finally{const d=performance.now()-t,c=S.pop(),p=P[k]=P[k]||[0,0,0];p[0]++;p[1]+=d-c;p[2]+=d;if(S.length)S[S.length-1]+=d}}})}
+async function run(name){const [c,sec]=CASES[name],f=document.createElement("iframe");f.style.cssText="width:1200px;height:700px;position:absolute;left:-5000px";document.getElementById("f").append(f);
+  const w=f.contentWindow,L={req:0,per:{},open:0,max:0,errors:[],tries:0},html=await (await fetch(PAGE)).text();
+  w.__L=L;w.__c=c;w.__feed=feedOf;w.__list=list;w.__real=window.fetch.bind(window);
+  const stub=`<base href="${new URL(PAGE,location.href).href}"><script>(()=>{const L=__L,c=__c,m=new Map([["hp-league","f"],["hp-ui-prefs",'{"theme":"dark"}']]);
+   Object.defineProperty(window,"localStorage",{value:{getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),clear:()=>m.clear(),key:i=>[...m.keys()][i],get length(){return m.size}}});
+   window.addEventListener("error",e=>L.errors.push(String(e.message)));const J=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:{"content-type":"application/json"}}),W=(ms,sig)=>new Promise((r,x)=>{const t=setTimeout(r,ms);if(sig)sig.addEventListener("abort",()=>{clearTimeout(t);x(new DOMException("aborted","AbortError"))})});
+   window.fetch=async(u,o)=>{u=String(u&&u.url||u);const sig=o&&o.signal;
+    if(/realapp\\.com/.test(u)){const id=+(u.match(/games\\/(\\d+)/)||[])[1];L.req++;L.open++;L.max=Math.max(L.max,L.open);try{if(!id){await W(120,sig);return J({},401)}L.per[id]=(L.per[id]||0)+1;
+      if(c.hang===id)await W(1e9,sig);await W(c.ms||220,sig);if(c.err===id)return J({},500);if(c.limit&&L.req>c.limit&&L.req<=c.limit+3)return J({},429);if(c.none===id)return J({game:null,posts:[],players:[]});return J(__feed(id))}finally{L.open--}}
+    if(/data\\/fc_games\\.json/.test(u)){L.tries++;if(c.list==="fail")return J({},503);return J(__list(c))}
+    if(/^https?:/.test(u)&&!u.startsWith(location.origin||"x")&&!/localhost|127\\.0/.test(u))return J({events:[]});return __real(new URL(u,document.baseURI).href,o)}})()<\/script>`;
+  const t0=performance.now();w.document.open();w.document.write(html.replace(/<head[^>]*>/i,m=>m+stub));w.document.close();if(Q.get("prof")){const ch=new MessageChannel();ch.port1.onmessage=()=>{if(typeof w.fcServer==="function")prof(w);else ch.port2.postMessage(0)};ch.port2.postMessage(0)}
+  const at={};let snap={},block=0,worst=0,last=performance.now();const look=()=>{try{const b=w.document.getElementById("today"),t=b?[...b.querySelectorAll("tr.gm")]:[];const s={rows:t.length,ready:0,loading:0,none:0,failed:0};
+     t.forEach(r=>{const x=r.innerText||r.textContent;/loading polls/i.test(x)?s.loading++:/no polls up/i.test(x)?s.none++:/could not|trying again|no page for it/i.test(x)?s.failed++:/ML|Draw/.test(x)&&r.querySelectorAll(".pill").length>1?s.ready++:0});
+     const e=(performance.now()-t0)/1e3;if(s.rows&&at.list==null)at.list=e;if(s.ready&&at.first==null)at.first=e;if(s.ready>=N-1&&at.eleven==null)at.eleven=e;if(s.ready>=N&&at.all==null)at.all=e;snap=s;
+     snap.four=(t.find(r=>r.dataset.gid==="4")||{}).textContent;snap.info=(w.document.getElementById("tshort")||{}).textContent}catch(x){}};
+  while((performance.now()-t0)/1e3<sec){if(c.twice&&!L.again&&at.first){L.again=1;try{w.eval("fcLoadFeeds();fcLoadFeeds(true);fcServer()")}catch(e){}}look();const n=performance.now(),late=n-last-100;if(late>60){block+=late;worst=Math.max(worst,late)}last=n;await S(100)}
+  const r={prof:w.__P&&Object.entries(w.__P).sort((a,b)=>b[1][1]-a[1][1]).slice(0,22).map(([k,v])=>k+" calls "+v[0]+" self "+Math.round(v[1])+" total "+Math.round(v[2])),list:at.list,first:at.first,eleven:at.eleven,all:at.all,requests:L.req,most:L.max,dup:Object.values(L.per).filter(x=>x>1).length,snap,blocked:block/1e3,worst:worst/1e3,errors:L.errors.slice(0,3),busyFlag:(()=>{try{return w.eval("FCBUSY")}catch(e){return "?"}})()};f.remove();return r}
+(async()=>{const R={};await Promise.all(Object.keys(CASES).filter(k=>!ONLY||ONLY.split(",").includes(k)).map(async k=>{R[k]=await run(k)}));
+ document.getElementById("out").textContent=JSON.stringify(R,(k,v)=>typeof v==="number"?Math.round(v*100)/100:v,1);document.title="DONE";try{await fetch("/"+(Q.get("out")||"fcpage"),{method:"POST",body:document.getElementById("out").textContent})}catch(e){}})();
+</script>

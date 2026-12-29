@@ -161,6 +161,15 @@ function Get-SquadLine([string]$sp, $g, [string]$n) {
   $m = @($c | Where-Object { $x = $AthName["$sp$($_.playerId)"]; $x -and (Test-PartName $n $x) -ge 1 }); if ($m.Count -ne 1) { return $(if ($m.Count) { $null } else { "" }) }; $m = $m[0]
   if ($m.scratched) { "scratched" } elseif ($m.didNotPlay) { "inactive" } elseif (($sp -ne "h" -and $m.statistics) -or ($sp -eq "c" -and $m.starter)) { "entered" } else { "active" }   # football lists have statistics only for men who entered the game; college lists also name the starters
 }
+# soccer players ESPN lists under another name (data/fc/aliases.json, each with its evidence). Used only when his club or that ESPN name is in the match, and never when the match or the poll has both names
+$FcAlias = @{}; $fa = Read-Json (Join-Path $root "data/fc/aliases.json"); if ($fa) { foreach ($x in $fa.players) { $FcAlias[(Get-PartKey $x.real)] = $x } }
+function Get-Alias([string]$sp, $gs, [string]$n, $names) { if ($sp -ne "f") { return $n }; $a = $FcAlias[(Get-PartKey $n)]; if (-not $a) { return $n }; $k = Get-PartKey $a.espn
+  if (@($names | Where-Object { (Get-PartKey $_) -eq $k }).Count -or @($gs | Where-Object { $_.k -and $_.k[(Get-PartKey $n)] }).Count) { return $n }
+  if (@($gs | Where-Object { ($_.k -and $_.k[$k]) -or ($a.team -and @($_.teams | ForEach-Object { [string]$_.id }) -contains [string]$a.team) }).Count) { [string]$a.espn } else { $n } }
+# Real's name -> the name ESPN has him under, for the page (which sets saved polls next to ESPN's matches). A name that stood for two different men is left out
+$Aka = @{}; function Add-Aka([string]$sp, $g, [string]$n, [string]$as) { if ($sp -ne "f" -or -not $g.k -or $g.k[(Get-PartKey $n)]) { return }
+  $m = @(if ($g.k[(Get-PartKey $as)]) { $g.k[(Get-PartKey $as)] } else { Find-PartName $as $g.w }); if ($m.Count -ne 1) { return }
+  if ($Aka[$n] -and (Get-PartKey $Aka[$n]) -ne (Get-PartKey $m[0])) { $Aka[$n] = "?" } elseif (-not $Aka[$n]) { $Aka[$n] = [string]$m[0] } }
 function Get-Row([string]$sp, $g, [string]$n, [string]$day, [string]$team = "") {
   if ($g.k -and $g.k[(Get-PartKey $n)]) { return (Get-PartStatus $n $g $true $null (Get-Note $n $day) $team) }
   $s = Get-PartStatus $n $g $false $null "" $team; if ($s[0] -ne "UNKNOWN" -or $g.state -ne "final") { if (-not (Test-KnownExact $sp $g $n)) { return $s } }
@@ -185,7 +194,7 @@ if (-not $ReportOnly) { foreach ($sp in $Sports.Split(",")) {
   $clock = [Diagnostics.Stopwatch]::StartNew(); $sx = $Sfx[$sp]
   $res = Read-Json (Join-Path $root "data/results$sx.json"); $dst = Read-Json (Join-Path $root "data/dstats$sx.json")
   $old = Read-Json (Join-Path $Out "$sp.json"); $op = @{}; $od = @{}
-  if ($old) { $old.polls.PSObject.Properties | ForEach-Object { $op[$_.Name] = $_.Value }; $old.daily.PSObject.Properties | ForEach-Object { $od[$_.Name] = $_.Value } }
+  if ($old) { $old.polls.PSObject.Properties | ForEach-Object { $op[$_.Name] = $_.Value }; $old.daily.PSObject.Properties | ForEach-Object { $od[$_.Name] = $_.Value }; if ($sp -eq "f" -and $old.aka) { $old.aka.PSObject.Properties | ForEach-Object { $Aka[$_.Name] = [string]$_.Value } } }
   $log = New-Object Collections.ArrayList; $ol = Read-Json (Join-Path $Out "log_$sp.json"); if ($ol) { foreach ($x in $ol.rows) { [void]$log.Add($x) } }
   $was0 = $log.Count
   # what the page did with these players before (data/played_X.json), so the log can say what really changed; its reasons are also notes made at the time
@@ -236,7 +245,7 @@ if (-not $ReportOnly) { foreach ($sp in $Sports.Split(",")) {
     if ($copy[$x.id]) { $e.ok = 0; $e.f = 1; $e.w = "the same list as poll $($copy[$x.id]): carried forward"; if (-not $o -or $o.w -ne $e.w) { & $add "copy" $x.d $x.id "" "used" "not used" $e.w }; $op[$x.id] = $e; continue }
     if ($x.d -ne $g.pt -and $x.d -ne $g.et) { $e.d = $g.pt; $e.from = $x.d; if (-not $o -or $o.from -ne $x.d) { & $add "date" $x.d $x.id "" $x.d $g.pt "the game was played that day" } }
     $dup = @($x.r | Group-Object { Get-PartKey $_ } | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name }); $unk = 0
-    foreach ($n in $x.r) { $s = if ($dup -contains (Get-PartKey $n)) { @("UNKNOWN", "this name is in the poll twice") } else { Get-Row $sp $g $n $e.d }
+    foreach ($n in $x.r) { $s = if ($dup -contains (Get-PartKey $n)) { @("UNKNOWN", "this name is in the poll twice") } else { $as = Get-Alias $sp @($g) $n $x.r; Get-Row $sp $g $as $e.d }
       if ($s[0] -eq "PLAYED") { $e.p++; $ox = if ($o -and $o.x) { $o.x.PSObject.Properties[$n] }; if ($ox) { & $add "player" $e.d $x.id $n $ox.Value[0] "PLAYED" "found in the game's record" }; continue }
       if ($s[0] -eq "UNKNOWN") { $unk++ }; $e.x[$n] = @($s[0], $s[1])
       $w = if ($o -and $o.x -and $o.x.PSObject.Properties[$n]) { [string]$o.x.PSObject.Properties[$n].Value[0] } elseif ($o -and $o.ok) { "PLAYED" } elseif ($sp -eq "f") { "left out (not a starter)" } else { "counted as played" }
@@ -250,7 +259,7 @@ if (-not $ReportOnly) { foreach ($sp in $Sports.Split(",")) {
   foreach ($x in $dtodo) { $gs = $daily[$x.d]; $e = [ordered]@{ d = $x.d; ok = 1; f = 0; n = $x.r.Count; p = 0; x = [ordered]@{} }; $o = $od[$x.k]; $unk = 0; $sk = Get-StatKey $x.t $sp; $agree = 0; $chk = 0; $odd = @()
     $openDay = -not $gs.Count -or $lost -contains $x.d -or @($gs | Where-Object { $_.state -eq "open" }).Count
     $dup = @($x.r | Group-Object { Get-PartKey ([string]$_[1]) } | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
-    foreach ($r in $x.r) { $n = [string]$r[1]; $key = Get-PartKey $n; $mk = "$($x.d)|$key"; $s = $memo[$mk]
+    foreach ($r in $x.r) { $own = [string]$r[1]; $n = Get-Alias $sp $gs $own @($x.r | ForEach-Object { [string]$_[1] }); $key = Get-PartKey $n; $mk = "$($x.d)|$key"; $s = $memo[$mk]
       if (-not $s) { $in = @($dk[$x.d][$key] | Where-Object { $_ })
         if ($in.Count -eq 1) { $s = Get-Row $sp $in[0] $n $x.d }
         elseif ($in.Count -gt 1) { $a = @($in | ForEach-Object { , @(Get-Row $sp $_ $n $x.d) }); $s = if (@($a | Where-Object { $_[0] -ne "PLAYED" }).Count) { @("UNKNOWN", "players with this name were in two games that day") } else { @("PLAYED", "", $null) } }
@@ -263,7 +272,7 @@ if (-not $ReportOnly) { foreach ($sp in $Sports.Split(",")) {
             if (-not $c.Count -and $sp -ne "m") { $c = @(foreach ($g in $gs) { foreach ($t in $g.teams) { foreach ($m in @(Find-Squad $sp $g $t.id $n -Strict)) { , @($g, $m) } } }) }
             $s = if ($c.Count -eq 1) { Get-Row $sp $c[0][0] ([string]$c[0][1]) $x.d } else { @("UNKNOWN", $(if ($c.Count) { "several players of that day fit the name" } else { "his name is not in ESPN's records" })) } } }
         $memo[$mk] = $s }
-      if ($dup -contains $key) { $s = @("UNKNOWN", "this name is in the poll twice") }
+      $n = $own; $key = Get-PartKey $n; if ($dup -contains $key) { $s = @("UNKNOWN", "this name is in the poll twice") }
       # Real graded him a hit, so he did something in a game: a record that says otherwise is about someone else, or wrong
       if ([int]$r[3] -eq 1 -and $s[0] -ne "PLAYED") { $s = @("UNKNOWN", "Real counted a hit, but the game records say: $($s[0].ToLower()) ($($s[1]))") }
       if ($s[0] -eq "PLAYED") { $e.p++
@@ -281,7 +290,7 @@ if (-not $ReportOnly) { foreach ($sp in $Sports.Split(",")) {
     $od[$x.k] = $e }
 
   $po = [ordered]@{}; foreach ($k in ($op.Keys | Sort-Object { [int]$_ })) { $po[$k] = $op[$k] }; $do = [ordered]@{}; foreach ($k in ($od.Keys | Sort-Object)) { $do[$k] = $od[$k] }
-  Save-Json (Join-Path $Out "$sp.json") ([ordered]@{ updated = $stamp; polls = $po; daily = $do }); Save-Json (Join-Path $Out "log_$sp.json") ([ordered]@{ updated = $stamp; rows = $log.ToArray() })
+  Save-Json (Join-Path $Out "$sp.json") $(if ($sp -eq "f") { $ak = [ordered]@{}; foreach ($k in ($Aka.Keys | Sort-Object)) { $ak[$k] = $Aka[$k] }; [ordered]@{ updated = $stamp; polls = $po; daily = $do; aka = $ak } } else { [ordered]@{ updated = $stamp; polls = $po; daily = $do } }); Save-Json (Join-Path $Out "log_$sp.json") ([ordered]@{ updated = $stamp; rows = $log.ToArray() })
   Write-Host "${sp}: saved, $($log.Count - $was0) log lines ($([int]$clock.Elapsed.TotalSeconds) s)"
 } }
 if ($NoReport) { exit 0 }

@@ -20,6 +20,7 @@ $day = if ($src.date) { [string]$src.date } else { (Get-Date).ToString("yyyy-MM-
 $byFile = @{}
 $added = 0; $skipped = 0
 . (Join-Path $PSScriptRoot "poll_days.ps1"); $show = @()   # the polls for polls.html
+. (Join-Path $PSScriptRoot "fc_rules.ps1"); . (Join-Path $PSScriptRoot "fc_store.ps1"); $fcErr = @(); $fcTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")   # soccer polls are checked once more, and every one that is not saved is logged with its reason
 $late = @()   # polls of a day that should have been read before
 foreach ($p in @($src.polls)) {
   $sp = [string]$p.sport
@@ -31,6 +32,9 @@ foreach ($p in @($src.polls)) {
     foreach ($x in $full) { if ([int]$x.p -ne 1 + @($full | Where-Object { [int]$_.v -gt [int]$x.v }).Count) { $why = "place $($x.p) ($($x.n)) does not add up" } }
     if ($null -ne $p.v -and [int]$p.v -ne ($full | ForEach-Object { [int]$_.v } | Measure-Object -Sum).Sum) { $why = "the votes do not match the reader" }
   }
+  if ($sp -in "fc", "soccer") {
+    $v = if ($why) { @("bad|saving|$why") } else { @(Test-FcPoll @{ id = $p.pid; q = [string]$p.title; d = $day; e = [string]$p.game -replace ' (Final Score|Box Score|Match Stats).*$', ''; u = ([string]$p.code) -replace '^https?://[^/]+', ''; t = "pre"; noone = $full.Count -ne $rows.Count; rows = @($rows | ForEach-Object { , @([string]$_.n, [int]$_.p, $_.v) }) } (Get-Date).AddDays(1).ToString("yyyy-MM-dd")) }
+    foreach ($x in $v) { $l, $k, $m = $x.Split("|", 3); if ($l -eq "bad") { $why = $m } elseif ($k -eq "incomplete") { continue }; $fcErr += [ordered]@{ ts = $fcTime; src = "poll saver"; id = [string]$p.pid; why = $(if ($l -eq "bad") { "not saved: $m" } else { "saved, but look at it: $m" }); poll = "$day $($p.title) $($p.game)".Trim() } } }
   if ($why) { Write-Host "NOT SAVED $sp $($p.pid) $($p.title): $why"; $skipped++; continue }
   $f = Join-Path $root ("data\results" + $suffix[$sp.ToLower()] + ".json")
   if (-not $byFile.ContainsKey($f)) {
@@ -47,6 +51,7 @@ foreach ($p in @($src.polls)) {
   if (-not $was -and $day -lt (Get-Date).AddDays(-2).ToString("yyyy-MM-dd")) { $late += $day }
   $added++
 }
+$fcLog = @(); if ($fcErr.Count) { try { Add-FcLog (Join-Path $root "data/fc/errors.json") "errors" $fcErr 500; $fcLog = @((Join-Path $root "data/fc/errors.json")) } catch { Write-Host "ERROR LOG not updated: $_" } }
 foreach ($f in $byFile.Keys) {
   $polls = $byFile[$f]
   $keys = @($polls.Keys)
@@ -62,7 +67,7 @@ Write-Host "RESULTS saved $added polls, skipped $skipped"
 if ($NoPush -or $byFile.Count -eq 0) { exit 0 }
 Push-Location $root
 try {
-  git add -- (@($byFile.Keys) + $pages)
+  git add -- (@($byFile.Keys) + $pages + $fcLog)
   git diff --cached --quiet
   if ($LASTEXITCODE -eq 0) { Write-Host "nothing new to commit"; exit 0 }
   git commit -q -m "Save Real poll results ($day)"
