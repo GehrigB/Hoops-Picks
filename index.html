@@ -54,7 +54,7 @@ th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase}
 .x{padding:2px 8px}
 .lnin{width:5.5em;padding:3px 5px}
 .fcm{grid-column:1/-1;padding:8px 0 10px;border-top:1px solid var(--line)}.fcm .wrap{margin:6px 0}.fct{width:100%;max-width:640px;font-size:13px}.fct th,.fct td{padding:4px 6px;text-align:right;white-space:nowrap}.fct th:first-child,.fct td:first-child{text-align:left;white-space:normal}.fct thead tr:first-child th{text-align:center;font-size:11px}.fct tr.me td{background:var(--up,rgba(127,127,127,.12))}.fcm label{display:inline-block;font-weight:400}@media(max-width:700px){.fct{font-size:12px}.fct th,.fct td{padding:4px 2px}.fct th{letter-spacing:0;font-size:11px}}
-.pill{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor;white-space:nowrap}.pill.none{color:var(--mute);font-weight:400;border-style:dashed}
+#today .gm td:last-child{white-space:normal}#today .gm .pill{margin:3px 0 3px 6px}.pill{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor;white-space:nowrap}.pill.none{color:var(--mute);font-weight:400;border-style:dashed}
 .mbt{display:inline-block;margin-left:3px;padding:1px 6px;border-radius:999px;font-size:11px;border:1px dashed var(--mute);color:var(--mute);background:none;cursor:pointer;white-space:nowrap;font-family:inherit}.mbt.on{border-style:solid;border-color:#c77d00;color:#c77d00;font-weight:700}
 .sl td{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer;font-size:15px}.sl .car{display:inline-block;width:1em;color:var(--mute)}
 .gm{cursor:pointer}.gm:hover{background:rgba(127,127,127,.08)}.gm .car{display:inline-block;width:1em;color:var(--mute)}
@@ -87,7 +87,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 .tabs button{padding:8px 10px;font-size:13px}
 #lgbar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}#lgbar button{padding:8px 0}
 #todaycard{margin-top:4px!important}.wrap{margin-top:8px}
-#daybar button{padding:8px 7px;font-size:12px}.sl td,#today .gm td:last-child{white-space:normal}#today .pill{margin:3px 4px 0 0;}#tab-psp>h2{display:none}
+#daybar button{padding:8px 7px;font-size:12px}.sl td{white-space:normal}#today .gm .pill{margin:3px 4px 0 0;}#tab-psp>h2{display:none}
 }
 @media(max-width:350px){#lgbar button{font-size:11.5px}}
 </style>
@@ -267,7 +267,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <textarea id="tpaste" aria-label="T-Rank rows from barttorvik.com" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v156 (safer saving, soccer quarter-goal lines, odds key checks)</p>
+<p class="note" id="ver">Page version: v157 (all picks of a match show without scrolling sideways)</p>
 </main>
 <footer class="foot"><p><b>Hardwood Picks is information only.</b> It does not take bets, hold money or place wagers. Picks are statistical estimates, not guarantees. Scores, standings and DraftKings lines come from ESPN's public feeds and can be late or wrong, so check with your sportsbook before you act on them.</p>
 <p>21+ in most US states. If betting stops being fun, call or text <a href="tel:18004262537">1-800-GAMBLER</a> or visit <a href="https://www.ncpgambling.org/" target="_blank" rel="noopener">ncpgambling.org</a>. You can also <button type="button" class="lnk" data-go="my" data-sec="m-limits">set a limit or take a break</button>.</p></footer>
