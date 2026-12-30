@@ -1,0 +1,1 @@
+{"runs":[{"ts":"2026-12-30T01:00:19Z","sec":144.2,"requests":680,"failed":0,"retries":0,"codes":{"200":680},"ms50":58,"ms95":86,"max":273,"stopped":null,"known":1427,"listed":35,"n":{"found":0,"moved":0,"kept":0,"gone":0,"window":20,"rechecked":60,"walked":600},"new":[]}]}
