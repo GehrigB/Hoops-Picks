@@ -1,0 +1,56 @@
+name: Consensus lab
+
+on:
+  schedule:
+    - cron: "50 7,17 * * *"     # twice a day: save prices, predict matches that have not started, grade finished ones
+    - cron: "20 9 * * 3"        # Wednesdays: also try new configurations
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Leave empty, or type research"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: consensus-lab
+  cancel-in-progress: false
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Keep finished seasons between runs
+        uses: actions/cache@v4
+        with:
+          path: .lab-cache
+          key: lab-${{ github.run_id }}
+          restore-keys: lab-
+      - name: Collect, predict, grade
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}     # optional: turns on US sports
+          MODE: ${{ github.event.schedule == '20 9 * * 3' && 'research' || github.event.inputs.mode }}
+        run: node consensus/run.js "$MODE"
+      - name: Save changes
+        if: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          git add data/consensus
+          git diff --cached --quiet || git commit -m "Consensus lab"
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep 5
+          done
+          echo "::error::The new data could not be saved to the repository (5 tries)"
+          exit 1

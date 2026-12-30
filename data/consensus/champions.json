@@ -1,0 +1,15 @@
+{
+ "locked": "2026-12-30",
+ "pickedOn": "validation seasons 2021-22 to 2023-24 only, before the test seasons were scored",
+ "engine": "lab-1.0.0",
+ "x12": {
+  "A": {"eng": "A", "agg": "wmedian", "lam": 30, "devig": "power", "cx": 5},
+  "B": {"eng": "B", "kind": "top", "k": 2, "metric": "close", "devig": "power", "scope": "all", "cx": 6},
+  "C": {"eng": "C", "kind": "fixed", "alpha": 0.75, "cx": 10}
+ },
+ "ou25": {
+  "A": {"eng": "A", "agg": "mean", "devig": "power", "cx": 1},
+  "B": {"eng": "B", "kind": "top", "k": 1, "metric": "result", "devig": "power", "scope": "all", "cx": 6},
+  "C": {"eng": "C", "kind": "fixed", "alpha": 0.5, "cx": 10}
+ }
+}
