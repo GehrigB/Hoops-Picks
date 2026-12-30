@@ -94,5 +94,6 @@ try {
   }
   $al = @((Read-FcJson (Join-Path (Split-Path $PSScriptRoot -Parent) "data/fc/aliases.json")).players); Check "every other name has its evidence, once" "$(@($al | Where-Object { -not $_.real -or -not $_.espn -or -not $_.why }).Count) $(@($al | Group-Object real | Where-Object { $_.Count -gt 1 }).Count)" "0 0"
   $aka = (Read-FcJson (Join-Path (Split-Path $PSScriptRoot -Parent) "data/participation/f.json")).aka; Check "the page's name list holds whole names" @($aka.PSObject.Properties | Where-Object { ([string]$_.Value).Length -lt 3 -and $_.Value -ne "?" }).Count "0"
+  $wf = Join-Path (Split-Path $PSScriptRoot -Parent) ".github/workflows"; foreach ($x in @(@("coverage.yml", "coverage.ps1"), @("coverage.yml", "fc_health.ps1"), @("fc.yml", "fetch_fc_games.ps1"))) { Check "$($x[0]) really runs $($x[1])" ([IO.File]::ReadAllText((Join-Path $wf $x[0])) -match "(?m)^\s*(run:\s*)?\./tools/$([regex]::Escape($x[1]))") "True" }
 } finally { [IO.Directory]::Delete($tmp, $true) }
 "$($script:good) checks passed, $($script:bad) failed"; if ($script:bad) { exit 1 }
