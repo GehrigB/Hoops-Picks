@@ -62,6 +62,33 @@ def jget(url):
         return 0, None
 
 
+POLLS_REFUSED = 0   # refusals in a row from the poll addresses
+
+
+def polls_off():
+    return POLLS_REFUSED >= 4
+
+
+def poll_get(url):
+    """A Real poll address: without a login they refuse (401), so after 4 refusals in a row this run stops asking."""
+    global POLLS_REFUSED
+    if polls_off():
+        return 0, None
+    st, j = jget(url)
+    if st in (401, 403):
+        POLLS_REFUSED += 1
+        if polls_off():
+            print(f"POLLS Real refuses the poll addresses ({st}), so they are skipped for the rest of this run")
+    elif st == 200:
+        POLLS_REFUSED = 0
+    return st, j
+
+
+def read_db(fp):
+    """A saved file, {} when there is none yet. A file that is there but cannot be read raises: it must not be replaced by an empty one."""
+    return json.loads(fp.read_text()) if fp.exists() else {}
+
+
 def feed(gid):
     return jget(FEED.format(gid))
 
@@ -201,6 +228,8 @@ def harvest(games, now):
             continue
         if age < 0 or age > 30 * 3600:
             continue
+        if polls_off():
+            break
         tried += 1
         st, fj = feed(g["id"])
         time.sleep(PAUSE)
@@ -215,7 +244,8 @@ def harvest(games, now):
             if not stat:
                 continue
             rows = []
-            _, res = jget(f"{REAL_M}/polls/{pid}/results")
+            pj = None
+            _, res = poll_get(f"{REAL_M}/polls/{pid}/results")
             for row in (res or {}).get("results") or []:
                 pl = row.get("player") or {}
                 try:
@@ -226,7 +256,7 @@ def harvest(games, now):
                 if nm and pl:
                     rows.append((nm, rank, pl.get("teamId")))
             if not rows:           # results not open yet: the poll's options carry how many picked each player
-                _, pj = jget(f"{REAL_M}/polls/{pid}")
+                _, pj = poll_get(f"{REAL_M}/polls/{pid}")
                 opts = [o for o in (((pj or {}).get("poll") or {}).get("options") or [])
                         if isinstance(o.get("count"), (int, float)) and not NO_ONE.match(str(o.get("label") or ""))]
                 opts.sort(key=lambda o: -o["count"])
@@ -279,6 +309,8 @@ def poll_info(games, now):
         db = {}
     got = failed = 0
     for g in games:
+        if polls_off():
+            break
         if g["state"] != "pre":
             continue
         try:
@@ -298,7 +330,7 @@ def poll_info(games, now):
             old = db.get(str(pid))
             if old and now.timestamp() - old.get("ts", 0) / 1000 < 3600 and old.get("mw") is not None:
                 continue
-            _, pj = jget(f"{REAL_M}/polls/{pid}")
+            _, pj = poll_get(f"{REAL_M}/polls/{pid}")
             time.sleep(PAUSE)
             P = (pj or {}).get("poll")
             if not P:
@@ -334,10 +366,8 @@ def box_rows(sj):
                 row = dict(zip(labels, st))
 
                 def iv(k):
-                    try:
-                        return int(float(str(row.get(k, "0")).split("-")[0].split("/")[0]))
-                    except ValueError:
-                        return 0
+                    m = re.match(r"-?\d+", str(row.get(k, "0")).strip())   # "5-11" is 5, "-3" (yards lost) is -3
+                    return int(m.group()) if m else 0
                 p = players.setdefault(pkey(nm), {})
                 if SPORT == "nba":
                     p.update({"pts": iv("PTS"), "reb": iv("REB"), "ast": iv("AST"), "tpm": iv("3PT")})
@@ -380,11 +410,24 @@ def espn_box(games, now):
     """Final box scores from ESPN, so History can tell whether each player pick hit.
     Real's game is matched to ESPN's by the two team names and the date."""
     fp = BOX
-    try:
-        db = json.loads(fp.read_text()) if fp.exists() else {}
-    except Exception:
-        db = {}
+    db = read_db(fp)
     bg = db.setdefault("games", {})
+    # finished games whose box score was never found (an ESPN outage, or a game added late): a few more tries each
+    tries = db.setdefault("tries", {})
+    here = {g["id"] for g in games}
+    hist = read_db(DATA / f"history{SUF}.json").get("games", {})
+    late = [i for i in list(hist)[-200:] if i not in bg and i not in here and tries.get(i, 0) < 3][:10]
+    for gid in late:
+        st, j = feed(gid)
+        time.sleep(PAUSE)
+        if st in (200, 404):
+            tries[gid] = tries.get(gid, 0) + 1
+        g = parse(j) if st == 200 else None
+        if g:
+            games = games + [g]
+    for i in list(tries):
+        if i in bg or i not in hist:
+            del tries[i]
     new = missing = 0
     scoreboards = {}
     for g in games:
@@ -469,7 +512,12 @@ def main():
             if state["cursor"].get(str(blk[0]), blk[0]) > blk[1] and blk[1] + 1 not in starts and newest + 1 <= blk[1] + 200:
                 state["cursor"][str(blk[0])] = max(blk[0], newest - 40)
                 blk[1] = max(blk[1], newest + 200)
-    games = []
+    old = {}
+    try:
+        old = {g["id"]: g for g in read_db(DATA / f"schedule{SUF}.json").get("games", [])}
+    except Exception:
+        pass
+    games, answered, asked = [], 0, 0
     for gid, dt in list(state["seen"].items()):
         try:
             d = when(dt)
@@ -482,19 +530,22 @@ def main():
             continue
         st, j = feed(gid)
         g = parse(j) if st == 200 else None
+        asked += 1
+        answered += st in (200, 404)
         if g:
             state["seen"][gid] = g["start"]
             games.append(g)
+        elif st != 404 and gid in old:   # no answer this time: keep the game as it was instead of dropping it
+            games.append(old[gid])
         time.sleep(PAUSE)
+    if asked and not answered:
+        sys.exit(f"Real did not answer for any of {asked} games. The files were left as they are.")
     games.sort(key=lambda g: g["start"])
     STATE.write_text(json.dumps(state, separators=(",", ":")))
     (DATA / f"schedule{SUF}.json").write_text(json.dumps({"updated": now.isoformat(), "games": games}, separators=(",", ":")))
     # final scores for the History tab
     hp = DATA / f"history{SUF}.json"
-    try:
-        hist = json.loads(hp.read_text()) if hp.exists() else {}
-    except Exception:
-        hist = {}
+    hist = read_db(hp)
     hg = hist.setdefault("games", {})
     for g in games:
         try:

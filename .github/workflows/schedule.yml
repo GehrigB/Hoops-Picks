@@ -24,6 +24,7 @@ concurrency:
 jobs:
   schedule:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,6 +47,9 @@ jobs:
           for f in data/schedule*.json data/history*.json data/placements*.json data/realpolls*.json data/daily*.json; do [ -e "$f" ] && git add "$f"; done
           git diff --cached --quiet || git commit -m "Update today's games"
           for i in 1 2 3 4 5; do
-            git pull --rebase && git push && break
+            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
             sleep 5
           done
+          echo "::error::The new data could not be saved to the repository (5 tries)"
+          exit 1

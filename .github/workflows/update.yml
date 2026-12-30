@@ -35,13 +35,16 @@ jobs:
           python-version: "3.12"
       - name: Download ESPN player game logs (men's)
         if: ${{ github.event.inputs.league != 'womens' }}
-        run: python fetch_espn.py "${{ github.event.inputs.days || '3' }}"
+        run: python fetch_espn.py "$DAYS"
+        env:
+          DAYS: ${{ github.event.inputs.days || '3' }}
       - name: Download ESPN player game logs (women's)
         if: ${{ github.event.inputs.league != 'mens' }}
         continue-on-error: true
-        run: python fetch_espn.py "${{ github.event.inputs.days || '3' }}"
+        run: python fetch_espn.py "$DAYS"
         env:
           LEAGUE: womens
+          DAYS: ${{ github.event.inputs.days || '3' }}
       - name: Save changes
         if: ${{ always() }}
         run: |
@@ -50,6 +53,9 @@ jobs:
           git add data
           git diff --cached --quiet || git commit -m "Daily player data update"
           for i in 1 2 3 4 5; do
-            git pull --rebase && git push && break
+            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
             sleep 5
           done
+          echo "::error::The new data could not be saved to the repository (5 tries)"
+          exit 1

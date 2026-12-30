@@ -38,6 +38,9 @@ jobs:
           for f in data/schedule_l.json data/history_l.json data/realpolls_l.json data/placements_l.json data/box_l.json data/probe_l.json data/nfl_state.json data/schedule_c.json data/history_c.json data/realpolls_c.json data/placements_c.json data/box_c.json data/probe_c.json data/ncaaf_state.json data/schedule_h.json data/history_h.json data/realpolls_h.json data/placements_h.json data/box_h.json data/probe_h.json data/nhl_state.json; do [ -e "$f" ] && git add "$f"; done
           git diff --cached --quiet || git commit -m "Update football and hockey games"
           for i in 1 2 3 4 5; do
-            git pull --rebase && git push && break
+            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
             sleep 5
           done
+          echo "::error::The new data could not be saved to the repository (5 tries)"
+          exit 1

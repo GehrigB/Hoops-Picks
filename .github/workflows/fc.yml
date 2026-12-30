@@ -33,6 +33,9 @@ jobs:
           git add data/fc_games.json data/fc
           git diff --cached --quiet || git commit -m "Update FC matches"
           for i in 1 2 3 4 5; do
-            git pull --rebase && git push && break
+            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
             sleep 5
           done
+          echo "::error::The new data could not be saved to the repository (5 tries)"
+          exit 1

@@ -1,0 +1,165 @@
+<!doctype html><meta charset="utf-8"><title>Update job checks</title>
+<!-- Runs the real fetch_*.py scripts in the browser (Pyodide) with a pretend ESPN and Real, in a pretend folder. Nothing real is read or changed.
+     Open through a local server. ?dir=<folder> tests the scripts in another folder, to compare an older version. -->
+<pre id="o">loading Python (about 10 MB, first time only)...</pre>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script type="text/plain" id="py">
+import sys, os, io, json, shutil, time, datetime, contextlib, urllib.request, urllib.error
+UTC = datetime.timezone.utc
+NOW = datetime.datetime.now(UTC)
+LOG, CALLS = [], []
+time.sleep = lambda s: SLEPT.append(s)
+SLEPT = []
+
+def iso(hours):
+    return (NOW + datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%MZ")
+
+def run(script, net, files=None, args=(), env=None):
+    """Run one script in an empty folder. net(url) returns an object, or an int for an HTTP error, or None for no connection."""
+    shutil.rmtree("/w", ignore_errors=True); os.makedirs("/w/data"); os.chdir("/w")
+    for n, v in (files or {}).items():
+        open("/w/data/" + n, "w").write(v if isinstance(v, str) else json.dumps(v))
+    CALLS.clear(); SLEPT.clear()
+    class R(io.BytesIO):
+        status = 200
+    def opener(req, timeout=0):
+        u = req.full_url; CALLS.append(u); v = net(u)
+        if v is None: raise OSError("no connection")
+        if isinstance(v, int): raise urllib.error.HTTPError(u, v, "x", {}, None)
+        return R((v if isinstance(v, str) else json.dumps(v)).encode())
+    urllib.request.urlopen = opener
+    os.environ.pop("LEAGUE", None); os.environ.update(env or {})
+    sys.argv = [script, *args]; out = io.StringIO(); code = 0
+    with contextlib.redirect_stdout(out):
+        try: exec(compile(SRC[script], script, "exec"), {"__name__": "__main__"})
+        except SystemExit as e: code = e.code or 0
+        except Exception as e: code = repr(e)
+    def rd(n):
+        try: return json.load(open("/w/data/" + n))
+        except Exception: return None
+    return code, out.getvalue(), rd
+
+def ok(name, good, note=""):
+    LOG.append(("PASS " if good else "FAIL ") + name + ("" if good else "   -> " + str(note)[:300]))
+
+# ---------- college games ----------
+def ev(i, away, home, a, h, hours, state="post", neutral=True):
+    return {"id": i, "date": iso(hours), "status": {"type": {"state": state, "completed": state == "post"}},
+            "competitions": [{"neutralSite": neutral, "competitors": [
+                {"homeAway": "home", "score": str(h), "team": {"id": "1", "location": home, "abbreviation": home[:3]}},
+                {"homeAway": "away", "score": str(a), "team": {"id": "2", "location": away, "abbreviation": away[:3]}}]}]}
+def rec(i, away, home, hours, final=None):
+    r = {"id": i, "start": iso(hours), "spread": -3, "total": 140, "book": "x", "away": {"name": away, "abbr": "A"}, "home": {"name": home, "abbr": "H"}, "neutral": True, "model": {"margin": 1, "total": 140}}
+    if final: r["final"] = {"away": final[0], "home": final[1]}
+    return r
+def espn(day_events, polls=401, down=()):
+    def net(u):
+        if "scoreboard" in u:
+            d = u.split("dates=")[1][:8]
+            return None if d in down or down == "all" else {"events": day_events.get(d, [])}
+        if "/polls/" in u: return polls
+        if "/feed" in u: return {"posts": [{"additionalInfo": {"pollId": 900 + n, "type": "totaloverunder"}} for n in range(5)]}
+        return 404
+    return net
+day = lambda off: (datetime.date.today() + datetime.timedelta(days=off)).strftime("%Y%m%d")
+
+hist = {"games": {"1": rec("1", "Duke", "Texas Tech", -5)}}
+c, o, rd = run("fetch_today.py", espn({day(0): [ev("1", "Texas Tech", "Duke", 48, 68, -5)]}), {"history.json": hist})
+f = rd("history.json")["games"]["1"].get("final")
+ok("final score stays with its team when ESPN swaps home and away", f == {"away": 68, "home": 48}, f)
+
+old = {"games": {"1": rec("1", "Duke", "Texas Tech", -120, (48, 68)), "2": rec("2", "Iowa", "Utah", -120), "3": rec("3", "Yale", "Rice", -120, (60, 61))}}
+evs = [ev("1", "Texas Tech", "Duke", 48, 68, -120), ev("2", "Iowa", "Utah", 70, 71, -120), ev("3", "Yale", "Rice", 60, 61, -120)]
+eastern = (NOW - datetime.timedelta(hours=125)).strftime("%Y%m%d")
+c, o, rd = run("fetch_today.py", espn({eastern: evs}), {"history.json": old})
+g = rd("history.json")["games"]
+ok("a final saved on the wrong team is corrected later", g["1"].get("final") == {"away": 68, "home": 48}, g["1"].get("final"))
+ok("a final that was missed is filled in later", g["2"].get("final") == {"away": 70, "home": 71}, g["2"].get("final"))
+ok("a right final is left alone", g["3"].get("final") == {"away": 60, "home": 61})
+n1 = sum("scoreboard" in u for u in CALLS)
+again = rd("history.json")
+c, o, rd = run("fetch_today.py", espn({eastern: evs}), {"history.json": again})
+ok("a past day is read again only once", sum("scoreboard" in u for u in CALLS) == 3 and n1 == 4, (n1, sum("scoreboard" in u for u in CALLS)))
+c, o, rd = run("fetch_today.py", espn({}, down=(eastern,)), {"history.json": old})
+ok("a past day ESPN did not answer for is tried again next time", eastern not in "".join(x.replace("-", "") for x in rd("history.json").get("rechecked", ["none"])) and "rechecked" in rd("history.json"))
+
+pre = [ev(str(10 + n), "A%d" % n, "B%d" % n, 0, 0, 5, "pre") for n in range(12)]
+c, o, rd = run("fetch_today.py", espn({day(0): pre}))
+polls = [u for u in CALLS if "/polls/" in u]
+ok("refused poll addresses are not asked again and again", len(polls) <= 6, f"{len(polls)} requests, {sum(SLEPT):.0f} s of waiting")
+ok("the job does not wait long for refused polls", sum(SLEPT) < 20, f"{sum(SLEPT):.0f} s of waiting")
+
+good = {"updated": "x", "games": [{"id": "77", "start": iso(5), "state": "pre", "away": {"name": "A"}, "home": {"name": "B"}}]}
+c, o, rd = run("fetch_today.py", espn({}, down="all"), {"schedule.json": good, "history.json": hist})
+ok("ESPN down: the last good game list is kept", rd("schedule.json") == good, rd("schedule.json"))
+ok("ESPN down: the job reports a failure", c != 0, c)
+c, o, rd = run("fetch_today.py", espn({}, down="all"), {"schedule_w.json": good}, env={"LEAGUE": "womens"})
+ok("ESPN down, women's: same", rd("schedule_w.json") == good and c != 0, c)
+part = {"games": [{"id": "77", "start": datetime.date.today().isoformat() + "T18:00Z", "state": "pre", "completed": False, "neutral": False, "spread": None, "total": None, "book": None, "away": {"name": "A", "abbr": "A"}, "home": {"name": "B", "abbr": "B"}}]}
+c, o, rd = run("fetch_today.py", espn({day(1): [ev("88", "C", "D", 0, 0, 24, "pre")]}, down=(day(0),)), {"schedule.json": part})
+ok("one day missing: that day's games are kept", {g["id"] for g in rd("schedule.json")["games"]} == {"77", "88"}, rd("schedule.json"))
+c, o, rd = run("fetch_today.py", espn({}))
+ok("a day without games is not an error", c == 0 and rd("schedule.json")["games"] == [], c)
+c, o, rd = run("fetch_today.py", espn({day(0): [ev("1", "A", "B", 1, 2, -5)]}), {"history.json": "{broken"})
+ok("a damaged history file is not replaced by an empty one", open("/w/data/history.json").read() == "{broken" and c != 0, c)
+
+# ---------- player logs ----------
+def logs(pts):
+    def net(u):
+        if "scoreboard" in u: return {"events": [ev("5", "Duke", "Iowa", 70, 60, -20)]}
+        return {"boxscore": {"players": [{"team": {"id": "2"}, "statistics": [{"labels": ["MIN", "PTS", "REB", "AST", "3PT"], "athletes": [
+            {"athlete": {"id": "9", "displayName": "Test Player"}, "stats": ["30", str(pts), "5", "2", "1-4"]}]}]}]}}
+    return net
+c, o, rd = run("fetch_espn.py", logs(10)); one = rd("player_games.json")
+c, o, rd = run("fetch_espn.py", logs(12), {"player_games.json": one}); two = rd("player_games.json")
+ok("player logs: a stat ESPN corrected is corrected here", len(two) == 1 and two[0]["pts"] == 12, two)
+c, o, rd = run("fetch_espn.py", logs(12), {"player_games.json": two})
+ok("player logs: running twice adds nothing twice", rd("player_games.json") == two)
+c, o, rd = run("fetch_espn.py", lambda u: None, {"player_games.json": two})
+ok("player logs: ESPN down: nothing is lost and the job reports a failure", rd("player_games.json") == two and c != 0, c)
+
+# ---------- NFL and the other Real sports ----------
+def rg(i, hours, closed):
+    return {"game": {"id": i, "dateTime": iso(hours), "isClosed": closed, "homeTeam": {"displayName": "Dallas Cowboys", "key": "DAL"}, "awayTeam": {"displayName": "New York Giants", "key": "NYG"}, "homeTeamScore": 20, "awayTeamScore": 17},
+            "posts": [{"additionalInfo": {"pollId": 100 + n, "type": "player"}, "header": "Player to score a TD"} for n in range(6)]}
+box = {"boxscore": {"players": [{"statistics": [
+    {"name": "rushing", "labels": ["CAR", "YDS", "TD"], "athletes": [{"athlete": {"displayName": "Joe Back"}, "stats": ["2", "-3", "0"]}]},
+    {"name": "receiving", "labels": ["REC", "YDS", "TD"], "athletes": [{"athlete": {"displayName": "Joe Back"}, "stats": ["4", "40", "1"]}]}]}]}}
+def real(games, st=404):
+    def net(u):
+        if "/polls/" in u: return 401
+        if "/feed" in u: return games.get(u.split("/games/")[1].split("/")[0], st)
+        if "scoreboard" in u: return {"events": [{"id": "e1", "competitions": [{"competitors": [{"team": {"displayName": "Dallas Cowboys"}}, {"team": {"displayName": "New York Giants"}}]}]}]}
+        if "summary" in u: return box
+        return 404
+    return net
+def state(seen): return {"cursor": {"19600": 19801}, "seen": seen, "blocks": [[19600, 19800]]}
+G = {"19700": rg(19700, -20, True), "19701": rg(19701, 20, False)}
+seen = {k: v["game"]["dateTime"] for k, v in G.items()}
+c, o, rd = run("fetch_nba.py", real(G), {"nfl_state.json": state(seen)}, ["nfl"])
+p = ((rd("box_l.json") or {}).get("games", {}).get("19700") or {}).get("joeback")
+ok("yards lost count as yards lost", p and p["ryd"] == -3 and p["cyd"] == 40 and p["td"] == 1, p)
+ok("NFL: the game list and the final are saved", len(rd("schedule_l.json")["games"]) == 2 and rd("history_l.json")["games"]["19700"]["final"] == {"away": 17, "home": 20})
+ok("NFL: refused poll addresses are asked at most 4 times", sum("/polls/" in u for u in CALLS) <= 4, sum("/polls/" in u for u in CALLS))
+sched, H = rd("schedule_l.json"), rd("history_l.json")
+c, o, rd = run("fetch_nba.py", real({"19700": G["19700"]}, 500), {"nfl_state.json": state(seen), "schedule_l.json": sched, "history_l.json": H}, ["nfl"])
+ok("NFL: a game Real did not answer for stays in the list", {g["id"] for g in rd("schedule_l.json")["games"]} == {"19700", "19701"}, rd("schedule_l.json")["games"])
+c, o, rd = run("fetch_nba.py", real({}, 500), {"nfl_state.json": state(seen), "schedule_l.json": sched, "history_l.json": H}, ["nfl"])
+ok("NFL: Real down: the list is kept and the job fails", rd("schedule_l.json") == sched and c != 0, c)
+c, o, rd = run("fetch_nba.py", real(G), {"nfl_state.json": state(seen), "history_l.json": "{broken"}, ["nfl"])
+ok("NFL: a damaged history file is not replaced by an empty one", open("/w/data/history_l.json").read() == "{broken" and c != 0, c)
+OLD = {"19650": rg(19650, -200, True)}
+c, o, rd = run("fetch_nba.py", real({**G, **OLD}), {"nfl_state.json": state(seen), "history_l.json": {"games": {"19650": {"final": {"away": 1, "home": 2}}}}}, ["nfl"])
+ok("NFL: a box score missed days ago is found later", "19650" in rd("box_l.json")["games"], list(rd("box_l.json")["games"]))
+ok("NFL: the older game does not enter the game list", {g["id"] for g in rd("schedule_l.json")["games"]} == {"19700", "19701"})
+"\n".join(LOG) + "\n\n%d passed, %d failed" % (sum(x.startswith("PASS") for x in LOG), sum(x.startswith("FAIL") for x in LOG))
+</script>
+<script>
+(async()=>{const o=document.getElementById("o");try{
+  const dir=new URLSearchParams(location.search).get("dir")||"..",src={};
+  for(const f of ["fetch_today.py","fetch_nba.py","fetch_espn.py"]){const r=await fetch(dir+"/"+f+"?"+Date.now());if(!r.ok)throw Error(f+" "+r.status);src[f]=await r.text()}
+  const py=await loadPyodide();py.globals.set("SRCJ",JSON.stringify(src));py.runPython("import json\nSRC=json.loads(SRCJ)");
+  o.textContent="running...";await new Promise(r=>setTimeout(r,50));
+  o.textContent=py.runPython(document.getElementById("py").textContent.replace(/&lt;/g,"<"));document.title=/ 0 failed/.test(o.textContent)?"Update job checks: passed":"Update job checks: FAILED";
+}catch(e){o.textContent="Could not run: "+e}})();
+</script>
