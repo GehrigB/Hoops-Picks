@@ -16,6 +16,7 @@ import pathlib
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 
 # LEAGUE=womens python fetch_today.py  -> women's games, ratings file and history (files end in _w)
@@ -36,10 +37,40 @@ def get(url):
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=45) as r:
                 return json.load(r)
         except Exception as e:
-            if attempt == 2:
+            code = getattr(e, "code", 0)
+            refused = 400 <= code < 500 and code not in (408, 429)   # asking again gives the same answer
+            if attempt == 2 or refused:
                 print(f"FAIL {url}: {e}")
                 return None
             time.sleep(2 * (attempt + 1))
+
+
+POLLS_REFUSED = 0   # refusals in a row from the poll addresses
+
+
+def polls_off():
+    return POLLS_REFUSED >= 4
+
+
+def poll_get(url):
+    """A Real poll address. Without a login they mostly refuse (401), so after 4 refusals in a row this run stops
+    asking: retrying every poll used to make the job take 15 minutes for nothing."""
+    global POLLS_REFUSED
+    if polls_off():
+        return None
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+            j = json.load(r)
+        POLLS_REFUSED = 0
+        return j
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            POLLS_REFUSED += 1
+            if polls_off():
+                print(f"POLLS Real refuses the poll addresses ({e.code}), so they are skipped for the rest of this run")
+        return None
+    except Exception:
+        return None
 
 
 def home_spread(odds, home_abbr, away_abbr):
@@ -119,15 +150,15 @@ def model(a, h, neutral, d1=None):
 
 
 # ---------- main ----------
-def load_games(today):
-    games, seen, answered = [], set(), 0
-    for off in (-1, 0, 1):
+def load_games(today, days=(-1, 0, 1)):
+    games, seen, failed = [], set(), []
+    for off in days:
         day = today + datetime.timedelta(days=off)
         sb = get(URL.format(d=day.strftime("%Y%m%d")))
         time.sleep(0.5)
-        if not sb:
+        if not sb or not isinstance(sb.get("events"), list):
+            failed.append(day)
             continue
-        answered += 1
         print(f"ESPN {SPORT} {day}: {len(sb.get('events', []))} events")
         for ev in sb.get("events", []):
             if ev["id"] in seen:
@@ -159,7 +190,7 @@ def load_games(today):
                 "total": float(total) if isinstance(total, (int, float)) else None,
                 "book": (odds.get("provider") or {}).get("name") if odds else None,
             })
-    return games, answered == 3   # True when ESPN answered for all three days
+    return games, failed   # the days ESPN did not answer for
 
 
 # ---------- Real player polls: where each player placed ----------
@@ -187,11 +218,11 @@ def pkey(name):
 
 def read_rows(pid):
     """Each player's place in a closed poll: Real's results when open, else the option counts."""
-    res = get(f"{REAL_M}/polls/{pid}/results") or get(f"{REAL}/polls/{pid}/results")
+    res = poll_get(f"{REAL_M}/polls/{pid}/results") or poll_get(f"{REAL}/polls/{pid}/results")
     time.sleep(0.4)
     rows = (res or {}).get("results") or []
     if not rows:     # results not open yet: after the poll locks, each option carries how many picked that player
-        pj = get(f"{REAL_M}/polls/{pid}")
+        pj = poll_get(f"{REAL_M}/polls/{pid}")
         time.sleep(0.4)
         opts = [o for o in (((pj or {}).get("poll") or {}).get("options") or [])
                 if isinstance(o.get("count"), (int, float)) and not NO_ONE.match(str(o.get("label") or ""))]
@@ -253,7 +284,10 @@ def discover_daily():
     found = tried = refused = 0
     for pid in range(start, start + 120):
         tried += 1
-        j = get(f"{REAL}/polls/{pid}") or get(f"{REAL_M}/polls/{pid}")
+        if polls_off() and found == 0 and refused == tried - 1:
+            refused = tried
+            break
+        j = poll_get(f"{REAL}/polls/{pid}") or poll_get(f"{REAL_M}/polls/{pid}")
         time.sleep(0.3)
         if not j:
             refused += 1
@@ -321,6 +355,8 @@ def harvest_placements(games):
     polls, players = db.setdefault("polls", {}), db.setdefault("players", {})
     new_polls = tried = 0
     for g in games:
+        if polls_off():   # the game feeds are only read here for their polls
+            break
         recent = False
         try:   # a game that ended in the last hours may still have its polls up
             st = datetime.datetime.fromisoformat(g["start"].replace("Z", "+00:00"))
@@ -376,6 +412,8 @@ def poll_info(games):
     now = datetime.datetime.now(datetime.timezone.utc)
     got = failed = 0
     for g in games:
+        if polls_off():
+            break
         if g.get("state") != "pre":
             continue
         try:
@@ -398,7 +436,7 @@ def poll_info(games):
             old = db.get(str(pid))
             if old and (now.timestamp() - old.get("ts", 0) / 1000) < 3600 and old.get("mw") is not None:
                 continue
-            pj = get(f"{REAL_M}/polls/{pid}")
+            pj = poll_get(f"{REAL_M}/polls/{pid}")
             time.sleep(0.3)
             P = (pj or {}).get("poll")
             if not P:
@@ -426,6 +464,54 @@ def league_avg(ratings):
     if WOMEN and len(ratings) >= 50:
         return sum(t["adjoe"] for t in ratings.values()) / len(ratings)
     return D1_EFF
+
+
+def final_of(rec, g):
+    """The final score in the saved game's own home / away order. ESPN sometimes swaps the two sides of a
+    neutral-court game between the preview and the final, which used to put the scores on the wrong teams."""
+    try:
+        a_s, h_s = int(g["away"]["score"]), int(g["home"]["score"])
+    except (TypeError, ValueError):
+        return None
+    if a_s == 0 and h_s == 0:
+        return None
+    ra, rh = nk(rec["away"]["name"]), nk(rec["home"]["name"])
+    ga, gh = nk(g["away"]["name"]), nk(g["home"]["name"])
+    if ra == gh and rh == ga and ra != rh:
+        a_s, h_s = h_s, a_s
+    return {"away": a_s, "home": h_s}
+
+
+def recheck(hist, today, per_run=3):
+    """Read each past day once more, two days later: fills in finals that were missed and corrects wrong ones.
+    A few days per run. The days already done are kept in hist["rechecked"]."""
+    done = set(hist.get("rechecked") or [])
+    H = hist.get("games", {})
+    days = {}
+    for gid, rec in H.items():
+        try:   # ESPN files a game under its US Eastern day
+            d = datetime.datetime.fromisoformat(rec["start"].replace("Z", "+00:00")) - datetime.timedelta(hours=5)
+        except Exception:
+            continue
+        days.setdefault(d.date(), []).append(gid)
+    due = [d for d in sorted(days, reverse=True) if (today - d).days >= 2 and d.isoformat() not in done][:per_run]
+    filled = fixed = 0
+    for d in due:
+        games, failed = load_games(d, (0,))
+        if failed:
+            continue
+        for g in games:
+            rec = H.get(g["id"])
+            f = final_of(rec, g) if rec and g["completed"] else None
+            if f and f != rec.get("final"):
+                if rec.get("final"):
+                    fixed += 1
+                else:
+                    filled += 1
+                rec["final"] = f
+        done.add(d.isoformat())
+    hist["rechecked"] = sorted(done)
+    print(f"RECHECK days: {len(due)}, missing finals filled: {filled}, finals corrected: {fixed}")
 
 
 def update_history(games, ratings, hist):
@@ -463,13 +549,10 @@ def update_history(games, ratings, hist):
                 rec = {"id": g["id"], "start": g["start"], "spread": g["spread"], "total": g["total"], "book": g["book"],
                        "away": {"name": g["away"]["name"], "abbr": g["away"]["abbr"]},
                        "home": {"name": g["home"]["name"], "abbr": g["home"]["abbr"]}, "neutral": g["neutral"]}
-            try:
-                a_s, h_s = int(g["away"]["score"]), int(g["home"]["score"])
-            except (TypeError, ValueError):
+            f = final_of(rec, g)
+            if not f:
                 continue
-            if a_s == 0 and h_s == 0:
-                continue
-            rec["final"] = {"away": a_s, "home": h_s}
+            rec["final"] = f
             H[g["id"]] = rec
             finals += 1
     return snaps, finals
@@ -477,8 +560,20 @@ def update_history(games, ratings, hist):
 
 def main():
     today = datetime.date.today()
-    games, all_days = load_games(today)
+    games, failed = load_games(today)
+    if len(failed) == 3:   # nothing is written, so the last good list stays on the site
+        sys.exit("ESPN did not answer for any day. The files were left as they are. See the log above.")
     DATA.mkdir(exist_ok=True)
+    if failed:   # keep the games we already had for a day ESPN did not answer for
+        try:
+            old = json.loads((DATA / f"schedule{SFX}.json").read_text())["games"]
+        except Exception:
+            old = []
+        have = {g["id"] for g in games}
+        for g in old:
+            d = datetime.datetime.fromisoformat(g["start"].replace("Z", "+00:00")) - datetime.timedelta(hours=5)
+            if g["id"] not in have and d.date() in failed:
+                games.append(g)
     (DATA / f"schedule{SFX}.json").write_text(json.dumps(
         {"updated": datetime.datetime.now(datetime.timezone.utc).isoformat(), "games": games},
         separators=(",", ":")))
@@ -492,6 +587,7 @@ def main():
     hp = DATA / f"history{SFX}.json"
     hist = json.loads(hp.read_text()) if hp.exists() else {}
     snaps, finals = update_history(games, ratings, hist)
+    recheck(hist, today)
     tracked = len(hist.get("games", {}))
     done = sum(1 for r in hist.get("games", {}).values() if r.get("final"))
     hist["updated"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -507,10 +603,7 @@ def main():
     except Exception as e:
         print(f"REALPOLLS skipped: {e}")
     if not games:
-        if WOMEN or all_days:
-            print("No games on these days.")  # a holiday or the off-season is not an error
-        else:
-            sys.exit("No games found, and ESPN did not answer for every day. See the log above.")
+        print("No games on these days.")  # a holiday or the off-season is not an error
 
 
 if __name__ == "__main__":

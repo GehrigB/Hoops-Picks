@@ -1,0 +1,68 @@
+<!doctype html><meta charset="utf-8"><title>Page checks</title>
+<!-- Opens the real page in a hidden frame with a pretend GitHub, odds service and Real, and checks the parts that once lost data or gave wrong numbers.
+     Open through a local server, never on the live site. ?page=../other.html tests another copy. Your saved settings on this address are put back at the end. -->
+<pre id="o">running...</pre>
+<script>
+(async()=>{
+const out=[],ok=(n,g,x)=>{out.push((g?"PASS ":"FAIL ")+n+(g?"":"   -> "+JSON.stringify(x)));o.textContent=out.join("\n")},o=document.getElementById("o");
+if(!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){o.textContent="This test only runs on a local copy.";return}
+const zz=ms=>new Promise(r=>setTimeout(r,ms)),J=(b,s=200)=>new Response(typeof b==="string"?b:JSON.stringify(b),{status:s}),b64=s=>btoa(unescape(encodeURIComponent(s))),un=s=>JSON.parse(decodeURIComponent(escape(atob(s))));
+const keep=Object.entries(localStorage),wipe=()=>Object.keys(localStorage).forEach(k=>localStorage.removeItem(k));
+const url=new URLSearchParams(location.search).get("page")||"../index.html",html=await (await fetch(url,{cache:"no-store"})).text();
+window.hook=async()=>null;
+const HOOK="<base href='/'><script>(()=>{const F=window.fetch.bind(window);window.__f=[];window.__e=[];addEventListener('error',e=>__e.push(e.message));addEventListener('unhandledrejection',e=>__e.push(String(e.reason)));window.fetch=async(u,o)=>{const s=String(u&&u.url||u);__f.push(s);const r=await parent.hook(s,o||{});if(r)return r;if(/^https?:/.test(s)&&!s.startsWith(location.origin))throw new TypeError('blocked in the test');return F(u,o)}})()<\/script>";
+async function page(L,ls,hook,wait=3000){window.hook=hook||(async()=>null);wipe();localStorage.setItem("hp-league",L);Object.entries(ls||{}).forEach(([k,v])=>localStorage.setItem(k,v));
+  const f=document.createElement("iframe");f.style.cssText="width:900px;height:900px;position:absolute;left:-3000px";f.srcdoc=html.replace("<head>","<head>"+HOOK);document.body.append(f);await new Promise(r=>f.onload=r);await zz(wait);return {f,ev:x=>f.contentWindow.eval(x),w:f.contentWindow,end:()=>f.remove()}}
+try{
+// ---- saving the pick log
+const remote={},mine={};for(let i=0;i<10;i++)remote["r"+i]={gid:"g"+i,ts:Date.now()-i*1e5,name:"X",kind:"x",p:.5};for(let i=0;i<5;i++)mine["m"+i]={gid:"q"+i,ts:Date.now(),name:"Y",kind:"x",p:.5};
+const txt=JSON.stringify(remote);
+async function sync(mode,local){const puts=[];const p=await page("m",{"hp-gh":JSON.stringify({repo:"a/b",token:"test"}),"hp-plog":JSON.stringify(local)},async(u,q)=>{
+   if(!/api\.github\.com/.test(u))return null;
+   if(q.method==="PUT"){if(mode==="busy"&&/plog/.test(u))return J("",409);puts.push([/plog/.test(u),un(JSON.parse(q.body).content)]);return J({content:{sha:"z"}})}
+   if(/git\/blobs/.test(u))return mode==="blobfail"?J("",500):J({content:b64(txt),encoding:"base64"});
+   if(!/plog/.test(u))return J({sha:"d",size:2,content:b64("{}")});
+   if(/^(big|blobfail)$/.test(mode))return J({sha:"s",size:1200000,content:"",encoding:"none"});
+   return J({sha:"s",size:txt.length,content:b64(mode==="corrupt"?"{bad":txt)})},2500);
+  p.ev("ghSync(true)");await zz(2500);const r={saved:puts.filter(x=>x[0]).map(x=>x[1]),other:puts.filter(x=>!x[0]).length,msg:p.w.document.getElementById("syncst").textContent};p.end();return r}
+const all=r=>r.saved.length>0&&r.saved.every(d=>Object.keys(remote).concat(Object.keys(mine)).every(k=>k in d));
+let r=await sync("normal",mine);ok("pick log: saved picks and new picks are joined",all(r),r.msg);
+r=await sync("big",mine);ok("pick log over 1 MB: nothing already saved is lost",all(r),{msg:r.msg,saved:r.saved.map(d=>Object.keys(d).length)});
+r=await sync("blobfail",mine);ok("pick log over 1 MB that cannot be read: nothing is saved over it",!r.saved.length&&!/^· saved/.test(r.msg),{msg:r.msg,saved:r.saved.length});
+r=await sync("corrupt",mine);ok("damaged pick log: nothing is saved over it, and the page says so",!r.saved.length&&/could not be read/.test(r.msg),r.msg);
+r=await sync("busy",mine);ok("a save that never got through is not called saved",!/^· saved/.test(r.msg),r.msg);
+r=await sync("normal",{});ok("nothing typed: no empty save of the poll lines",r.other===0,r.other);
+// ---- odds key
+const oddsRun=async(L,st,body)=>{let n=0;const p=await page(L,{"hp-okey":"k","hp-oauto":"60"},async u=>/the-odds-api/.test(u)?(n++,st?J(body||"{}",st):null):null,3500);
+  p.ev("if(typeof SCHED!=='undefined'&&SCHED)SCHED.games.push({id:'zz',state:'pre',start:new Date(Date.now()+36e5).toISOString(),away:{name:'A',abbr:'A'},home:{name:'B',abbr:'B'}});FCG.zz={id:'zz',conf:'EPL',dt:new Date(Date.now()+36e5).toISOString(),h:'A',a:'B'}");
+  for(let i=0;i<5;i++){await p.ev(L==="f"?"fcAuto()":"autoOdds()");await zz(150)}const m=p.w.document.getElementById("ostat").textContent;p.end();return {n,m}};
+r=await oddsRun("m",401);ok("a refused odds key is not tried every minute",r.n<=1,r);
+r=await oddsRun("m",401,'{"error_code":"OUT_OF_USAGE_CREDITS"}');ok("used-up credits are not called a wrong key",/credits/.test(r.m),r);
+r=await oddsRun("m",429);ok("too fast: the page waits",r.n<=1,r);
+// ---- soccer numbers
+let p=await page("f",{},null,3500);
+const T=2.6,q=p.ev(`[2,2.25,2.5,2.75,3,3.25].map(L=>{let w=0,l=0;for(let k=0;k<=24;k++){const v=fcP(k,${T});(Math.round(L*4)%2?[L-.25,L+.25]:[L]).forEach(x=>{if(k>x)w+=v;else if(k<x)l+=v})}return [L,+fcSolveT(L,w/(w+l)).toFixed(3)]})`);
+ok("soccer: every goal line, quarters too, gives back the true average of 2.6",q.every(x=>Math.abs(x[1]-T)<.005),q);
+const F=await (async()=>{let st=200;window.hook=async u=>/the-odds-api/.test(u)?(st===200?J([{id:"e",home_team:"A",away_team:"B",commence_time:new Date().toISOString(),bookmakers:[]}]):J("",500)):null;
+  p.ev("OKEY='k';FCG={zz:{id:'zz',conf:Object.keys(FCL).find(l=>FCL[l][1]),dt:new Date(Date.now()+36e5).toISOString(),h:{name:'A'},a:{name:'B'}}};fcRender=()=>{}");
+  await p.ev("fcOdds()");const a=p.ev("FCODDS&&FCODDS.events.length");st=500;await p.ev("fcOdds()");return [a,p.ev("FCODDS&&FCODDS.events.length")]})();
+ok("soccer: a failed refresh keeps the odds loaded before",F[0]===1&&F[1]===1,F);p.end();
+// ---- calculator
+p=await page("m",{},null,2500);
+const calc=v=>p.ev(`(()=>{$("games").value=${JSON.stringify(v)};$("line").value="14.5";$("season").value="";const c=compute();return JSON.stringify(Object.assign({},c))})()`);
+const c0=calc("14, 15, 16, 14");ok("calculator: a comma at the end is not a game of 0",calc("14, 15, 16, 14,")===c0&&calc(" 14 15 16 14 \n")===c0,[c0,calc("14, 15, 16, 14,")]);p.end();
+// ---- grading and player prices
+p=await page("l",{},null,3500);
+const gr=(n,k)=>p.ev(`(()=>{HIST={games:{x1:{final:{away:1,home:2}}}};NBBOX={x1:{chrishunteriii:{rec:3},mikesmith:{rec:9},mikesmithjr:{rec:1}}};const r=ppResult({gid:"x1",name:${JSON.stringify(n)},stat:"Receptions",k:${k}});return r&&(r.dnp?"dnp":r.res)})()`);
+const g=[gr("Chris Hunter",3),gr("Mike Smith",3),gr("Mike Smith Jr.",3),gr("Mike Smith Sr.",3),gr("Nobody Here",1)];
+ok("grading: III and Jr. names find their player, look-alikes stay apart",g[0]==="W"&&g[1]==="W"&&g[2]==="L"&&g[4]==="dnp",g);
+const pa=p.ev(`JSON.stringify(propAcc({bookmakers:[{key:"fanduel",markets:[{key:"player_anytime_td",outcomes:[{name:"Yes",description:"Virginia Cavaliers D/ST",price:400},{name:"Yes",description:"Joe Back",price:150}]}]}]},{player_anytime_td:"Anytime TD"},{fanduel:1}))`);
+ok("player prices: a team defense is not offered as a player",/Joe Back/.test(pa)&&!/D\/ST/.test(pa),pa);
+const ne=p.ev(`(()=>{const e=(id,h)=>({id,home_team:"Dallas Cowboys",away_team:"New York Giants",commence_time:new Date(Date.now()+h*36e5).toISOString()});ODDS={events:[e("other",200),e("this",3)]};const m=nbEvent({start:new Date(Date.now()+3*36e5).toISOString(),home:{name:"Dallas Cowboys"},away:{name:"New York Giants"}});return m&&m.id})()`);
+ok("two games between the same teams: the right one is used",ne==="this",ne);
+p.ev('localStorage.setItem("hp-odds-f","1");localStorage.setItem("hp-odds","1");localStorage.setItem("hp-dpolls","{}");$("oclear").onclick()');
+ok("Remove key also removes every sport's saved odds, and nothing else",!localStorage.getItem("hp-odds-f")&&!localStorage.getItem("hp-odds")&&localStorage.getItem("hp-dpolls")==="{}");p.end();
+}catch(e){ok("the test itself ran",false,String(e.stack||e))}
+wipe();keep.forEach(([k,v])=>localStorage.setItem(k,v));
+const bad=out.filter(x=>/^FAIL/.test(x)).length;out.push("",out.length-bad+" passed, "+bad+" failed","DONE");o.textContent=out.join("\n");document.title=bad?"Page checks: FAILED":"Page checks: passed"})();
+</script>

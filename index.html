@@ -145,7 +145,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <div class="tabs" id="daybar" style="margin-bottom:8px"><button id="dy-0" class="on" type="button">Today</button><button id="dy-1" type="button">Tomorrow</button><button id="rlbtn" type="button" style="margin-left:auto">Real lines: on</button><button id="bktog" type="button">Book lines: off</button></div>
 <p class="empty" id="tshort" style="margin:0 0 6px;font-size:13px">Loading today's games…</p>
 <details id="oddsbox" style="margin:6px 0"><summary>Sportsbook odds</summary>
-<p class="empty" style="margin-top:8px">Pinnacle, FanDuel, Bovada, BetMGM and DraftKings (optional, uses your own free key). Get a free key at <a href="https://the-odds-api.com" target="_blank" rel="noopener">the-odds-api.com</a>, paste it below, and the table will compare the model against real sportsbook lines. Your key is saved only in this browser and is sent only to the-odds-api.com. Each refresh costs about 2 credits from your own monthly allowance, and odds never refresh unless you press the button.</p>
+<p class="empty" style="margin-top:8px">Pinnacle, FanDuel, Bovada, BetMGM and DraftKings (optional, uses your own free key). Get a free key at <a href="https://the-odds-api.com" target="_blank" rel="noopener">the-odds-api.com</a>, paste it below, and the table will compare the model against real sportsbook lines. Your key is saved only in this browser and is sent only to the-odds-api.com. Each refresh costs about 2 credits from your own monthly allowance, and by default the odds refresh by themselves every hour while this page is open and games are near. You can turn that off below.</p>
 <div class="row"><div><label for="okey">Your Odds API key</label><input id="okey" type="password" autocomplete="off" placeholder="Paste your key"></div><div><label for="bk">Compare the model against</label><select id="bk"><option value="espn">ESPN feed</option><option value="fanduel">FanDuel</option><option value="draftkings">DraftKings</option><option value="pinnacle">Pinnacle</option><option value="betmgm">BetMGM</option><option value="bovada">Bovada</option></select></div></div>
 <div class="row"><div><label for="oauto">Refresh the odds by itself while this page is open</label><select id="oauto"><option value="0">Off</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option></select></div></div>
 <div class="btns"><button class="p" id="osave">Save key and load odds</button><button id="orefresh">Refresh odds</button><button id="oclear">Remove key</button></div>
@@ -267,7 +267,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <textarea id="tpaste" aria-label="T-Rank rows from barttorvik.com" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v155 (soccer: Real's own odds against our blend)</p>
+<p class="note" id="ver">Page version: v156 (safer saving, soccer quarter-goal lines, odds key checks)</p>
 </main>
 <footer class="foot"><p><b>Hardwood Picks is information only.</b> It does not take bets, hold money or place wagers. Picks are statistical estimates, not guarantees. Scores, standings and DraftKings lines come from ESPN's public feeds and can be late or wrong, so check with your sportsbook before you act on them.</p>
 <p>21+ in most US states. If betting stops being fun, call or text <a href="tel:18004262537">1-800-GAMBLER</a> or visit <a href="https://www.ncpgambling.org/" target="_blank" rel="noopener">ncpgambling.org</a>. You can also <button type="button" class="lnk" data-go="my" data-sec="m-limits">set a limit or take a break</button>.</p></footer>
@@ -307,7 +307,7 @@ function cdf(z){ // standard normal CDF
   return z>0?1-p:p;
 }
 function compute(){
-  const g=$("games").value.split(/[,\s]+/).map(Number).filter(n=>!isNaN(n)&&n>=0&&$("games").value.trim()!=="");
+  const g=$("games").value.split(/[,\s]+/).filter(Boolean).map(Number).filter(n=>!isNaN(n)&&n>=0);
   const line=parseFloat($("line").value);
   if(g.length<3||isNaN(line))return {err:"Enter a prop line and at least 3 recent game values."};
   const n=g.length;let ws=0,wt=0;
@@ -437,7 +437,7 @@ const avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
 // about 11 MB for college basketball: on the home page it waits until the page has drawn and the browser is idle
 new Promise(ok=>{const h=(location.hash||"").slice(1);if(TRK||PRO||LG==="f"||h!=="home")return ok();
   const go=()=>("requestIdleCallback" in window?requestIdleCallback(ok,{timeout:4000}):setTimeout(ok,1500));document.addEventListener("hp-tab",e=>{if(e.detail!=="home")ok()});
-  if(document.readyState==="complete")go();else window.addEventListener("load",()=>setTimeout(go,1200))}).then(()=>fetch("data/player_games"+SF+".json")).then(r=>{if(!r.ok)throw 0;return r.json()}).then(rows=>{
+  if(document.readyState==="complete")go();else window.addEventListener("load",()=>setTimeout(go,1200))}).then(()=>PRO||LG==="f"?Promise.reject():fetch("data/player_games"+SF+".json")).then(r=>{if(!r.ok)throw 0;return r.json()}).then(rows=>{
   rows.forEach(r=>{BOXG.add(String(r.game));if(!byPlayer.has(r.pid))byPlayer.set(r.pid,[]);byPlayer.get(r.pid).push(r)});
   roster=[...byPlayer].map(([pid,g])=>{const l=g[g.length-1];return {pid,name:l.player,lname:l.player.toLowerCase(),team:l.team,n:g.length}}).sort((a,b)=>b.n-a.n);
   const last=rows.length?rows[rows.length-1].date:"?";
@@ -561,7 +561,7 @@ renderPolls();
 fillList();renderSlate();
 
 /* ---------- shared Torvik ratings (data/torvik_paste.txt, pasted once by the site owner) ---------- */
-fetch("data/torvik_paste"+SF+".txt").then(r=>{if(!r.ok)throw 0;return r.text()}).then(txt=>{
+(PRO||LG==="f"?Promise.reject():fetch("data/torvik_paste"+SF+".txt")).then(r=>{if(!r.ok)throw 0;return r.text()}).then(txt=>{
   const t=parseTeams(txt),n=Object.keys(t).length;
   if(!n)throw 0;
   const m=txt.match(/^\s*Updated[^\r\n]*/i);
@@ -823,7 +823,7 @@ const NBMK=LG==="h"?{"Points":"player_points","Assists":"player_assists","Goals"
   :{"Points":"player_points","Rebounds":"player_rebounds","Assists":"player_assists","3-pointers made":"player_threes"};
 const NBKIND=Object.fromEntries(Object.entries(NBMK).map(([k,v])=>[v,k]));
 const nbSave=()=>{try{localStorage.setItem(LK("hp-nbp"),JSON.stringify(NBP))}catch(e){}};
-const nbEvent=g=>{try{return ODDS&&ODDS.events&&ODDS.events.find(e=>(teamMatch(g.home.name,e.home_team)||teamMatch(e.home_team,g.home.name))&&(teamMatch(g.away.name,e.away_team)||teamMatch(e.away_team,g.away.name)))||null}catch(x){return null}};
+const nbEvent=g=>{try{return ODDS&&ODDS.events&&ODDS.events.find(e=>!(Math.abs(new Date(e.commence_time)-new Date(g.start))>6*36e5)&&(teamMatch(g.home.name,e.home_team)||teamMatch(e.home_team,g.home.name))&&(teamMatch(g.away.name,e.away_team)||teamMatch(e.away_team,g.away.name)))||null}catch(x){return null}};
 // spread of a player's stat around his average: wider for points, close to Poisson for the counting stats
 // football yards swing widely (a long catch or run); receptions and hockey counts are close to Poisson
 const nbSd=(stat,mu)=>stat==="Points"&&LG!=="h"?Math.max(2.5,0.3*mu+0.7):/yards/.test(stat)?Math.max(8,(stat==="Passing yards"?0.22:0.55)*mu+(stat==="Passing yards"?15:6))
@@ -865,7 +865,7 @@ function propAcc(j,KIND,W){const acc={};
       (j.bookmakers||[]).forEach(b=>{const w=W[b.key]||0;if(!w)return;(b.markets||[]).forEach(mk=>{const st=KIND[mk.key];if(!st)return;
         const by={},yn=ANYTIME(st);(mk.outcomes||[]).forEach(o=>{
           if(yn){   // anytime TD / goal: "Yes" (and sometimes "No") with the player in description; some books put the player in name
-            const nm=o.description&&!/^(yes|no|over|under)$/i.test(o.description)?o.description:o.name;if(!nm||/^(yes|no)$/i.test(nm))return;
+            const nm=o.description&&!/^(yes|no|over|under)$/i.test(o.description)?o.description:o.name;if(!nm||/^(yes|no)$/i.test(nm)||/D\/ST|\bdefen[sc]e\b|special teams/i.test(nm))return;   // a team defense is never in Real's list
             const k=pkey(nm),q=by[k]=by[k]||{n:nm};if(/^no$/i.test(o.name)||/^under$/i.test(o.name))q.u=o.price;else if(!/^over$/i.test(o.name)||!(o.point>0.5))q.o=o.price;return}
           const nm=o.description;if(!nm||typeof o.point!=="number")return;const k=pkey(nm),q=by[k]=by[k]||{n:nm,L:o.point};if(/^over$/i.test(o.name))q.o=o.price;else if(/^under$/i.test(o.name))q.u=o.price});
         Object.keys(by).forEach(k=>{const q=by[k];if(typeof q.o!=="number")return;
@@ -1002,7 +1002,7 @@ function fcPollBench(q){const out=new Set();if(LG!=="f"||!FCS)return out;const f
   names.forEach(n=>{const k=fk(n);if(st.has(k)||(!E.all.has(k)&&(open.has(k)||fcToks(n).some(x=>open.has(x))||(open.size&&!/[\s-]/.test(n)&&!E.sub.has(k)))))return;out.add(dsK(n))});return out}
 const fcNoStart=e=>{if(LG!=="f")return false;const q=PLACE&&PLACE.polls&&e.pollId&&PLACE.polls[String(e.pollId)];return !!(q&&q.ns&&q.ns.has(dsK(e.name)))||fcBench(e.name,dayKey(new Date(e.gs||e.start)))};
 let PLY=null,FCT=null;   // FCT: each soccer team's recent matches, player by player (FC only)
-fetch("data/played"+SF+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{if(!j||!j.days)return;PLY={};if(j.teams){FCT=j.teams;fcfReset();fcStartIdx(j.teams);placeSet()}
+(/[wlc]/.test(LG)?Promise.resolve(null):fetch("data/played"+SF+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():null)).then(j=>{if(!j||!j.days)return;PLY={};if(j.teams){FCT=j.teams;fcfReset();fcStartIdx(j.teams);placeSet()}
   Object.entries(j.days).forEach(([d,x])=>{const p=new Set((x.p||[]).map(dsK)),o={};Object.entries(x.o||{}).forEach(([n,w])=>o[dsK(n)]=w);PLY[d]={g:x.g,done:!!x.done,p,o}});
   if(DST){dsIndex();try{dailyRender()}catch(e){}}if(j.teams)try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}).catch(()=>{});
 // Real and ESPN do not always agree on Jr., Sr., II, III or IV ("Kenneth Walker" on Real is "Kenneth Walker III" here), so his past polls
@@ -1712,7 +1712,7 @@ function renderToday(){
   const body=$("today");if(!body)return;
   $("tdtitle").textContent=(DAYOFF?"Tomorrow's":"Today's")+" games: model vs the lines";[0,1].forEach(n=>$("dy-"+n).classList.toggle("on",n===DAYOFF));
   const info=$("tinfo");
-  if(!SCHED){$("tshort").textContent=info.textContent="No schedule file yet. It appears after the first scheduled update runs (Actions tab).";body.innerHTML="";return}
+  if(!SCHED){$("tshort").textContent=info.textContent="The list of games could not be loaded. The page tries again every 5 minutes.";body.innerHTML="";return}
   const key=dayKey(new Date(Date.now()+DAYOFF*864e5));
   const games=SCHED.games.filter(g=>dayKey(new Date(g.start))===key).sort((x,y)=>new Date(x.start)-new Date(y.start));
   fillPollGames(games);
@@ -1856,7 +1856,9 @@ best=Math.max(best,p);mkS=go;lbS=(homeF?g.home.abbr:g.away.abbr)+" ML";lg.sp={bs
   if(hidden.length){$("thsum").textContent=`${hidden.length} game${hidden.length>1?"s":""} hidden (no team from the selected conferences)`;$("thlist").innerHTML=hidden.map(esc).join("<br>")}
 }
 /* ---------- sportsbook odds (bring your own The Odds API key) ---------- */
-let ODDS=null,OKEY="";
+let ODDS=null,OKEY="",OFAIL=null;   // OFAIL: the last automatic load that failed. A refused key or used-up credits: 6 hours, too fast: 1 hour, anything else: 10 minutes
+const oWait=()=>!!OFAIL&&OFAIL.key===OKEY&&Date.now()-OFAIL.ts<(OFAIL.st===401?360:OFAIL.st===429||OFAIL.st===422?60:10)*6e4,oFail=st=>{OFAIL={ts:Date.now(),st,key:OKEY}};
+const oOut=async r=>{try{return /USAGE|credit|quota/i.test(await r.text())}catch(e){return false}};   // 401 is a wrong key or used-up credits: the text says which
 try{OKEY=localStorage.getItem("hp-okey")||"";const c=JSON.parse(localStorage.getItem(LK("hp-odds"))||"null");if(c&&Array.isArray(c.events))ODDS=c;const sb=localStorage.getItem(LK("hp-bk"));if(sb)$("bk").value=sb}catch(e){}
 const BOOKS=[["pinnacle","PIN"],["fanduel","FD"],["bovada","BOV"],["betmgm","MGM"],["draftkings","DK"]];
 const nm=x=>String(x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[.'’`]/g,"").replace(/[()\-]/g," ").replace(/&/g," and ").replace(/\s+/g," ").trim().replace(/\bstate\b/g,"st").replace(/\bsaint\b/g,"st");
@@ -1944,19 +1946,19 @@ async function loadOddsRaw(){
   $("ostat").textContent="Loading odds…";
   try{
     const r=await fetch("https://api.the-odds-api.com/v4/sports/"+(PRO?PRO.odds:"basketball_"+(LG==="w"?"wncaab":"ncaab"))+"/odds/?apiKey="+encodeURIComponent(OKEY)+"&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets="+(PRO&&PRO.mkts||"spreads,totals")+"&oddsFormat=american");
-    if(!r.ok){
-      oddsStatus(r.status===401?"The service rejected that key. Check that you copied it fully.":(r.status===429||r.status===422)?"Your monthly credits may be used up, or you're refreshing too fast. Try again later.":`The odds service returned an error (${r.status}).`);
+    if(!r.ok){oFail(r.status);
+      oddsStatus(r.status===401&&await oOut(r)?"Your monthly credits are used up. They start over next month.":r.status===401?"The service rejected that key. Check that you copied it fully.":(r.status===429||r.status===422)?"Your monthly credits may be used up, or you're refreshing too fast. Try again later.":`The odds service returned an error (${r.status}).`);
       return}
-    const ev=await r.json();
+    const ev=await r.json();if(!Array.isArray(ev))throw 0;OFAIL=null;
     ODDS={fetched:Date.now(),events:ev,left:r.headers.get("x-requests-remaining"),last:r.headers.get("x-requests-last")};creditsSave(ODDS.left);
     try{localStorage.setItem(LK("hp-odds"),JSON.stringify(ODDS))}catch(e){}
     if($("bk").value==="espn"){$("bk").value="fanduel";try{localStorage.setItem(LK("hp-bk"),"fanduel")}catch(e){}}
     oddsStatus("");renderToday();fillPollFromBook();
-  }catch(e){oddsStatus("Couldn't reach the odds service. Check your connection and try again.")}
+  }catch(e){oFail(0);oddsStatus("Couldn't reach the odds service. Check your connection and try again.")}
 }
 $("osave").onclick=()=>{const v=$("okey").value.trim();if(v){if(v!==OKEY)try{localStorage.setItem("hp-credits",JSON.stringify({left:1e6,ts:0}))}catch(e){}OKEY=v;try{localStorage.setItem("hp-okey",OKEY)}catch(e){}$("okey").value="";$("okey").placeholder="Key saved in this browser"}loadOdds()};
 $("orefresh").onclick=loadOdds;
-$("oclear").onclick=()=>{OKEY="";ODDS=null;try{localStorage.removeItem("hp-okey");localStorage.removeItem("hp-credits");localStorage.removeItem(LK("hp-odds"));localStorage.removeItem(LK("hp-bk"))}catch(e){}$("okey").value="";$("okey").placeholder="Paste your Odds API key";$("bk").value="espn";oddsStatus("Key and saved odds removed from this browser.");renderToday()};
+$("oclear").onclick=()=>{OKEY="";ODDS=null;try{localStorage.removeItem("hp-okey");localStorage.removeItem("hp-credits");Object.keys(localStorage).filter(k=>/^hp-(odds|bk)(-[a-z])?$/.test(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}$("okey").value="";$("okey").placeholder="Paste your Odds API key";$("bk").value="espn";oddsStatus("Key and saved odds removed from this browser.");if(LG==="f"){FCODDS=null;fcRender(true)}else renderToday()};
 $("bk").addEventListener("change",()=>{try{localStorage.setItem(LK("hp-bk"),$("bk").value)}catch(e){}renderToday()});
 if(OKEY)$("okey").placeholder="Key saved in this browser (paste a new one to replace it)";
 oddsStatus("");
@@ -1974,7 +1976,7 @@ function autoOdds(){try{
   if(LG==="f")return;
   if(!OKEY||!OAUTO||document.hidden||oBusy)return;
   if(ODDS&&Date.now()-ODDS.fetched<OAUTO*60e3)return;
-  if(creditsLow())return;     // keep a reserve of credits
+  if(creditsLow()||oWait())return;     // keep a reserve of credits
   const now=Date.now(),near=SCHED&&SCHED.games.some(g=>g.state!=="post"&&Math.abs(new Date(g.start).getTime()-now)<10*3600e3);
   if(!near)return;
   loadOdds()}catch(e){}}
@@ -2010,7 +2012,9 @@ function gradeSide(kind,side,line,f){
   if(kind==="ml")return f.home===f.away?"P":(f.home>f.away)===(side==="H")?"W":"L";
   if(kind==="spread"){const m=f.home-f.away+line;if(m===0)return "P";return ((m>0)===(side==="H"))?"W":"L"}
   const d=f.home+f.away-line;if(d===0)return "P";return ((d>0)===(side==="O"))?"W":"L"}
-function ppResult(e){if(PRO){const b=NBBOX&&NBBOX[e.gid];if(!b||!f_ok(e))return null;const row=b[pkey(e.name)]||b[dsK(e.name)];if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}return {v:0,res:"L",dnp:true}}
+// the same name with or without Jr., Sr., II, III or IV, when only one player fits
+function ppNear(b,n){const z=dsK(String(n).replace(SFXR,"")),c=Object.keys(b).filter(k=>k.replace(/(jr|sr|ii|iii|iv)$/,"")===z);return c.length===1?b[c[0]]:null}
+function ppResult(e){if(PRO){const b=NBBOX&&NBBOX[e.gid];if(!b||!f_ok(e))return null;const row=b[pkey(e.name)]||b[dsK(e.name)]||ppNear(b,e.name);if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}return {v:0,res:"L",dnp:true}}
   const g=byPlayer.get(e.pid);if(!g||!f_ok(e))return null;
   const row=g.find(r=>String(r.game)===String(e.gid));
   if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}
@@ -2417,7 +2421,13 @@ async function ghGet(path){
   const r=await fetch(ghUrl(path)+"?t="+Date.now(),{headers:ghHead(),cache:"no-store"});
   if(r.status===404)return {sha:null,data:{}};
   if(!r.ok)throw new Error(ghWhy(r));
-  const j=await r.json();let d={};try{d=JSON.parse(b64d(j.content))||{}}catch(e){}return {sha:j.sha,data:d}}
+  const j=await r.json();let t=j.content||"",d=null;
+  // GitHub leaves the text out of files over 1 MB: then it is read from its blob address. A file that cannot be read is never treated as empty, or saving would wipe it
+  if(!t&&j.size>0){const q=await fetch("https://api.github.com/repos/"+GH.repo+"/git/blobs/"+j.sha,{headers:ghHead(),cache:"no-store"});if(!q.ok)throw new Error(ghWhy(q));t=(await q.json()).content||""}
+  try{d=JSON.parse(j.size===0?"{}":b64d(t))}catch(e){}
+  if(!d||typeof d!=="object"||Array.isArray(d))throw new Error("The saved file could not be read, so nothing was saved over it");
+  return {sha:j.sha,data:d}}
+const ghSame=(a,b)=>{const x=Object.keys(a),y=Object.keys(b);return x.length===y.length&&x.every(k=>k in b&&JSON.stringify(a[k])===JSON.stringify(b[k]))};
 function ghMerge(remote){let changed=false;
   Object.keys(remote).forEach(k=>{const l=DP[k],r=remote[k];if(!l||r.ts>l.ts){DP[k]=r;changed=true}});return changed}
 function afterSync(){try{loadFields();loadPC();renderPC();renderDPsum();renderToday()}catch(e){}}
@@ -2428,7 +2438,7 @@ async function ghSync(push){
     let r=await ghGet();ghSha=r.sha;dpPrune(r.data);
     if(ghForce){ghForce=false}else if(ghMerge(r.data)){try{localStorage.setItem(LK("hp-dpolls"),JSON.stringify(DP))}catch(e){}afterSync()}
     if(push&&GH.token){
-      for(let n=0;n<3;n++){
+      for(let n=0;n<3&&!ghSame(dpPrune(DP),r.data);n++){   // nothing new: no save, as every save rebuilds the whole site
         const body={message:"Save poll lines",content:b64e(JSON.stringify(dpPrune(DP))),...(ghSha?{sha:ghSha}:{})};
         const w=await fetch(ghUrl(),{method:"PUT",headers:{...ghHead(),"Content-Type":"application/json"},body:JSON.stringify(body)});
         if(w.ok){const j=await w.json();ghSha=j.content&&j.content.sha;break}
@@ -2438,11 +2448,12 @@ async function ghSync(push){
     // the pick log: merge (newer entry wins), then save if this device changed it
     {let rl=await ghGet(ghPathL()),ch=false;Object.keys(rl.data).forEach(k=>{const l=PLOG[k],q=rl.data[k],j=q&&(l?FCX.join(l,q):q);if(j&&j!==l){PLOG[k]=j;ch=true}});
      if(ch){try{localStorage.setItem(LK("hp-plog"),JSON.stringify(PLOG))}catch(e){}try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}
-     if(push&&GH.token&&plogDirty){let sha=rl.sha;
+     if(push&&GH.token&&!ghSame(PLOG,rl.data)){let sha=rl.sha,ok=false;
        for(let n=0;n<3;n++){const w=await fetch(ghUrl(ghPathL()),{method:"PUT",headers:{...ghHead(),"Content-Type":"application/json"},body:JSON.stringify({message:"Save pick log",content:b64e(JSON.stringify(PLOG)),...(sha?{sha}:{})})});
-         if(w.ok){plogDirty=false;break}
+         if(w.ok){plogDirty=false;ok=true;break}
          if(w.status===409||w.status===422){const r2=await ghGet(ghPathL());sha=r2.sha;Object.keys(r2.data).forEach(k=>{const l=PLOG[k],q=r2.data[k];if(q)PLOG[k]=l?FCX.join(l,q):q});continue}
-         throw new Error("Could not save the pick log ("+w.status+")")}}}
+         throw new Error("Could not save the pick log ("+w.status+")")}
+       if(!ok)throw new Error("The pick log was busy and is not saved yet: press Sync now")}}
     syncMsg((push&&GH.token?"saved ":"synced ")+new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+(GH.token?"":" (read only, add a token to save)"));
   }catch(e){syncMsg(String(e.message||e))}
   ghBusy=false;if(ghAgain){ghAgain=false;ghSync(true)}}
@@ -2712,7 +2723,8 @@ function fcQuote(g,k){const f=FCF[g.id]||{},start=new Date(g.dt).getTime(),L=[],
 const fcP=(k,l)=>{let p=Math.exp(-l);for(let i=1;i<=k;i++)p*=l/i;return p};
 function fcMat(lh,la){const m=[];for(let h=0;h<=10;h++){m.push([]);for(let a=0;a<=10;a++)m[h].push(fcP(h,lh)*fcP(a,la))}return m}
 function fcWDL(lh,la){const m=fcMat(lh,la);let H=0,D=0,A=0;for(let h=0;h<=10;h++)for(let a=0;a<=10;a++){const v=m[h][a];if(h>a)H+=v;else if(h===a)D+=v;else A+=v}const s=H+D+A;return [H/s,D/s,A/s]}
-function fcOver(T,L){let o=0,e=0;for(let k=0;k<=24;k++){const v=fcP(k,T);if(k>L)o+=v;else if(k===L)e+=v}return o/(1-e)}   // pushes removed on whole lines
+// pushes removed on whole lines. A quarter line (2.25, 2.75) is half a bet on each line beside it, so 2 goals lose only half of over 2.25
+function fcOver(T,L){const Q=Math.round(L*4)%2?[L-.25,L+.25]:[L];let o=0,u=0;for(let k=0;k<=24;k++){const v=fcP(k,T);Q.forEach(x=>{if(k>x)o+=v;else if(k<x)u+=v})}return o/(o+u)}
 function fcSolveT(L,po){let lo=.2,hi=7;for(let i=0;i<40;i++){const mid=(lo+hi)/2;if(fcOver(mid,L)<po)lo=mid;else hi=mid}return (lo+hi)/2}
 function fcFit(p,T){   // split a total-goals mean between the teams to match the win/draw/loss chances (T=null: fit both)
   let best=null,bs=9;
@@ -2936,10 +2948,11 @@ async function fcOdds(){
   $("ostat").textContent="Loading odds…";const ev=[];let left=null,cost=0,miss=[];
   for(const l of ls){
     try{const r=await fetch("https://api.the-odds-api.com/v4/sports/"+FCL[l][1]+"/odds/?apiKey="+encodeURIComponent(OKEY)+"&bookmakers=fanduel,draftkings,pinnacle,betmgm,bovada&markets=h2h,totals&oddsFormat=american");
-      if(!r.ok){if(r.status===401){$("ostat").textContent="The service rejected that key.";return}if(r.status===429){$("ostat").textContent="Out of credits or refreshing too fast.";return}miss.push(FCL[l][0]);continue}
+      if(!r.ok){if(r.status===401){oFail(401);$("ostat").textContent=await oOut(r)?"Your monthly credits are used up. They start over next month.":"The service rejected that key.";return}if(r.status===429){oFail(429);$("ostat").textContent="Out of credits or refreshing too fast.";return}miss.push(FCL[l][0]);continue}
       (await r.json()).forEach(e=>{e.league=l;ev.push(e)});left=r.headers.get("x-requests-remaining");creditsSave(left);cost+=parseFloat(r.headers.get("x-requests-last")||0)}
     catch(e){miss.push(FCL[l][0])}}
-  FCODDS={fetched:Date.now(),events:ev,left,last:cost};try{localStorage.setItem(LK("hp-odds"),JSON.stringify(FCODDS))}catch(e){}
+  if(miss.length===ls.length){oFail(0);$("ostat").textContent="The odds service did not answer. The odds loaded before are kept.";return}
+  OFAIL=null;FCODDS={fetched:Date.now(),events:ev,left,last:cost};try{localStorage.setItem(LK("hp-odds"),JSON.stringify(FCODDS))}catch(e){}
   $("ostat").textContent=`Loaded ${ev.length} matches from ${ls.length-miss.length} leagues`+(left?`, ${left} credits left`:"")+(cost?` (this refresh cost ${cost})`:"")+(miss.length?`. No data for: ${miss.join(", ")}.`:".");
   fcRender(true)}
 
@@ -2994,7 +3007,7 @@ async function fcAuto(){   // keeps the sportsbook prices fresh by itself, insid
   if(FCAUTO||!OKEY||!OAUTO||document.hidden)return;FCAUTO=true;
   try{const now=Date.now();
     if(!Object.values(FCG).some(g=>{const t=new Date(g.dt).getTime();return t>now&&t<now+24*36e5}))return;
-    if(creditsLow())return;
+    if(creditsLow()||oWait())return;
     if(!FCODDS||now-FCODDS.fetched>OAUTO*60e3)await fcOdds();
     await fcPlayerPrices()}catch(e){}finally{FCAUTO=false}}
 function fcInit(){

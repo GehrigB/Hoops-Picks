@@ -51,11 +51,11 @@ def made(s):  # "5-11" -> 5
 
 
 rows = json.loads(FILE.read_text()) if FILE.exists() else []
-have = {(r["game"], r["pid"]) for r in rows}
+have = {(r["game"], r["pid"]): r for r in rows}
 
 days = int(sys.argv[1]) if len(sys.argv) > 1 else 3
 today = datetime.date.today()
-new = games_seen = skipped_no_id = 0
+new = corrected = answered = games_seen = skipped_no_id = 0
 
 for back in range(days, -1, -1):
     day = today - datetime.timedelta(days=back)
@@ -63,6 +63,7 @@ for back in range(days, -1, -1):
     time.sleep(PAUSE)
     if not sb:
         continue
+    answered += 1
     for ev in sb.get("events", []):
         comp = (ev.get("competitions") or [{}])[0]
         if not ev.get("status", {}).get("type", {}).get("completed"):
@@ -76,8 +77,6 @@ for back in range(days, -1, -1):
             }
         neutral = bool(comp.get("neutralSite"))
         eid = ev["id"]
-        if all((eid, pid) in have for pid in []):  # placeholder to keep structure simple
-            pass
         sm = get(SUMM.format(e=eid))
         time.sleep(PAUSE)
         if not sm:
@@ -94,27 +93,36 @@ for back in range(days, -1, -1):
                     if not pid:          # some box scores list players without an ID (walk-ons, bad data)
                         skipped_no_id += 1
                         continue
-                    if (eid, pid) in have or a.get("didNotPlay"):
+                    if a.get("didNotPlay"):
                         continue
                     st = dict(zip(labels, a.get("stats", [])))
                     mins = num(st.get("MIN"))
                     if mins <= 0:
                         continue
                     pts, reb, ast = num(st.get("PTS")), num(st.get("REB")), num(st.get("AST"))
-                    rows.append({
+                    row = {
                         "game": eid, "pid": pid, "date": ev["date"][:10],
                         "player": ath.get("displayName") or ath.get("shortName") or "Unknown",
                         "team": me["name"], "opp": opp["name"],
                         "loc": "N" if neutral else ("H" if me["home"] == "home" else "A"),
                         "min": mins, "pts": pts, "reb": reb, "ast": ast,
                         "tpm": made(st.get("3PT")),
-                    })
-                    have.add((eid, pid))
+                    }
+                    old = have.get((eid, pid))
+                    if old is not None:      # ESPN corrects box scores in the days after a game
+                        if old != row:
+                            old.update(row)
+                            corrected += 1
+                        continue
+                    rows.append(row)
+                    have[(eid, pid)] = row
                     new += 1
 
 rows.sort(key=lambda r: (r["date"], r["game"]))
 FILE.write_text(json.dumps(rows, separators=(",", ":")))
 (OUT / "espn_updated.txt").write_text(datetime.datetime.now(datetime.timezone.utc).isoformat() + "\n")
-print(f"OK games checked: {games_seen}, new player rows: {new}, total rows: {len(rows)}, players skipped (no ID): {skipped_no_id}")
+print(f"OK games checked: {games_seen}, new player rows: {new}, corrected rows: {corrected}, total rows: {len(rows)}, players skipped (no ID): {skipped_no_id}")
+if not answered:
+    sys.exit("ESPN did not answer for any day. See the log above.")
 if games_seen and not new and not rows:
     sys.exit("Games were found but no player rows could be read. Send me this log.")

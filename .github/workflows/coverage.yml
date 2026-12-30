@@ -45,6 +45,9 @@ jobs:
           git add data/coverage/index.json data/coverage/20*.json data/fc/health.json
           git diff --cached --quiet || git commit -m "Check poll coverage"
           for i in 1 2 3 4 5; do
-            git pull --rebase && git push && break
+            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
             sleep 5
           done
+          echo "::error::The new data could not be saved to the repository (5 tries)"
+          exit 1
