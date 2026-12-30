@@ -1,6 +1,7 @@
 # Saves the odds read from Real's match pages with tools/read_fc_odds.js, after checking that they belong to the right match and poll. Every refused read is logged with its reason.
 #   powershell -ExecutionPolicy Bypass -File tools\save_fc_odds.ps1 -In reads.json     (reads.json: one answer of read_fc_odds.js, or a list of them)
-param([string]$In, [string]$Root = (Split-Path $PSScriptRoot -Parent), [string]$Clock)
+#   -Push also commits the odds files and pushes them, so the site shows them (the morning task does this)
+param([string]$In, [string]$Root = (Split-Path $PSScriptRoot -Parent), [string]$Clock, [switch]$Push)
 $ErrorActionPreference = "Stop"; . (Join-Path $PSScriptRoot "fc_store.ps1"); . (Join-Path $PSScriptRoot "fc_odds.ps1")
 if (-not $In) { throw "say which file to save: -In reads.json" }
 $inv = [Globalization.CultureInfo]::InvariantCulture; $utc = { param($s) if ($s -is [DateTime]) { $s.ToUniversalTime() } else { [DateTime]::Parse([string]$s, $inv, "AdjustToUniversal,AssumeUniversal") } }
@@ -21,3 +22,13 @@ foreach ($r in @($reads)) { $why = ""; $g = if ("$($r.gid)" -match '^\d+$') { $l
 [void][IO.Directory]::CreateDirectory($dir); foreach ($f in $files.Keys) { Write-FcJson "$dir/$f.json" ([ordered]@{ source = "Real Sports App, match pages (signed in)"; games = $files[$f] }) }
 if ($errs.Count) { Add-FcLog (Join-Path $Root "data/fc/errors.json") "errors" $errs 500 }
 "$ok matches saved, $added new prices, $($errs.Count) refused"
+if ($Push -and ($files.Count -or $errs.Count)) {
+  $ErrorActionPreference = "Continue"; Push-Location $Root   # git writes notes to its error stream: they are not failures
+  try {
+    $paths = @("data/fc/odds"); if (Test-Path "data/fc/errors.json") { $paths += "data/fc/errors.json" }
+    git add -- $paths; git diff --cached --quiet -- $paths
+    if ($LASTEXITCODE -eq 0) { "nothing new to commit" } else {
+      git commit -q -m "Save Real soccer odds" -- $paths; $up = $false
+      for ($i = 0; $i -lt 5 -and -not $up; $i++) { if ($i) { Start-Sleep 5 }; git pull --rebase --autostash -q; if ($LASTEXITCODE -eq 0) { git push -q; $up = $LASTEXITCODE -eq 0 } }
+      if ($up) { "pushed" } else { "PUSH FAILED: the commit is saved locally; it will go up with the next push" } }
+  } finally { Pop-Location } }
