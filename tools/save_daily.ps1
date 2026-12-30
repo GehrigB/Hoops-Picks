@@ -18,6 +18,7 @@ $src = [IO.File]::ReadAllText($In, $utf8) | ConvertFrom-Json
 $byFile = @{}
 $added = 0; $skipped = 0
 . (Join-Path $PSScriptRoot "poll_days.ps1"); $show = @()   # the polls for polls.html
+. (Join-Path $PSScriptRoot "fc_rules.ps1"); . (Join-Path $PSScriptRoot "fc_store.ps1"); $fcErr = @(); $fcTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")   # soccer polls are checked once more, and every one that is not saved is logged with its reason
 foreach ($prop in $src.PSObject.Properties) {
   $sp, $day = $prop.Name.Split("|")
   $rec = $prop.Value
@@ -42,6 +43,9 @@ foreach ($prop in $src.PSObject.Properties) {
       if ($null -ne $q.n -and [int]$q.n -ne $r.Count) { $why = "$($r.Count) rows, the reader saw $($q.n)" }
       if ($null -ne $q.v -and [int]$q.v -ne ($r | ForEach-Object { [int]$_[2] } | Measure-Object -Sum).Sum) { $why = "the votes do not match the reader" }
       if ($null -ne $q.h -and [int]$q.h -ne @($r | Where-Object { [int]$_[3] -eq 1 }).Count) { $why = "the hits do not match the reader" }
+      if ($sp.ToLower() -in "fc", "soccer") { $rn = @($r | Where-Object { $_[1] -notmatch '^(no ?one|nobody|none)$' })
+        $v = if ($why) { @("bad|saving|$why") } else { @(Test-FcPoll @{ id = ""; q = [string]$q.t; d = $day; e = ""; u = ([string]$rec.post) -replace '^https?://[^/]+', ''; t = "day"; noone = $rn.Count -ne $r.Count; rows = @($rn | ForEach-Object { , @([string]$_[1], [int]$_[0], $_[2]) }) } (Get-Date).AddDays(1).ToString("yyyy-MM-dd")) }
+        foreach ($x in $v) { $l, $k, $m = $x.Split("|", 3); if ($l -eq "bad") { $why = $m } elseif ($k -eq "incomplete") { continue }; $script:fcErr += [ordered]@{ ts = $fcTime; src = "poll saver"; id = ""; why = $(if ($l -eq "bad") { "not saved: $m" } else { "saved, but look at it: $m" }); poll = "$day $($q.t)" } } }
       if ($why) { Write-Host "NOT SAVED $($prop.Name) $($q.t): $why"; $false } else { $true }
     })
   if ($polls.Count -eq 0) { $skipped++; continue }
@@ -57,6 +61,7 @@ foreach ($prop in $src.PSObject.Properties) {
         [ordered]@{ t = [string]$_.t; r = @($_.r | Where-Object { $_[1] -notmatch '^(no ?one|nobody|none)$' } | ForEach-Object { , @([int]$_[0], [string]$_[1], [int]$_[2], [int]$_[3]) }) } }) }
   $added++
 }
+$fcLog = @(); if ($fcErr.Count) { try { Add-FcLog (Join-Path $root "data/fc/errors.json") "errors" $fcErr 500; $fcLog = @((Join-Path $root "data/fc/errors.json")) } catch { Write-Host "ERROR LOG not updated: $_" } }
 foreach ($f in $byFile.Keys) {
   $days = $byFile[$f]
   $keep = [ordered]@{}
@@ -71,7 +76,7 @@ Write-Host "DAILY saved $added days, skipped $skipped"
 if ($NoPush -or $byFile.Count -eq 0) { exit 0 }
 Push-Location $root
 try {
-  git add -- (@($byFile.Keys) + $pages)
+  git add -- (@($byFile.Keys) + $pages + $fcLog)
   git diff --cached --quiet
   if ($LASTEXITCODE -eq 0) { Write-Host "nothing new to commit"; exit 0 }
   git commit -q -m "Save Real daily stat poll results"

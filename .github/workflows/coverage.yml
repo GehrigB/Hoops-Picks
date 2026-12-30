@@ -7,7 +7,7 @@ on:
     - cron: "22 */3 * * *"
   push:                         # new results or scans were just saved
     branches: [main]
-    paths: ["data/results*.json", "data/dstats*.json", "data/polls/**", "data/coverage/scans-*.json", "data/coverage/config.json", "tools/coverage*.ps1"]
+    paths: ["data/results*.json", "data/dstats*.json", "data/polls/**", "data/coverage/scans-*.json", "data/coverage/config.json", "tools/coverage*.ps1", "data/participation/f.json", "tools/fc_*.ps1"]
   workflow_dispatch:
 
 permissions:
@@ -27,7 +27,9 @@ jobs:
           ref: ${{ github.ref }}
       - name: Test the rules
         shell: pwsh
-        run: ./tools/test_coverage.ps1
+        run: |
+          ./tools/test_coverage.ps1
+          ./tools/test_fc.ps1
       - name: Compare finished games with saved polls
         shell: pwsh
         run: ./tools/coverage.ps1
@@ -36,7 +38,7 @@ jobs:
         run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
-          git add data/coverage/index.json data/coverage/20*.json
+          git add data/coverage/index.json data/coverage/20*.json data/fc/health.json
           git diff --cached --quiet || git commit -m "Check poll coverage"
           for i in 1 2 3 4 5; do
             git pull --rebase && git push && break

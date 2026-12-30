@@ -14,7 +14,7 @@
   data/box_X.json        ESPN box scores, to grade player picks (NBA keeps its old name, nba_box_n.json)
 
 Real's game ids are Real's own numbers (one series per sport), so the script walks a range of ids the way
-fetch_fc.py does. The starting ranges below are where each sport's 2026-27 games were found.
+tools/fetch_fc_games.ps1 does. The starting ranges below are where each sport's 2026-27 games were found.
 """
 import datetime
 import json

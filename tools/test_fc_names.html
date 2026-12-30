@@ -1,0 +1,24 @@
+<!DOCTYPE html><meta charset="utf-8"><title>FC names and grading tests</title>
+<!-- Runs the page's own soccer name rules, grading and labels on the saved data. No request leaves the folder's server. Serve the folder and open tools/test_fc_names.html. -->
+<pre id="out">running</pre><iframe id="f" style="width:1200px;height:700px"></iframe>
+<script>
+const Q=new URLSearchParams(location.search),PAGE=Q.get("page")||"../index.html",S=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{const R=[],ck=(n,g,w)=>R.push([JSON.stringify(g)===JSON.stringify(w)?"ok":"FAIL",n,g,...(JSON.stringify(g)===JSON.stringify(w)?[]:["want",w])]);let note={};
+ try{const f=document.getElementById("f"),w=f.contentWindow,html=await (await fetch(PAGE)).text(),J=async u=>(await fetch("../data/"+u)).json();const plog=await J("plog_f.json"),PLYD=(await J("played_f.json")).days;w.__m=new Map([["hp-league","f"]]);w.__real=window.fetch.bind(window);
+ w.document.open();w.document.write(html.replace(/<head[^>]*>/i,m=>m+`<base href="${new URL(PAGE,location.href).href}"><script>Object.defineProperty(window,"localStorage",{value:{getItem:k=>__m.has(k)?__m.get(k):null,setItem:(k,v)=>__m.set(k,String(v)),removeItem:k=>__m.delete(k)}});window.fetch=(u,o)=>/^https?:/.test(String(u))&&!String(u).startsWith(location.origin)?Promise.reject(new TypeError("no network in tests")):__real(new URL(u,document.baseURI).href,o)<\/script>`));w.document.close();
+ for(let i=0;i<120&&!w.eval("typeof FCT!=='undefined'&&FCT&&PART&&DST&&PLRAW");i++)await S(250);await S(500);const same=w.eval("fcSame"),E=s=>w.eval(s);
+ [["Joan Garcia","Eric Garcia",false],["Iñaki Williams","Nico Williams",false],["Joel Colwill","Rubin Colwill",false],["Joan García","Joan Garcia",true],["Dani Rodriguez","Daniel Rodríguez",true],["Vinicius Junior","Vinícius Júnior",true],["Estevao","Estevão Willian",true],["Joao Pedro","Pedro Neto",false],["Ben Brereton","Ben Brereton Díaz",true],["Lamine N'Diaye","Mouhamed N'Diaye",true],["Pote","Pedro Gonçalves",true],["Ezri Konsa","Ibrahima Konaté",false],["Son Heung-Min","Heung-Min Son",true],["","A B",false]].forEach(([a,b,x])=>ck(`${a} / ${b}`,same(a,b),x));
+ // everyone in one match squad is someone else: how many pairs does the page take for one player?
+ const dk=E("dsK"),pairs=new Set(),old=new Set();let matches=0;const seen=new Set();Object.values(E("FCT")).forEach(t=>t.m.forEach(m=>{const id=m.e;const P=E("FCT")[m.v],o=P&&P.m.find(x=>x.e===id);if(seen.has(id)||!o)return;seen.add(id);matches++;const L=m.p.concat(o.p).map(p=>p[0]);
+  for(let i=0;i<L.length;i++)for(let j=0;j<i;j++){const a=L[i],b=L[j],x=dk(a),y=dk(b);if(x===y)continue;if(same(a,b))pairs.add([a,b].sort().join(" = "));const l=x.slice(-6),q=y.slice(-6);if((l.length>=5&&y.endsWith(l))||(q.length>=5&&x.endsWith(q)))old.add([a,b].sort().join(" = "))}}));
+ note.squads={matches,oldRule:old.size,newRule:pairs.size,left:[...pairs]};ck("fewer than 10 look-alike pairs left in all saved matches",pairs.size<10,true);
+ // goal and assist picks saved so far can be graded
+ const log=Object.values(plog.log||plog.plog||plog).filter(e=>e&&(e.kind==="pgoal"||e.kind==="passist"));w.__p=log;const g=log.map(e=>[e.name,e.kind,e.start.slice(0,10),e.a.name+" at "+e.h.name,E("fcScored")(e)]);note.graded={picks:g.length,W:g.filter(x=>x[4]==="W").length,L:g.filter(x=>x[4]==="L").length,open:g.filter(x=>!x[4])};
+ note.hits=g.filter(x=>x[4]==="W");ck("nearly all goal and assist picks of finished matches get a grade",(q=>q.filter(x=>x[4]).length>.9*q.length)(g.filter(x=>x[2]<Object.keys(PLYD).filter(d=>PLYD[d].done).sort().pop())),true);
+ // a hit in Real's daily goal poll and ESPN's record must agree, the same check the grading depends on
+ const rec=n=>{const r=E("placeRec")(n);return r&&r.n};ck("a name ESPN writes differently finds his places",rec("Fernando López")>0||rec("Mahamadou Nagida")>0,true);
+ // the lookup that froze the page
+ const names=[...new Set(Object.values(E("FCT")).flatMap(t=>t.m.flatMap(m=>m.p.map(p=>p[0]))))];const t0=performance.now();for(let i=0;i<20;i++)names.forEach(n=>E("fcListed")(n));note.lookups={n:names.length*20,ms:Math.round(performance.now()-t0)};
+ }catch(e){R.push(["FAIL",String(e&&e.stack||e)])}
+ const bad=R.filter(x=>x[0]!=="ok").length;document.getElementById("out").textContent=JSON.stringify({passed:R.length-bad,failed:bad,bad:R.filter(x=>x[0]!=="ok"),note},null,1);document.title="DONE "+bad;try{await fetch("/names",{method:"POST",body:document.getElementById("out").textContent})}catch(e){}})();
+</script>
