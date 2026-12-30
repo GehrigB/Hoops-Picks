@@ -1,6 +1,6 @@
 [
  {
-  "pid": 419844,
+  "pid": 420446,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -23,8 +23,8 @@
   "info": {
    "type": "player",
    "sport": "nhl",
-   "gameId": 2026020615,
-   "pollId": 419844,
+   "gameId": 2026020626,
+   "pollId": 420446,
    "isAnytimePlay": true,
    "commentsDisabled": false
   },
@@ -32,7 +32,7 @@
   "poll_seen": false
  },
  {
-  "pid": 419842,
+  "pid": 420451,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -55,8 +55,8 @@
   "info": {
    "type": "player",
    "sport": "nhl",
-   "gameId": 2026020616,
-   "pollId": 419842,
+   "gameId": 2026020627,
+   "pollId": 420451,
    "isAnytimePlay": true,
    "commentsDisabled": false
   },
@@ -64,7 +64,7 @@
   "poll_seen": false
  },
  {
-  "pid": 419854,
+  "pid": 420448,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -87,40 +87,8 @@
   "info": {
    "type": "player",
    "sport": "nhl",
-   "gameId": 2026020617,
-   "pollId": 419854,
-   "isAnytimePlay": true,
-   "commentsDisabled": false
-  },
-  "results_seen": false,
-  "poll_seen": false
- },
- {
-  "pid": 419852,
-  "post_keys": [
-   "additionalInfo",
-   "avatarSource",
-   "commentCount",
-   "content",
-   "createdAt",
-   "deletedAt",
-   "emojis",
-   "flaggedAt",
-   "gameId",
-   "header",
-   "host",
-   "id",
-   "isRealProOnly",
-   "playId",
-   "pollsLockAt",
-   "sport",
-   "userId"
-  ],
-  "info": {
-   "type": "player",
-   "sport": "nhl",
-   "gameId": 2026020618,
-   "pollId": 419852,
+   "gameId": 2026020631,
+   "pollId": 420448,
    "isAnytimePlay": true,
    "commentsDisabled": false
   },
