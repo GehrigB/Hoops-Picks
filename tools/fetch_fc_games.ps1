@@ -1,10 +1,11 @@
 # Finds soccer matches on Real and keeps their kickoff times, polls and squads fresh. No login: each match's own feed is public.
 #   -> data/fc_games.json   what the page reads: matches from 2 days ago to 3 days ahead, with the polls that are up
 #   -> data/fc/state.json   what this script remembers: every known match, when it was last read, which ids were empty
+#   -> data/fc/odds/       every winner price and total line Real showed, with the time, and the final scores
 #   -> data/fc/runs.json    how each run went (read by tools/fc_health.ps1), and data/fc/errors.json: every request that failed, with the reason
 # Real's match list needs a login, so ids are asked one by one. An empty id is asked again later: Real fills them in as matches are drawn.
 param([string]$Root = (Split-Path $PSScriptRoot -Parent), [string]$Base = "https://web.realapp.com", [int]$Walk = 0, [int]$Recheck = 60, [int]$Pause = 150, [int]$Timeout = 15, [string]$Clock)
-$ErrorActionPreference = "Stop"; . (Join-Path $PSScriptRoot "fc_rules.ps1"); . (Join-Path $PSScriptRoot "fc_store.ps1")
+$ErrorActionPreference = "Stop"; . (Join-Path $PSScriptRoot "fc_rules.ps1"); . (Join-Path $PSScriptRoot "fc_store.ps1"); . (Join-Path $PSScriptRoot "fc_odds.ps1")
 Add-Type -AssemblyName System.Net.Http; [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $now = if ($Clock) { [DateTime]::Parse($Clock, [Globalization.CultureInfo]::InvariantCulture, "AdjustToUniversal,AssumeUniversal") } else { [DateTime]::UtcNow }
 $hour = [long]($now - [DateTime]"1970-01-01").TotalHours; $stamp = $now.ToString("yyyy-MM-ddTHH:mm:ssZ"); $begin = [Diagnostics.Stopwatch]::StartNew()
@@ -37,10 +38,10 @@ function Get-Feed([string]$id) {
     if ($try -lt 3) { $script:retries++; Start-Sleep -Milliseconds ([Math]::Min(4000, 6 * $Pause * $try)) } }
   $script:errs += [ordered]@{ ts = $stamp; src = "match finder"; id = $id; why = $why }; @{ ok = $false; why = $why } }
 
-$games = [ordered]@{}; $n = [ordered]@{ found = 0; moved = 0; kept = 0; gone = 0; window = 0; rechecked = 0; walked = 0 }; $news = @()
+$fresh = @{}; $games = [ordered]@{}; $n = [ordered]@{ found = 0; moved = 0; kept = 0; gone = 0; window = 0; rechecked = 0; walked = 0 }; $news = @()
 $use = { param($id, $j) $g = ConvertTo-FcGame $j $stamp; if (-not $g -or $g.id -ne "$id") { return $null }; $d = & $when $g.dt; $was = $seen["$id"]
   if ($null -eq $was) { if ($d -lt $now.AddDays(-10)) { [void]$done.Add([long]$id); [void]$empty.Remove("$id"); return $g }; $n.found++; $script:news += "$id $($g.a) at $($g.h), $($g.conf), $($d.ToString('yyyy-MM-dd HH:mm'))Z" } elseif ($was -ne $d) { $n.moved++ }
-  $seen["$id"] = $d; $read["$id"] = $hour; [void]$empty.Remove("$id"); $g }
+  $seen["$id"] = $d; $read["$id"] = $hour; [void]$empty.Remove("$id"); $fresh["$id"] = $g; $g }
 $inWindow = { param($d) $d -ge $now.AddDays(-2) -and $d -le $now.AddDays(3) }
 $slim = { param($g) $d = & $when $g.dt; if ($d -lt $now -or $d -gt $now.AddHours(44)) { $g.f = $null }; $g }   # squads only for matches people can still vote on
 # 1) the matches people see now, soonest first. A match whose feed fails keeps its last copy
@@ -61,6 +62,10 @@ foreach ($id in (Get-FcWalk $known $blocks $empty $hour $Walk)) { if ($script:st
 & $grow
 foreach ($id in @($seen.Keys)) { if ($seen[$id] -lt $now.AddDays(-10)) { [void]$done.Add([long]$id); $seen.Remove($id); $read.Remove($id) } }
 
+# every price Real shows is kept with its time, and never overwritten (tools/fc_odds.ps1)
+# a damaged history file is logged and left alone; the match list is still saved
+$odds = [ordered]@{ prices = 0; finals = 0; refused = @() }; try { $odds = Save-FcFeedOdds (Join-Path $dir "odds") (@($games.Values) + @($fresh.Values | Where-Object { -not $games["$($_.id)"] })) $fresh $now } catch { $script:errs += [ordered]@{ ts = $stamp; src = "odds"; id = ""; why = "$_" }; Write-Host "odds history not saved: $_" }
+foreach ($w in $odds.refused) { $script:errs += [ordered]@{ ts = $stamp; src = "odds"; id = ($w -split " ")[0]; why = ($w -split " ", 2)[1] } }
 $sort = { param($h, $f) $o = [ordered]@{}; foreach ($k in ($h.Keys | Sort-Object { [long]$_ })) { $o[$k] = & $f $h[$k] }; $o }
 $gs = [ordered]@{}; foreach ($k in ($games.Keys | Sort-Object { [long]$_ })) { $gs[$k] = $games[$k] }
 $refused = [int]$codes["429"] + [int]$codes["401"] + [int]$codes["403"]
@@ -68,7 +73,7 @@ Write-FcJson $fState ([ordered]@{ updated = $stamp; blocks = $blocks; done = (Co
 Write-FcJson $fOut ([ordered]@{ updated = $stamp; known = $seen.Count; blocked = $refused; stopped = $script:stop; games = $gs })
 $q = @($script:ms | Sort-Object); $at = { param($p) if ($q.Count) { $q[[Math]::Min($q.Count - 1, [int][Math]::Floor($p * $q.Count))] } else { $null } }
 $bad = 0; foreach ($k in $codes.Keys) { if ($k -notin "200", "404") { $bad += $codes[$k] } }
-Add-FcLog (Join-Path $dir "runs.json") "runs" @([ordered]@{ ts = $stamp; sec = [Math]::Round($begin.Elapsed.TotalSeconds, 1); requests = $q.Count; failed = $bad; retries = $script:retries; codes = $codes; ms50 = (& $at .5); ms95 = (& $at .95); max = (& $at 1); stopped = $script:stop; known = $seen.Count; listed = $gs.Count; n = $n; new = @($news | Select-Object -First 40) }) 400
+Add-FcLog (Join-Path $dir "runs.json") "runs" @([ordered]@{ ts = $stamp; sec = [Math]::Round($begin.Elapsed.TotalSeconds, 1); requests = $q.Count; failed = $bad; retries = $script:retries; codes = $codes; ms50 = (& $at .5); ms95 = (& $at .95); max = (& $at 1); stopped = $script:stop; known = $seen.Count; listed = $gs.Count; n = $n; odds = [ordered]@{ prices = $odds.prices; finals = $odds.finals; refused = $odds.refused.Count }; new = @($news | Select-Object -First 40) }) 400
 Add-FcLog (Join-Path $dir "errors.json") "errors" $script:errs 500
 "asked $($q.Count) feeds ($bad failed, median $(& $at .5) ms): $($n.found) new matches, $($n.moved) moved, $($n.kept) kept from before, $($gs.Count) on the page, $($seen.Count) known$(if ($script:stop) { "; stopped early: $($script:stop)" })"
 $news | Select-Object -First 40
