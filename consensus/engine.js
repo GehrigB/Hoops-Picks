@@ -208,11 +208,18 @@
     const best = sc.indexOf(Math.min(...sc)), near = ok.map((c, i) => [c, sc[i], i === best ? { gain: 0, se: 0 } : compare(D, L[cid(ok[best])], L[cid(c)], mask)]).filter(x => x[2].gain <= x[2].se + 1e-12);
     near.sort((a, b) => a[0].cx - b[0].cx || a[1] - b[1]); return { best: ok[best], pick: near[0][0], near: near.length };
   }
-  function research(D, extra) {
+  function research(D, extra, locked) {
     const mask = valMask(D), cf = configs(D.mk), L = {}, P = {}, all = []; (extra || []).forEach(c => cf[c.eng].push(c)); const base = lossOf(D, runA(D, BASE));
     const done = c => { const id = cid(c); if (L[id]) return; const p = runCfg(D, c, P.a, P.b); L[id] = lossOf(D, p); const m = metrics(D, p, mask), g = compare(D, L[id], base, mask); all.push({ id, c, ll: m.ll, brier: m.brier, acc: m.acc, ece: m.ece, n: m.n, gain: g.gain, se: g.se, p: g.p }) };
-    const champ = {}; for (const e of ["A", "B"]) { cf[e].forEach(done); champ[e] = pick(D, L, cf[e], mask); P[e.toLowerCase()] = runCfg(D, champ[e].pick) }
-    cf.C.forEach(done); champ.C = pick(D, L, cf.C, mask); const h = holm(all.map(x => x.p)); all.forEach((x, i) => x.ph = h[i]); all.sort((a, b) => b.gain - a.gain); return { all, champ };
+    const champ = {}; for (const e of ["A", "B"]) { cf[e].forEach(done); champ[e] = locked ? { pick: locked[e] } : pick(D, L, cf[e], mask); P[e.toLowerCase()] = runCfg(D, champ[e].pick) }
+    cf.C.forEach(done); champ.C = locked ? { pick: locked.C } : pick(D, L, cf.C, mask); if (locked) all.forEach(x => { const v = compare(D, L[x.id], L[cid(locked[x.c.eng])], mask); x.vc = v.gain; x.vcSe = v.se }); const h = holm(all.map(x => x.p)); all.forEach((x, i) => x.ph = h[i]); all.sort((a, b) => b.gain - a.gain); return { all, champ };
+  }
+
+  // new candidates: small random changes to the best tested configurations, eight a week for each market, never one that was tried before
+  function mutate(mk, tested, gen, week) {
+    const R = rng(week * 31 + mk.length), pickOf = a => a[Math.floor(R() * a.length)], seen = new Set([...tested.map(x => x.id), ...gen.map(cid)]), top = tested.filter(x => !x.c.books && !x.c.control && x.c.agg !== "avgcol").sort((a, b) => b.gain - a.gain).slice(0, 25), out = [];
+    const G = { tau: [1.5, 2.5, 4, 7], lam: [5, 20, 50, 80], hl: [45, 180, 540, 730, 1460], win: [180, 540, 730], eta: [50, 200, 600, 2000, 4000], shr: [100, 1500, 4000], lr: [.0005, .004, .02], share: [.0001, .001, .02], alpha: [.1, .35, .6, .85, .9], ridge: [20, 150, 2000], k: [4, 5] };
+    for (let i = 0; i < 400 && out.length < 8 && top.length; i++) { const c = Object.assign({}, pickOf(top).c), ks = Object.keys(G).filter(k => c[k] !== undefined || (k === "shr" && c.eng === "B" && c.kind !== "eg")); if (c.eng === "B" && c.kind === "soft" && R() < .15) c.lin = 1; else if (c.eng !== "C" && R() < .2) c.devig = pickOf(DEVIG); else if (ks.length) { const k = pickOf(ks); c[k] = pickOf(G[k]) } else continue; const id = cid(c); if (!seen.has(id)) { seen.add(id); out.push(c) } } return out;
   }
 
   // ---------- step 2: the locked champions on the test seasons
@@ -250,6 +257,6 @@
     return { n: k.length, median: median(k), mean, weighted: t > 0 ? k.reduce((a, x, i) => a + x * w[i], 0) / t : mean, wmedian: wmedian(k, w), sd: k.length > 1 ? Math.sqrt(k.reduce((a, x) => a + (x - mean) ** 2, 0) / (k.length - 1)) : null, iqr: quant(k, .75) - quant(k, .25), oldest: Math.max(...keep.map(x => x.age || 0)), flags };
   }
 
-  root.LAB = { VERSION, EMBARGO, SPLIT, NAMES, MARKETS, DEVIG, BASE, dayNum, dayStr, weekOf, hash, rng, median, quant, wmedian, devig, usable, parseCsv, toMatch, build, runA, runB, runC, runCfg, outliers, excess, configs, cid, label, metrics, lossOf, maskOf, valMask, inTest, compare, holm, pick, research, exam, judge, bookCards, lineConsensus };
+  root.LAB = { VERSION, EMBARGO, SPLIT, NAMES, MARKETS, DEVIG, BASE, dayNum, dayStr, weekOf, hash, rng, median, quant, wmedian, devig, usable, parseCsv, toMatch, build, runA, runB, runC, runCfg, outliers, excess, configs, cid, label, metrics, lossOf, maskOf, valMask, inTest, compare, holm, pick, research, mutate, exam, judge, bookCards, lineConsensus };
   if (typeof module !== "undefined") module.exports = root.LAB;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -1,0 +1,64 @@
+<!doctype html><meta charset="utf-8"><title>Consensus lab checks</title>
+<!-- Checks of the consensus lab with made-up leagues, a pretend network and pretend files. Open through a local server. Takes about ten seconds -->
+<pre id="o">running...</pre><script src="engine.js"></script><script src="sources.js"></script><script src="run.js"></script><script>
+(async()=>{const out=[],o=document.getElementById("o"),ok=(n,g,x)=>{out.push((g?"PASS ":"FAIL ")+n+(g?"":"   -> "+JSON.stringify(x)));o.textContent=out.join("\n")},near=(a,b,e)=>Math.abs(a-b)<(e||1e-6),sum=a=>a.reduce((x,y)=>x+y,0);
+try{
+// ---- math
+for(const h of LAB.DEVIG){const p=LAB.devig([1.3,6,9.5],h);ok("chances add up to 1: "+h,near(sum(p),1),p)}
+ok("fair odds are left alone",LAB.DEVIG.every(h=>LAB.devig([2,4,4],h).every((x,i)=>near(x,[.5,.25,.25][i],1e-4))));
+ok("power lifts the favorite above the proportional chance",LAB.devig([1.3,6,9.5],"power")[0]>LAB.devig([1.3,6,9.5],"prop")[0]);
+ok("impossible prices are refused",!LAB.usable([1,3,4])&&!LAB.usable([5,5,9])&&!LAB.usable([1.1,1.2,3])&&LAB.usable([2.4,3.3,3]));
+ok("Holm correction",JSON.stringify(LAB.holm([.01,.04,.03]).map(x=>+x.toFixed(4)))==="[0.03,0.06,0.06]");
+ok("weighted median",LAB.wmedian([1,2,3],[1,1,3])===3&&LAB.wmedian([3,1,2],[1,1,1])===2);
+const lc=LAB.lineConsensus([{book:"a",line:5.5},{book:"b",line:5.5},{book:"c",line:6.5},{book:"d",line:12},{book:"a",line:5},{book:"e",line:5,age:999},{book:"f",line:null}]);
+ok("line consensus drops duplicates, stale, broken and far-off lines",lc.n===3&&lc.median===5.5&&lc.flags.map(f=>f[1]).sort().join()==="duplicate,malformed,outlier,stale",lc);
+ok("British summer and winter time",SRCT("2026-07-01","15:00")==="2026-07-01T14:00:00.000Z"&&SRCT("2026-12-30","19:30")==="2026-12-30T19:30:00.000Z"&&SRCT("2026-03-29","15:00")==="2026-03-29T14:00:00.000Z"&&SRCT("2026-10-25","15:00")==="2026-10-25T15:00:00.000Z");
+ok("season of a day",SOURCES.seasonOf(Date.parse("2026-12-30"))==="2627"&&SOURCES.seasonOf(Date.parse("2027-02-01"))==="2627"&&SOURCES.seasonOf(Date.parse("2027-08-01"))==="2728");
+// ---- made-up leagues: Pinnacle knows the true chances, the others add noise
+const R=LAB.rng(11),gs=()=>Math.sqrt(-2*Math.log(R()+1e-12))*Math.cos(6.2832*R()),BK={B365:.18,BW:.25,PS:.01,WH:.3},NOW=Date.parse("2026-12-30T12:00:00Z"),files={};
+const H=["Div","Date","Time","HomeTeam","AwayTeam","FTHG","FTAG",...Object.keys(BK).flatMap(b=>["H","D","A","CH","CD","CA"].map(x=>b+x)),"B365>2.5","B365<2.5","P>2.5","P<2.5","B365C>2.5","B365C<2.5","PC>2.5","PC<2.5"].join();
+const px=(p,sd)=>{const e=p.map(x=>x*Math.exp(gs()*sd)),t=sum(e);return e.map(x=>(1/(x/t*1.05)).toFixed(3))};
+const row=(dv,day,time,h,a,play)=>{const s=.25+.45*R(),p=[s,.27,.73-s],q=[.5,.5];let hg="",ag="";if(play){const u=R();[hg,ag]=u<p[0]?(R()<.5?[1,0]:[3,1]):u<p[0]+p[1]?(R()<.5?[1,1]:[2,2]):(R()<.5?[0,1]:[1,3])}
+  const [y,m,d]=day.split("-");return [dv,`${d}/${m}/${y}`,time,h,a,hg,ag,...Object.values(BK).flatMap(sd=>[...px(p,sd),...px(p,.01)]),...px(q,.1),...px(q,.02),...px(q,.01),...px(q,.01)].join()};
+for(const s of SOURCES.seasonsTo("2627"))for(const dv of ["E0","D1"]){const y=2000+ +s.slice(0,2),L=[H];for(let w=0;w<38;w++){const d=LAB.dayStr(LAB.dayNum(y+"-08-10")+w*7);if(d>"2026-12-27")break;for(let g=0;g<30;g++)L.push(row(dv,d,"15:00",dv+"h"+g,dv+"a"+g,true))}files[s+"-"+dv]=L.join("\n")}
+const fix=[row("E0","2026-12-30","19:30","E0h1","E0a2"),row("E0","2026-12-31","15:00","E0h3","E0a4"),row("E0","2026-12-30","11:00","E0h5","E0a6"),row("D1","2027-01-02","14:30","D1h1","D1a2")];
+const store={},cache={};let asked=[];const mkio=(now,env,fx)=>({now,env:k=>(env||{})[k]||null,read:async f=>store[f]??null,write:async(f,t)=>{store[f]=t},append:async(f,t)=>{store[f]=(store[f]||"")+t},list:async d=>Object.keys(store).filter(f=>f.startsWith(d)).map(f=>f.slice(d.length)).sort(),cacheRead:async f=>cache[f]??null,cacheWrite:async(f,t)=>{cache[f]=t},
+  fetch:async u=>{asked.push(u);if(/the-odds-api/.test(u))return {status:200,headers:{"x-requests-remaining":"50"},text:JSON.stringify([{id:"e1",commence_time:"2027-01-01T00:00:00Z",home_team:"Lakers",away_team:"Suns",bookmakers:[["dk",-3.5],["fd",-4],["mgm",-3.5]].map(([k,l])=>({key:k,last_update:"2026-12-31T09:20:00Z",markets:[{key:"spreads",outcomes:[{name:"Lakers",price:1.9,point:l},{name:"Suns",price:1.9,point:-l}]}]}))},{id:"e0",commence_time:"2026-12-30T02:00:00Z",home_team:"A",away_team:"B",bookmakers:[]}])};
+    if(/fixtures/.test(u))return {status:200,text:[H,...(fx||fix)].join("\n"),modified:"Tue, 29 Dec 2026 11:12:24 GMT"};const m=/mmz4281\/(\d+)\/(\w+)\.csv/.exec(u);return {status:200,text:files[m[1]+"-"+m[2]]||"Div,Date\n"}}});
+store["data/consensus/champions.json"]=await(await fetch("../data/consensus/champions.json",{cache:"no-store"})).text();
+const a=await RUN.main(mkio(NOW)),P=()=>Object.keys(store).filter(f=>/pred\//.test(f)).flatMap(f=>store[f].trim().split("\n").map(l=>JSON.parse(l)));const p1=P();
+ok("every open match gets all four predictions in both markets",p1.length===3*4*2,p1.length);
+ok("a match that already started gets none",!p1.some(p=>/E0h5/.test(p.id))&&!/E0h5/.test(store["data/consensus/obs/2026-12.jsonl"]));
+ok("every prediction was made before kickoff and adds up to 1",p1.every(p=>p.t<p.ko&&near(sum(p.p),1,1e-4)));
+ok("the first run asks for every file",asked.length===8*22+1,asked.length);
+// ---- the saved prediction can be rebuilt from the saved prices and weights alone
+const ob=Object.fromEntries(store["data/consensus/obs/2026-12.jsonl"].trim().split("\n").map(l=>JSON.parse(l)).map(x=>[x.id,x]));
+const redo=p=>{const c={base:["prop",0],B:["power",1]}[p.role],o=ob[p.id].o[p.mk],v=[0,0,0].slice(0,p.p.length);Object.entries(p.w).forEach(([b,w])=>LAB.devig(o[b],c[0]).forEach((x,k)=>v[k]+=w*(c[1]?Math.log(x):x)));const e=c[1]?v.map(Math.exp):v,t=sum(e);return e.map(x=>x/t)};
+ok("saved predictions can be rebuilt from their saved prices and weights",p1.filter(p=>p.role==="base"||p.role==="B").every(p=>redo(p).every((x,i)=>near(x,p.p[i],2e-4))));
+ok("the sharp book is found and leads engine B",p1.filter(p=>p.role==="B").every(p=>p.w.PS>0),p1.filter(p=>p.role==="B").map(p=>p.w));
+// ---- second run: changed prices, one result in
+const before=JSON.stringify(p1),obs1=store["data/consensus/obs/2026-12.jsonl"],ex1=store["data/consensus/exam.json"];asked=[];
+files["2627-E0"]+="\n"+fix[0].split(",").map((x,i)=>i===5?"2":i===6?"0":x).join();
+const b=await RUN.main(mkio(NOW+864e5*.9,{ODDS_API_KEY:"SECRET123"},[row("E0","2026-12-31","15:00","E0h3","E0a4"),fix[3]]));
+ok("later runs only ask for this season",asked.filter(u=>/mmz/.test(u)).length===22,asked.length);
+const p2=P();ok("saved predictions never change, new ones only come after them",JSON.stringify(p2.slice(0,p1.length))===before&&p2.slice(p1.length).every(p=>p.t<p.ko&&!["base","A","B","C"].includes(p.role)),p2.length-p1.length);
+ok("a new price is added below the old one",store["data/consensus/obs/2026-12.jsonl"].startsWith(obs1)&&store["data/consensus/obs/2026-12.jsonl"].length>obs1.length);
+ok("a finished match is graded",b.rep.live.x12.base.n===1&&near(b.rep.live.x12.base.ll,-Math.log(p1.find(p=>/E0h1/.test(p.id)&&p.mk==="x12"&&p.role==="base").p[0]),1e-4),b.rep.live.x12);
+ok("one match proves nothing",!b.rep.live.x12.A.ready);ok("the test seasons are scored once and kept",store["data/consensus/exam.json"]===ex1);
+ok("US odds are saved with their lines, started games are not",/Lakers/.test(store["data/consensus/us/2026-12.jsonl"])&&!/"e0"/.test(store["data/consensus/us/2026-12.jsonl"]));
+ok("it stops when few odds credits are left",asked.filter(u=>/the-odds-api/.test(u)).length===1);ok("the key is never written anywhere",!JSON.stringify(store).includes("SECRET123"));
+const us=JSON.parse(store["data/consensus/us/2026-12.jsonl"].split("\n")[0]);ok("consensus spread from the home side",SOURCES.oddsApi.lines(us,"spreads").median===-3.5,SOURCES.oddsApi.lines(us,"spreads"));
+// ---- research
+const e1=JSON.parse(store["data/consensus/experiments.json"]);await RUN.main(mkio(NOW+864e5*2,{},[]),"research");const e2=JSON.parse(store["data/consensus/experiments.json"]);
+ok("a research run adds new ideas and keeps all old ones",e2.x12.length===e1.x12.length+8&&e1.x12.every(x=>e2.x12.some(y=>y.id===x.id)),[e1.x12.length,e2.x12.length]);
+const C0=JSON.parse(await(await fetch("../data/consensus/champions.json",{cache:"no-store"})).text()),C1=JSON.parse(store["data/consensus/champions.json"]);ok("research never changes the champions",["x12","ou25"].every(k=>JSON.stringify(C0[k])===JSON.stringify(C1[k])));
+// ---- failure
+const keep=store["data/consensus/report.json"];let err="";try{const io=mkio(NOW+864e5*3);io.fetch=async()=>({status:500,text:""});Object.keys(cache).forEach(k=>delete cache[k]);await RUN.main(io)}catch(e){err=e.message}ok("an outage stops the run and leaves the last report alone",/could not be read/.test(err)&&store["data/consensus/report.json"]===keep,err);
+// ---- no leakage: later results and closing prices are scrambled, earlier predictions must not move
+const M=[];for(const k in files)LAB.parseCsv(files[k]).forEach(r=>{const m=LAB.toMatch(r,k.slice(0,4));if(m)M.push(m)});const cut=LAB.dayNum("2024-01-15"),M2=M.map(m=>LAB.dayNum(m.date)>=cut?Object.assign({},m,{hg:Math.floor(R()*4),ag:Math.floor(R()*4),c:{x12:{},ou25:{}}}):m);
+for(const mk of ["x12","ou25"]){const D=LAB.build(M,mk),D2=LAB.build(M2,mk),cf=LAB.configs(mk),bad=[];let moved=0;const chk=(c,x,y)=>{for(let i=0;i<D.N;i++)for(let k=0;k<D.K;k++){const q=i*D.K+k;if(x[q]===y[q]||(x[q]!==x[q]&&y[q]!==y[q]))continue;if(D.day[i]<cut+LAB.EMBARGO){bad.push(LAB.label(c));return}moved++}};
+  let A,B,A2,B2;for(const c of cf.B){const x=LAB.runB(D,c),y=LAB.runB(D2,c);chk(c,x,y);B=x;B2=y}A=LAB.runA(D,LAB.BASE);A2=LAB.runA(D2,LAB.BASE);for(const c of cf.C)chk(c,LAB.runC(D,c,A,B),LAB.runC(D2,c,A2,B2));ok(`no leakage in any of ${cf.B.length+cf.C.length} learning configurations: ${mk}`,!bad.length&&moved>0,bad.slice(0,3))}
+}catch(e){ok("no crash",false,e.stack)}
+function SRCT(d,t){return SOURCES.ukToUtc(d,t)}
+out.push("","DONE "+out.filter(x=>/^FAIL/.test(x)).length+" failed of "+out.filter(x=>/^(PASS|FAIL)/.test(x)).length);o.textContent=out.join("\n");document.title="done"})()
+</script>
