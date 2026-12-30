@@ -31,10 +31,14 @@ jobs:
           ./tools/test_coverage.ps1
           ./tools/test_fc.ps1
       - name: Compare finished games with saved polls
+        id: compare
         shell: pwsh
         run: ./tools/coverage.ps1
+      - name: Check every soccer poll and write the health report
+        shell: pwsh
+        run: ./tools/fc_health.ps1
       - name: Save changes
-        if: ${{ github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.compare.outcome == 'success' && github.ref == 'refs/heads/main' }}
         run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
