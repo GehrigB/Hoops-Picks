@@ -267,7 +267,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <textarea id="tpaste" aria-label="T-Rank rows from barttorvik.com" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v160 (projected places and NBA and NHL chances learn from November too)</p>
+<p class="note" id="ver">Page version: v161 (hockey picks update again when a hits or saves pick is waiting for its result)</p>
 </main>
 <footer class="foot"><p><b>Hardwood Picks is information only.</b> It does not take bets, hold money or place wagers. Picks are statistical estimates, not guarantees. Scores, standings and DraftKings lines come from ESPN's public feeds and can be late or wrong, so check with your sportsbook before you act on them.</p>
 <p>21+ in most US states. If betting stops being fun, call or text <a href="tel:18004262537">1-800-GAMBLER</a> or visit <a href="https://www.ncpgambling.org/" target="_blank" rel="noopener">ncpgambling.org</a>. You can also <button type="button" class="lnk" data-go="my" data-sec="m-limits">set a limit or take a break</button>.</p></footer>
@@ -2019,7 +2019,7 @@ function gradeSide(kind,side,line,f){
   const d=f.home+f.away-line;if(d===0)return "P";return ((d>0)===(side==="O"))?"W":"L"}
 // the same name with or without Jr., Sr., II, III or IV, when only one player fits
 function ppNear(b,n){const z=dsK(String(n).replace(SFXR,"")),c=Object.keys(b).filter(k=>k.replace(/(jr|sr|ii|iii|iv)$/,"")===z);return c.length===1?b[c[0]]:null}
-function ppResult(e){if(PRO){const b=NBBOX&&NBBOX[e.gid];if(!b||!f_ok(e))return null;const row=b[pkey(e.name)]||b[dsK(e.name)]||ppNear(b,e.name);if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}return {v:0,res:"L",dnp:true}}
+function ppResult(e){if(PRO){const b=NBBOX&&NBBOX[e.gid];if(!b||!f_ok(e))return null;const row=b[pkey(e.name)]||b[dsK(e.name)]||ppNear(b,e.name);if(row){const F=STATF[e.stat];if(!F)return null;const v=F(row);return {v,res:v>=e.k?"W":"L"}}return {v:0,res:"L",dnp:true}}   // no F: hockey hits and saves are not in the saved box scores, so only Real's list can grade them
   const g=byPlayer.get(e.pid);if(!g||!f_ok(e))return null;
   const row=g.find(r=>String(r.game)===String(e.gid));
   if(row){const v=STATF[e.stat](row);return {v,res:v>=e.k?"W":"L"}}
