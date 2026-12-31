@@ -6,7 +6,8 @@
 # Output: {updated, teams:{"<espn id>":{n:full name, m:[{e:event id, d:day, v:opponent id, h:1 at home, p:[player, ...]}]}}}, newest game first.
 #   NBA player:  [name, position, started 1/0, minutes, points, rebounds, assists, threes]
 #   NHL skater:  [name, position, 1, minutes, goals, assists, shots on goal, hits]     NHL goalie: [name, "G", 1, minutes, saves, shots against, 0, 0]
-param([int]$Keep = 20)
+# 34 games (it was 20): on unseen December days that made the NHL's chances closer on 16 of 16 days and in all 6 stats, and the NBA's on 11 of 17 days
+param([int]$Keep = 34)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $utf8 = New-Object System.Text.UTF8Encoding($false)

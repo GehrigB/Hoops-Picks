@@ -14,7 +14,7 @@
   const SF = lg => lg === "m" ? "" : "_" + lg;
   // the projection's own changes, by when they went live. From v149 on the saved file names its version itself (v)
   const VERS = [["v108", "2026-12-21T00:00:00Z", "First learned projection"], ["v127", "2026-12-27T17:30:25Z", "Crowding, football and soccer learn too"], ["v132", "2026-12-28T22:07:47Z", "NBA: size of the night"],
-    ["v134", "2026-12-28T23:12:55Z", "Deep places pulled in"], ["v149", null, "NBA and NHL: unlisted players count less"], ["v152", null, "Only players verified to have played count"]];
+    ["v134", "2026-12-28T23:12:55Z", "Deep places pulled in"], ["v149", null, "NBA and NHL: unlisted players count less"], ["v152", null, "Only players verified to have played count"], ["v160", null, "Learns from up to 60 poll days instead of 14"]];
   const versOf = T => { if (T.v) return T.v; let v = VERS[0][0]; VERS.forEach(x => { if (x[1] && T.at >= x[1].slice(0, 19)) v = x[0] }); return v };
   // ---- names: the same letters; else the same without Jr. or III; else the same start of the first name and the same last name, when only one fits
   const LET = { "ø": "o", "ł": "l", "đ": "d", "ð": "d", "ı": "i", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th" }, SFX = /[\s,]+(jr|sr|ii|iii|iv|v)\.?$/i;
