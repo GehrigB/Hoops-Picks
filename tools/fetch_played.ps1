@@ -2,7 +2,7 @@
 # can leave out the days a player was ruled out (a sure miss and few votes that say nothing about him).
 # Writes data/played_X.json: {updated, days:{"YYYY-MM-DD":{g:games read, done:every game final, f:kept only Real's players,
 #   p:[names who played], o:{name:reason}}}}. Once Real's results for a day are saved, only the players in them are kept.
-param([int]$Days = 21)
+param([int]$Days = 60)   # as many days as the page learns from (PLWIN in index.html)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $leagues = @(
@@ -42,8 +42,8 @@ foreach ($L in $leagues) {
     $day = $today.AddDays(-$d); $key = $day.ToString("yyyy-MM-dd")
     if ($key -lt $first) { continue }
     # days already saved with every game final stay as they are (trimmed to Real's players once those are saved);
-    # the last 2 days are read again
-    if ($old.ContainsKey($key) -and $d -gt 2 -and $old[$key].done) {
+    # the last 2 days are read again, and so are days up to a week old with a game that was not final (later than that it was called off)
+    if ($old.ContainsKey($key) -and ($d -gt 7 -or ($d -gt 2 -and $old[$key].done))) {
       $x = $old[$key]
       if (-not $x.f -and $real.ContainsKey($key)) {
         $sat = [ordered]@{}; $x.o.PSObject.Properties | ForEach-Object { $sat[$_.Name] = $_.Value }
