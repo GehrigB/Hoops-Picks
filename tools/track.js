@@ -3,7 +3,8 @@
    2. grade:  what each of them really did, from the ESPN box scores already saved in data/ (the number itself, not only hit or miss)
    3. learn:  how the chances given compare with what happened, and a correction for each stat (data/calib_X.json), used only if it
               made the chances closer on days it had not seen
-   4. contest: what rival formulas would have picked from the saved chances, and the karma they earned (data/lab_X.json) */
+   4. contest: what rival formulas would have picked from the saved chances, and the karma they earned (data/lab_X.json)
+   5. slate:   the slate engine (ui/slate.js) learns from every finished poll, and is only switched on while it beats the older formula (data/slate/X.json) */
 const TKNOW=Date.now(),tkR=(x,n)=>x==null||!isFinite(x)?null:Math.round(x*n)/n,tkLg=p=>Math.log(p/(1-p)),tkEx=z=>1/(1+Math.exp(-z)),tkCl=p=>Math.max(.004,Math.min(.985,p));
 const tkGet=async u=>{try{const r=await fetch(u+"?t="+TKNOW,{cache:"no-store"});return r.ok?await r.json():null}catch(e){return null}};
 const tkAdd=(day,n)=>new Date(new Date(day+"T12:00:00Z").getTime()+n*864e5).toISOString().slice(0,10);
@@ -21,10 +22,19 @@ async function tkRecord(day){const all=dsGames(day),gs=all.filter(x=>x.start>Dat
   RLOFF=true;for(let i=0;i<120&&LSBUSY;i++)await new Promise(r=>setTimeout(r,250));LSBUSY=true;   // let the page's own check finish, then keep it from starting another
   DKP={};DKE={};LSG={};LSI={ts:0,ok:false,by:{}};await lsInj(1);await lsGoalies(day,0);await lsFives(0);await lsOuts(0);await dkAll(gs);TKDK=DKT?gs.filter(x=>Object.keys((DKP[x.id]||{on:{}}).on).length).length+" of "+gs.length+" games with DraftKings lines":"";
   if(LG==="f")for(const x of gs)await lsLineup(x);plTrain();
-  const G=new Map(all.map((x,i)=>[x.id,i])),polls=dsPolls(day).map(po=>{const c=dsCands(po,gs);
-    return {stat:po.stat,k:po.k,posted:po.posted?1:0,sd:c.length&&c[0].lo&&PLM?tkR(PLM.sd,1e3):undefined,mx:Math.round(plMax(po.stat,null,gs.length)),r:[...c,...c.left].map(r=>[r.name,r.pid||0,G.get(r.gid),tkR(r.live.s==="out"||r.live.s==="wait"?r.p*(r.play==null?1:r.play):r.p,1e3),tkR(r.p0,1e4),tkR(r.play0,1e3),tkSrc(r),tkR(r.own,1e4),r.five?"5":r.live.s,tkR(r.place,10),tkR(r.pts,1),tkR(r.ev,10)])}}).filter(p=>p.r.length);
+  const G=new Map(all.map((x,i)=>[x.id,i])),polls=dsPolls(day).map(po=>{const c=dsCands(po,gs),sl=c.some(r=>r.lsd);
+    // with the slate engine on, old: what the older formula alone said, and sds: how sure each place is, both in the order of r
+    return Object.assign({stat:po.stat,k:po.k,posted:po.posted?1:0,sd:c.length&&c[0].lo&&PLM?tkR(PLM.sd,1e3):undefined,mx:Math.round(plMax(po.stat,null,gs.length)),r:[...c,...c.left].map(r=>[r.name,r.pid||0,G.get(r.gid),tkR(r.live.s==="out"||r.live.s==="wait"?r.p*(r.play==null?1:r.play):r.p,1e3),tkR(r.p0,1e4),tkR(r.play0,1e3),tkSrc(r),tkR(r.own,1e4),r.five?"5":r.live.s,tkR(r.place,10),tkR(r.pts,1),tkR(r.ev,10)])},sl?{sd:tkR(avg(c.filter(r=>r.lsd).map(r=>r.lsd)),1e3),old:c.map(r=>tkR(r.old,10)),sds:c.map(r=>tkR(r.lsd,100))}:{})}).filter(p=>p.r.length);
   if(!polls.length)return null;
+  polls.forEach(p=>tkMoves(p,((old&&old.polls)||[]).find(q=>q.stat===p.stat&&q.k===p.k)));
   return {day,v:typeof PLVER==="undefined"?undefined:PLVER,at:new Date().toISOString(),late:lock<=Date.now()?1:0,noinj:LSPATH&&!LSI.ok?1:undefined,games:all.map(x=>({id:x.id,s:new Date(x.start).toISOString(),a:x.a.name,h:x.h.name,aa:x.a.abbr,ha:x.h.abbr})),polls}}
+// the day's first places are kept (first), and every later save that changed something notes what did (hist): who dropped out or came in, how far places moved
+// on average since the save before (mv) and since the first one (since), and the biggest moves [name, from, to]
+function tkMoves(p,q){const on=x=>x.r.filter(r=>r[8]!=="out"&&r[8]!=="wait"&&r[9]!=null),A=on(p),now=new Map(A.map(r=>[r[0],r[9]]));if(!q||!q.first){p.first=A.map(r=>[r[0],r[9]]);p.n0=A.length;return}
+  p.first=q.first;p.n0=q.n0;const was=new Map(on(q).map(r=>[r[0],r[9]])),likely=new Set([...on(q),...A].filter(r=>r[3]>.06).map(r=>r[0])),D=[...now].filter(([n])=>was.has(n)).map(([n,v])=>[n,was.get(n),v]),F=p.first.filter(([n])=>now.has(n)).map(([n,v])=>Math.abs(now.get(n)-v)),mv=D.length?avg(D.map(x=>Math.abs(x[2]-x[1]))):0;
+  const out=[...was.keys()].filter(n=>!now.has(n)&&likely.has(n)),inn=[...now.keys()].filter(n=>!was.has(n)&&likely.has(n));p.hist=q.hist||[];
+  if(out.length||inn.length||mv>=.1)p.hist=[...p.hist,{at:new Date().toISOString().slice(0,16),n:A.length,out:out.slice(0,12),in:inn.slice(0,12),mv:tkR(mv,10),since:tkR(F.length?avg(F):0,10),top:D.sort((x,y)=>Math.abs(y[2]-y[1])-Math.abs(x[2]-x[1])).slice(0,3)}].slice(-24);
+  if(!p.hist.length)delete p.hist}
 // ---- 2. grade: undefined: that game's box score is not in yet; null: it is, and he is not in it
 function tkActual(r,g,stat){const t=new Date(g.s),et=new Date(t-5*36e5).toISOString().slice(0,10),near=d=>d===et||d===tkAdd(et,1)||d===tkAdd(et,-1);
   if(LG==="m"||LG==="w"){const u=t.toISOString().slice(0,10),a=byPlayer.get(String(r[1]))||byPlayer.get(r[1]);if(!a||!a.length)return undefined;const f=STATF[stat],x=a.find(y=>y.date===u);if(x)return f(x);
@@ -114,13 +124,28 @@ async function tkLab(days){const old=(await tkGet("data/lab"+SF+".json"))||{poll
       Object.keys(KF).forEach(id=>{if(o.r[id])return;const t=kfTop(id,R,{sd:po.sd,mx:po.mx||plMax(po.stat),b},3),pay=r=>r.y?plPay(r.pl):0;o.r[id]=[t[0].name,t[0].p,t[0].y,t[0].pl,pay(t[0]),tkR(avg(t.map(pay)),10)];ch++})});
     if(add.length){past.push(...add);pd.add(T.day)}}
   out.b=fit();const gm=await tkGames(out,old);return ch||gm||JSON.stringify(old.b)!==JSON.stringify(out.b)||old.wait!==out.wait?out:null}
-async function tkMain(what){const files=[],log=[],today=dayKey(new Date()),dir="data/track/"+LG+"/",ready=()=>DST&&PART&&(LG==="f"?FCT&&Object.keys(FCG||{}).length:PRO?FRM&&ROS&&SCHED:byPlayer.size&&SCHED);
+// ---- 5. the slate engine. The older formula is run forward again (each past day from the days before it), so both are compared on the same unseen days.
+// data/slate/X.json is what the page uses now; data/slate/X_log.json keeps one line for every version ever learned (the weights themselves stay in the repository's history)
+function tkOldForward(S){const days=[...new Set(S.map(s=>s.day))].sort(),PR=FB||LG==="f"?PLP:null,raw=S.map(s=>s.src);
+  days.slice(2).forEach(D=>{const use=new Set(days.filter(d=>d<D).slice(-PLWIN)),R=[];raw.forEach(s=>{if(use.has(s.day)&&plFeat(s.C,s.stat,s.G,s.day,use,.06))s.C.forEach(r=>{if(r.p>.06)R.push({x:r.x,p:r.p,place:r.place,row:r.row})})});
+    if(R.length<(PR?60:250))return;const M=plFit(R,PR);S.forEach(s=>{if(s.day!==D)return;const q=s.src;if(!plFeat(q.C,q.stat,q.G,D,use))return;const mx=plMax(q.stat,use,q.G)*PLCAP;s.b={l:plOrder(q.C.map(r=>M.pred(r.x))).map(plDeep).map(l=>Math.max(0,Math.min(Math.log(mx),l)))}})})}
+// the places saved before the games on days the engine was live, against what the older formula alone would have shown
+function tkSlateLive(days){const P=[];days.forEach(T=>{if(T.late)return;T.polls.forEach(po=>{if(po.old)po.r.forEach((r,i)=>{if(r[13]!=null&&r[12]!==null&&r[9]!=null&&po.old[i]!=null&&(po.real==null||po.real===po.k))P.push({d:T.day,a:Math.abs(r[9]-r[13]),b:Math.abs(po.old[i]-r[13])})})})});if(!P.length)return null;
+  const v=HPSlate.versus(P,x=>x.a-x.b),D=P.map(x=>x.d).sort();return {days:v.days,better:v.better,t:tkR(v.t,10),n:P.length,now:tkR(avg(P.map(x=>x.a)),100),was:tkR(avg(P.map(x=>x.b)),100),from:D[0],to:D[D.length-1]}}
+async function tkSlate(days){const n=Object.values(DSI).flat().length,live=tkSlateLive(days),key=[HPSlate.VER,PLVER,n,DST.updated,live?live.n:0].join("|"),was=await tkGet("data/slate/"+LG+".json");if(!n||(was&&was.key===key))return null;
+  const S=slPast();if(S.length<12)return null;tkOldForward(S);const L=HPSlate.learn(S);if(!L)return null;const T=L.test;
+  // never on unless clearly closer on unseen days, and off again when the live record turns against it
+  const bad=live&&live.days>=5&&live.t>=1.5?1:0;if(bad)L.on=0;const out=Object.assign({key,updated:new Date().toISOString(),live,bad},L),log=((await tkGet("data/slate/"+LG+"_log.json"))||[]);
+  log.push({at:out.updated.slice(0,16),ver:L.ver,on:L.on,polls:L.polls,test:[T.from,T.to],days:T.days,better:T.better,t:T.t,listed:[T.listed.now,T.listed.was],all:[T.all.now,T.all.was],live:live?[live.days,live.now,live.was,live.t]:undefined});
+  return {out,log:log.slice(-400)}}
+async function tkMain(what){const files=[],log=[],today=dayKey(new Date()),dir="data/track/"+LG+"/",ready=()=>SLDONE&&DST&&PART&&(LG==="f"?FCT&&Object.keys(FCG||{}).length:PRO?FRM&&ROS&&SCHED:byPlayer.size&&SCHED);
   for(let i=0;i<120&&!ready();i++)await new Promise(r=>setTimeout(r,500));await new Promise(r=>setTimeout(r,2500));
   if(!DST||!(LG==="f"?FCT:PRO?FRM:byPlayer.size))return {err:"the data did not load"};
   if(what!=="grade")try{TKIN=(await tkGet("data/track/_in.json"))||{};DSGC={};await dsGameCounts();const T=await tkRecord(today);if(T){files.push([dir+today+".json",T]);log.push("recorded "+T.polls.reduce((s,p)=>s+p.r.length,0)+" chances in "+T.polls.length+" polls"+(TKDK?", "+TKDK:"")+(T.late?" (polls already closed: later games only)":"")+(T.noinj?" (WITHOUT ESPN's injury list)":""))}else log.push("nothing new to record today")}catch(e){log.push("record failed: "+e.message)}
   if(what!=="record"){const days=[];let ch=0,open=0,n=0;
     for(let i=1;i<=60;i++){const d=tkAdd(today,-i),T=await tkGet(dir+d+".json");if(!T)continue;const old=T.open;if(i<=10){const c=tkGrade(T);if(c||old!==T.open){ch++;files.push([dir+d+".json",T])}n+=c;open+=T.open}days.push(T)}
     days.sort((a,b)=>a.day<b.day?-1:1);if(ch||!CAL||Date.now()-new Date(CAL.updated)>20*36e5)files.push(["data/calib"+SF+".json",tkCalib(days)]);   // nothing new: leave the file alone
+    try{const s=await tkSlate(days);if(s){files.push(["data/slate/"+LG+".json",s.out],["data/slate/"+LG+"_log.json",s.log]);const t=s.out.test;log.push("slate engine "+(s.out.on?"on":"OFF")+": "+t.listed.now+" places off, older formula "+t.listed.was+", closer on "+t.better+" of "+t.days+" days"+(s.out.bad?" (WORSE on the live record)":""))}}catch(e){log.push("slate engine failed: "+e.message)}
     const lab=await tkLab(days);if(lab){files.push(["data/lab"+SF+".json",lab]);log.push("contest: "+Object.keys(lab.polls).length+" daily polls scored, "+lab.wait+" waiting; "+Object.keys(lab.game).length+" game polls; "+Object.keys(lab.ing).length+" in-game player polls, "+lab.np[0]+" without places")}
     log.push("graded: "+n+" new results on "+ch+" days, "+open+" still waiting for a box score")}
   return {files:files.map(f=>[f[0],JSON.stringify(f[1])]),log}}

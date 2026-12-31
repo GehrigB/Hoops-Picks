@@ -14,7 +14,7 @@
   const SF = lg => lg === "m" ? "" : "_" + lg;
   // the projection's own changes, by when they went live. From v149 on the saved file names its version itself (v)
   const VERS = [["v108", "2026-12-21T00:00:00Z", "First learned projection"], ["v127", "2026-12-27T17:30:25Z", "Crowding, football and soccer learn too"], ["v132", "2026-12-28T22:07:47Z", "NBA: size of the night"],
-    ["v134", "2026-12-28T23:12:55Z", "Deep places pulled in"], ["v149", null, "NBA and NHL: unlisted players count less"], ["v152", null, "Only players verified to have played count"], ["v160", null, "Learns from up to 60 poll days instead of 14"]];
+    ["v134", "2026-12-28T23:12:55Z", "Deep places pulled in"], ["v149", null, "NBA and NHL: unlisted players count less"], ["v152", null, "Only players verified to have played count"], ["v160", null, "Learns from up to 60 poll days instead of 14"], ["v162", null, "Places depend on who else is on the slate"]];
   const versOf = T => { if (T.v) return T.v; let v = VERS[0][0]; VERS.forEach(x => { if (x[1] && T.at >= x[1].slice(0, 19)) v = x[0] }); return v };
   // ---- names: the same letters; else the same without Jr. or III; else the same start of the first name and the same last name, when only one fits
   const LET = { "ø": "o", "ł": "l", "đ": "d", "ð": "d", "ı": "i", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th" }, SFX = /[\s,]+(jr|sr|ii|iii|iv|v)\.?$/i;
@@ -60,7 +60,7 @@
         const order = C.slice().sort((a, b) => b[3] - a[3]);
         C.forEach((r, i) => { if (r[9] == null) { q.np++; return } if (why) return;
           const m = P ? find(r[0]) : null, ac = m ? m[0] : r[13] != null ? r[13] : null;   // the page's own match is the fallback (soccer nicknames)
-          const o = { d: T.day, lg, stat: po.stat, name: r[0], pr: Math.max(1, r[9]), ac, sd: po.sd || null, v, spot: i + 1, p: r[3], src: r[6], sat: m ? !played((W.daily || {})[T.day + "|" + P.t], m[1]) : r.length > 12 && r[12] === null, gone: order.indexOf(r) + 1, poll: lg + T.day + po.stat };
+          const o = { d: T.day, lg, stat: po.stat, name: r[0], pr: Math.max(1, r[9]), ac, sd: (po.sds ? po.sds[po.r.indexOf(r)] : po.sd) || null, v, spot: i + 1, p: r[3], src: r[6], sat: m ? !played((W.daily || {})[T.day + "|" + P.t], m[1]) : r.length > 12 && r[12] === null, gone: order.indexOf(r) + 1, poll: lg + T.day + po.stat };
           if (ac == null) q.un++; else q.ver++; rows.push(o) });
         polls.push(q);
       }) });
