@@ -1,6 +1,6 @@
 [
  {
-  "pid": 419317,
+  "pid": 419739,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -23,40 +23,8 @@
   "info": {
    "type": "player",
    "sport": "nba",
-   "gameId": 24345,
-   "pollId": 419317,
-   "isMostStat": true,
-   "commentsDisabled": false
-  },
-  "results_seen": false,
-  "poll_seen": false
- },
- {
-  "pid": 419307,
-  "post_keys": [
-   "additionalInfo",
-   "avatarSource",
-   "commentCount",
-   "content",
-   "createdAt",
-   "deletedAt",
-   "emojis",
-   "flaggedAt",
-   "gameId",
-   "header",
-   "host",
-   "id",
-   "isRealProOnly",
-   "playId",
-   "pollsLockAt",
-   "sport",
-   "userId"
-  ],
-  "info": {
-   "type": "player",
-   "sport": "nba",
-   "gameId": 24346,
-   "pollId": 419307,
+   "gameId": 24353,
+   "pollId": 419739,
    "isMostStat": true,
    "commentsDisabled": false
   },
