@@ -1,6 +1,6 @@
 [
  {
-  "pid": 420929,
+  "pid": 420964,
   "post_keys": [
    "additionalInfo",
    "avatarSource",
@@ -23,8 +23,8 @@
   "info": {
    "type": "player",
    "sport": "nhl",
-   "gameId": 2026020639,
-   "pollId": 420929,
+   "gameId": 2026020640,
+   "pollId": 420964,
    "isAnytimePlay": true,
    "commentsDisabled": false
   },
