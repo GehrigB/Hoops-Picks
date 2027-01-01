@@ -9,12 +9,27 @@ const slSig = g => g ? [g.l1, g.l3, g.star, g.hot] : null;
 const slPast = () => plPast(60).map(s => { const X = (DSI[s.stat] || []).find(x => x.day === s.day); return X && { day: s.day, stat: s.stat, k: X.k, G: s.G, rows: X.rows, C: s.C.map(c => ({ key: c.key, p: c.p, game: c.game, tm: c.tm, sig: slSig(c.sig), row: c.row ? 1 : 0, hit: c.hit, place: c.place })), src: s } }).filter(Boolean);
 function slHist() { const k = PLMK + "|" + KNV; if (SLHK === k) return SLH; SLHK = k; SLH = null; try { const S = slPast(); if (S.length >= 6) SLH = HPSlate.build(S, true) } catch (e) { console.error(e) } return SLH }
 // rows: one poll's players, likeliest hitter first, already placed by the older formula
-function slApply(rows, po, G) {
+function slCore(rows, po, G) {
   const id = po.day + "|" + po.stat; delete SLV[id]; if (!slOn() || !rows.length || !slHist()) return; const Z = HPSlate;
   const s = { day: po.day, stat: po.stat, k: po.k, G, C: rows.map(r => ({ key: r.key, p: r.p, game: r.gid, tm: r.tm, sig: slSig(r.sig) })) }; Z.feats(SLH, s); const mx = Math.max(30, Math.exp(s.Lh)) * 1.25;
   s.C.forEach((c, i) => { if (!c.f) return; const r = rows[i], l = Z.place(SLM.M, s, c.f, Math.log(Math.max(1, r.place))), q = Z.quants(SLM.sp, l), cap = x => Math.max(1, Math.min(mx, Math.exp(x)));
     r.old = r.place; r.place = Math.exp(l); r.lo = cap(q[3]); r.hi = cap(q[15]); r.lsd = (q[15] - q[3]) / 1.683; r.top20 = Z.chance(q, 20); r.top10 = Z.chance(q, 10); r.pts = Z.karma(q, mx); r.ev = r.p * r.pts * (SLM.trim || 1); r.sl = { f: c.f, l, q } });
   SLV[id] = { s, rows: rows.slice() } }
+
+// ---------- the competing models (ui/models.js) ----------
+// data/models/active.json says which model the site uses in each sport. "P" is the one above. Nothing changes it by itself: to switch, or to go back, edit that file
+let MDA = null, MDW = null, MDH = null, MDHK = "", MDS = {};
+const mdOn = () => (MDA && MDA[LG]) || "P";
+async function mdLoad() { const get = u => fetch(u, { cache: "no-cache" }).then(r => r.ok ? r.json() : null).catch(() => null), a = await get("data/models/active.json") || {}; if ((a[LG] || "P") !== "P" || TRK === LG) MDW = await get("data/models/" + LG + "_w.json"); MDA = a; if (MDW && mdOn() !== "P") try { dailyRender() } catch (e) { } }
+function mdHist() { const k = PLMK + "|" + KNV; if (MDHK === k) return MDH; MDHK = k; MDH = null; try { const S = slPast(); if (S.length >= 12) MDH = HPModels.build(S) } catch (e) { console.error(e) } return MDH }
+// every model's guess for one poll: [{l, q, ch} or null] in the order of x.s.C, or null when nothing is learned yet
+function mdAsk(x) { const H = MDW && MDW.ver === HPModels.VER && mdHist(); if (!H) return null; if (!x.out) { HPModels.facts(H, x.s); x.out = HPModels.tonight(MDW, x.s, x.P) } return x.out }
+function mdApply(rows, po, G, sig) {
+  const id = mdOn(); if (TRK !== LG && id === "P") return; const T = PRO || LG === "f" ? plGames(po.stat) : null, tm = r => { const g = T && T.get(r.key); return g && g.tm || r.tm };   // the team as the past polls name it
+  const x = MDS[po.day + "|" + po.stat] = { s: { day: po.day, stat: po.stat, k: po.k, G, C: rows.map((r, i) => ({ key: r.key, p: r.p, game: r.gid, tm: tm(r), sig: sig[i] })) }, rows: rows.slice(), P: rows.map(r => Math.log(Math.max(1, r.place))) };
+  if (id === "P") return; const O = mdAsk(x); if (!O) return; const mx = Math.max(30, Math.exp(x.s.Lh)) * 1.25, cap = v => Math.max(1, Math.min(mx, Math.exp(v)));
+  O.forEach((o, i) => { const r = rows[i], q = o && o.q[id]; if (!q) return; r.place = Math.exp(o.l[id]); r.lo = cap(q[3]); r.hi = cap(q[15]); r.lsd = (q[15] - q[3]) / 1.683; r.top10 = o.ch[id][1]; r.top20 = HPSlate.chance(q, 20); r.pts = HPSlate.karma(q, mx); r.ev = r.p * r.pts * (SLM && SLM.trim || 1); delete r.sl }) }
+function slApply(rows, po, G) { const sig = rows.map(r => slSig(r.sig)); slCore(rows, po, G); try { mdApply(rows, po, G, sig) } catch (e) { console.error(e) } }
 
 // ---------- the section ----------
 const slPct = x => Math.round(100 * x) + "%", slN = x => x == null || !isFinite(x) ? "–" : Math.round(x);

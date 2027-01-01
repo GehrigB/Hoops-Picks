@@ -4,7 +4,9 @@
    3. learn:  how the chances given compare with what happened, and a correction for each stat (data/calib_X.json), used only if it
               made the chances closer on days it had not seen
    4. contest: what rival formulas would have picked from the saved chances, and the karma they earned (data/lab_X.json)
-   5. slate:   the slate engine (ui/slate.js) learns from every finished poll, and is only switched on while it beats the older formula (data/slate/X.json) */
+   5. slate:   the slate engine (ui/slate.js) learns from every finished poll, and is only switched on while it beats the older formula (data/slate/X.json)
+   6. models:  the competing models (ui/models.js): every model's guess is saved before the games (data/models/X/DAY.json), graded afterwards, and all are tested on
+               every saved day (data/models/X.json). None of this changes a pick: only data/models/active.json decides which model the site uses */
 const TKNOW=Date.now(),tkR=(x,n)=>x==null||!isFinite(x)?null:Math.round(x*n)/n,tkLg=p=>Math.log(p/(1-p)),tkEx=z=>1/(1+Math.exp(-z)),tkCl=p=>Math.max(.004,Math.min(.985,p));
 const tkGet=async u=>{try{const r=await fetch(u+"?t="+TKNOW,{cache:"no-store"});return r.ok?await r.json():null}catch(e){return null}};
 const tkAdd=(day,n)=>new Date(new Date(day+"T12:00:00Z").getTime()+n*864e5).toISOString().slice(0,10);
@@ -22,7 +24,7 @@ async function tkRecord(day){const all=dsGames(day),gs=all.filter(x=>x.start>Dat
   RLOFF=true;for(let i=0;i<120&&LSBUSY;i++)await new Promise(r=>setTimeout(r,250));LSBUSY=true;   // let the page's own check finish, then keep it from starting another
   DKP={};DKE={};LSG={};LSI={ts:0,ok:false,by:{}};await lsInj(1);await lsGoalies(day,0);await lsFives(0);await lsOuts(0);await dkAll(gs);TKDK=DKT?gs.filter(x=>Object.keys((DKP[x.id]||{on:{}}).on).length).length+" of "+gs.length+" games with DraftKings lines":"";
   if(LG==="f")for(const x of gs)await lsLineup(x);plTrain();
-  const G=new Map(all.map((x,i)=>[x.id,i])),polls=dsPolls(day).map(po=>{const c=dsCands(po,gs),sl=c.some(r=>r.lsd);
+  TKMD=[];const G=new Map(all.map((x,i)=>[x.id,i])),polls=dsPolls(day).map(po=>{const c=dsCands(po,gs),md=tkModels(po,G,all),sl=c.some(r=>r.lsd);if(md)TKMD.push(md);
     // with the slate engine on, old: what the older formula alone said, and sds: how sure each place is, both in the order of r
     return Object.assign({stat:po.stat,k:po.k,posted:po.posted?1:0,sd:c.length&&c[0].lo&&PLM?tkR(PLM.sd,1e3):undefined,mx:Math.round(plMax(po.stat,null,gs.length)),r:[...c,...c.left].map(r=>[r.name,r.pid||0,G.get(r.gid),tkR(r.live.s==="out"||r.live.s==="wait"?r.p*(r.play==null?1:r.play):r.p,1e3),tkR(r.p0,1e4),tkR(r.play0,1e3),tkSrc(r),tkR(r.own,1e4),r.five?"5":r.live.s,tkR(r.place,10),tkR(r.pts,1),tkR(r.ev,10)])},sl?{sd:tkR(avg(c.filter(r=>r.lsd).map(r=>r.lsd)),1e3),old:c.map(r=>tkR(r.old,10)),sds:c.map(r=>tkR(r.lsd,100))}:{})}).filter(p=>p.r.length);
   if(!polls.length)return null;
@@ -138,14 +140,43 @@ async function tkSlate(days){const n=Object.values(DSI).flat().length,live=tkSla
   const bad=live&&live.days>=5&&live.t>=1.5?1:0;if(bad)L.on=0;const out=Object.assign({key,updated:new Date().toISOString(),live,bad},L),log=((await tkGet("data/slate/"+LG+"_log.json"))||[]);
   log.push({at:out.updated.slice(0,16),ver:L.ver,on:L.on,polls:L.polls,test:[T.from,T.to],days:T.days,better:T.better,t:T.t,listed:[T.listed.now,T.listed.was],all:[T.all.now,T.all.was],live:live?[live.days,live.now,live.was,live.t]:undefined});
   return {out,log:log.slice(-400)}}
-async function tkMain(what){const files=[],log=[],today=dayKey(new Date()),dir="data/track/"+LG+"/",ready=()=>SLDONE&&DST&&PART&&(LG==="f"?FCT&&Object.keys(FCG||{}).length:PRO?FRM&&ROS&&SCHED:byPlayer.size&&SCHED);
+// ---- 6. the competing models
+let TKMD=[];
+// one poll, every model. A row: [name, team, game number, chance to hit, where the chance came from, his own games' chance, places of models A to P, past polls in this stat, average place, last place, change in the share of the list he beats]
+function tkModels(po,G,all){const x=MDS[po.day+"|"+po.stat],O=x&&mdAsk(x);if(!O)return null;const M=HPModels.ALL,TM=new Map(PRO||LG==="f"?all.flatMap(g=>[g.a,g.h]).map(z=>[String(LG==="f"?(fcTeam(z.name)||{}).id:fmId(z)),LG==="f"?z.name:z.abbr||z.name]):[]),tn=t=>PRO||LG==="f"?TM.get(String(t))||"":t||"",s=x.s;
+  const r=[],f=[];O.forEach((o,i)=>{if(!o)return;const q=x.rows[i],R=(MDH.P.get(q.key)||[]).filter(z=>z.stat===po.stat),L=R.filter(z=>z.place);if(q.live&&(q.live.s==="out"||q.live.s==="wait"))return;
+    r.push([q.name,tn(s.C[i].tm),G.get(q.gid),tkR(q.p,1e3),tkSrc(q),tkR(q.own,1e3),M.map(m=>o.l[m]==null?null:tkR(Math.exp(o.l[m]),10)),R.length,L.length?tkR(avg(L.map(z=>z.place)),10):null,L.length?L[L.length-1].place:null,R.length>5?tkR(s.C[i].h[9],100):null]);f.push([i,o.l.D])});
+  // the facts behind the 30 players projected highest, so a guess can be traced later: [row, numbers in the order of HPModels.FEATS.C]
+  const near=f.map((z,j)=>[j,z[0],z[1]]).sort((a,b)=>a[2]-b[2]).slice(0,30).map(([j,i])=>[j,HPModels.vec.C(s.C[i]).map(v=>v==null||!isFinite(v)?null:+(+v).toPrecision(3))]);
+  return r.length?{stat:po.stat,k:po.k,posted:po.posted?1:0,G:s.G,pool:s.pool,Lh:tkR(Math.exp(s.Lh),1),T:tkR(s.T,1),dif:tkR(s.dif,100),r,x:near}:null}
+const tkMdFile=(T,lock)=>({day:T.day,at:T.at,lock:new Date(lock).toISOString(),late:T.late,ver:HPModels.VER,site:T.v,active:mdOn(),trained:{through:MDW.cutoff,rows:MDW.rows,at:MDW.updated},w:MDW.w,sp:MDW.sp,cut:MDW.cut,games:T.games.map(g=>({a:g.aa,h:g.ha,s:g.s})),polls:TKMD});
+// results: res[i] is his place on Real's list, 0: he played and nobody picked him, -1: he did not play. hit[i]: 1 or 0
+function tkMdGrade(F,T){let ch=0;F.polls.forEach(po=>{if(po.res)return;const P=(DSI[po.stat]||[]).find(P=>P.day===F.day),t=T&&T.polls.find(q=>q.stat===po.stat&&q.k===po.k);if(!P||!t)return;if(P.k!==po.k){po.real=P.k;po.res=[];ch++;return}
+    const by=new Map(P.rows.map(r=>[r.key,r])),tr=new Map(t.r.map(r=>[r[0],r])),res=[],hit=[];let wait=0;
+    po.r.forEach(r=>{const k=LG==="f"?fcListed(dsK(r[0])):dsK(r[0]),q=by.get(k),z=tr.get(r[0]),v=z&&z.length>12?z[12]:undefined;if(q&&!q.sat&&!q.ns){res.push(q.place);hit.push(q.hit?1:0)}else if(q||v===null){res.push(-1);hit.push(0)}else if(v===undefined){wait++;res.push(-1);hit.push(0)}else{res.push(0);hit.push(v>=po.k?1:0)}});
+    if(wait&&Date.now()-Date.parse(F.day)<5*864e5)return;   // box scores still to come: after five days the missing ones are left out
+    po.res=res;po.hit=hit;po.N=P.rows.length;po.last=HPSlate.lastPlace(P.rows);ch++});return ch}
+// saved guesses, scored the same way as the replay
+function tkMdLive(D){const M=HPModels,out=[],cal={};M.ALL.forEach(m=>cal[m]=M.calib());D.forEach(F=>{if(F.late||F.ver!==M.VER)return;F.polls.forEach(po=>{if(!po.res||!po.res.length)return;const rec={d:F.day,stat:po.stat,G:po.G,pool:po.pool,N:po.N,sz:po.pool<=F.cut[0]?0:po.pool<=F.cut[1]?1:2,s:{}};
+    M.ALL.forEach((m,a)=>{const L=[];po.r.forEach((r,i)=>{if(po.res[i]<0)return;const g=r[6].filter(v=>v!=null).map(Math.log),l=r[6][a]==null?null:Math.log(r[6][a]),q=l!=null&&F.sp[m]?HPSlate.quants(F.sp[m],l):null,z={l,place:po.res[i]||po.last,on:po.res[i]>0,p:r[3],hit:po.hit[i],near:g.length>0&&avg(g)<=Math.log(25),q,ch:q&&M.TOPS.map(t=>HPSlate.chance(q,t))};L.push(z);M.tally(cal[m],z,po.N)});rec.s[m]=M.score(L,po.N)});
+    if(M.ALL.every(m=>rec.s[m]))out.push(rec)})});return {polls:out,cal}}
+const tkCal=c=>Object.fromEntries(Object.entries(c).map(([m,T])=>[m,T.map(B=>B.map(b=>[b[0],tkR(b[1],10),b[2]]))]));
+async function tkLearnModels(D){const M=HPModels,live=tkMdLive(D),n=Object.values(DSI).flat().length,key=[M.VER,HPSlate.VER,PLVER,n,DST.updated,live.polls.length].join("|"),was=await tkGet("data/models/"+LG+".json");if(!n||(was&&was.key===key))return null;
+  const S=slPast();if(S.length<12)return null;tkOldForward(S);const L=M.learn(S);if(!L)return null;const C=L.C,act=mdOn(),at=new Date().toISOString(),back=M.board(C.polls,C.cut),now=live.polls.length?M.board(live.polls,C.cut):null,st={};M.ALL.forEach(m=>st[m]=M.status(m,act,C.polls,live.polls));
+  const tot=C.imp.reduce((s,x)=>s+Math.max(0,x[0]),0)||1,out={key,updated:at,ver:M.VER,active:act,rule:M.RULE,status:st,trained:{through:L.W.cutoff,rows:L.W.rows},w:L.W.w,replay:back,live:now,cal:tkCal(C.cal),calLive:now?tkCal(live.cal):null,
+    days:C.days.filter(d=>C.polls.some(p=>p.d===d)).map(d=>{const P=C.polls.filter(p=>p.d===d);return [d,P[0].G,...M.ALL.map(m=>(M.sum(P,m)||{}).mae)]}),
+    imp:C.imp.map((x,i)=>[M.FEATS.C[i],tkR(100*Math.max(0,x[0])/tot,10)]).sort((a,b)=>b[1]-a[1])};
+  const log=((await tkGet("data/models/"+LG+"_log.json"))||[]);log.push({at:at.slice(0,16),ver:M.VER,site:PLVER,active:act,through:L.W.cutoff,rows:L.W.rows,w:L.W.w,days:back.days,mae:M.ALL.map(m=>back.m[m].mae),live:now?[now.days,...M.ALL.map(m=>now.m[m].mae)]:undefined,status:M.ALL.map(m=>st[m])});
+  return {out,w:Object.assign({updated:at},L.W),log:log.slice(-400)}}
+async function tkMain(what){const files=[],log=[],today=dayKey(new Date()),dir="data/track/"+LG+"/",ready=()=>SLDONE&&MDA&&DST&&PART&&(LG==="f"?FCT&&Object.keys(FCG||{}).length:PRO?FRM&&ROS&&SCHED:byPlayer.size&&SCHED);
   for(let i=0;i<120&&!ready();i++)await new Promise(r=>setTimeout(r,500));await new Promise(r=>setTimeout(r,2500));
   if(!DST||!(LG==="f"?FCT:PRO?FRM:byPlayer.size))return {err:"the data did not load"};
-  if(what!=="grade")try{TKIN=(await tkGet("data/track/_in.json"))||{};DSGC={};await dsGameCounts();const T=await tkRecord(today);if(T){files.push([dir+today+".json",T]);log.push("recorded "+T.polls.reduce((s,p)=>s+p.r.length,0)+" chances in "+T.polls.length+" polls"+(TKDK?", "+TKDK:"")+(T.late?" (polls already closed: later games only)":"")+(T.noinj?" (WITHOUT ESPN's injury list)":""))}else log.push("nothing new to record today")}catch(e){log.push("record failed: "+e.message)}
-  if(what!=="record"){const days=[];let ch=0,open=0,n=0;
-    for(let i=1;i<=60;i++){const d=tkAdd(today,-i),T=await tkGet(dir+d+".json");if(!T)continue;const old=T.open;if(i<=10){const c=tkGrade(T);if(c||old!==T.open){ch++;files.push([dir+d+".json",T])}n+=c;open+=T.open}days.push(T)}
+  if(what!=="grade")try{TKIN=(await tkGet("data/track/_in.json"))||{};DSGC={};await dsGameCounts();const T=await tkRecord(today);if(T){files.push([dir+today+".json",T]);if(TKMD.length){files.push(["data/models/"+LG+"/"+today+".json",tkMdFile(T,Math.min(...T.games.map(g=>Date.parse(g.s))))]);log.push("models: "+TKMD.reduce((s,p)=>s+p.r.length,0)+" guesses by 6 models")}log.push("recorded "+T.polls.reduce((s,p)=>s+p.r.length,0)+" chances in "+T.polls.length+" polls"+(TKDK?", "+TKDK:"")+(T.late?" (polls already closed: later games only)":"")+(T.noinj?" (WITHOUT ESPN's injury list)":""))}else log.push("nothing new to record today")}catch(e){log.push("record failed: "+e.message)}
+  if(what!=="record"){const days=[];const MD=[];let ch=0,open=0,n=0;
+    for(let i=1;i<=60;i++){const d=tkAdd(today,-i),T=await tkGet(dir+d+".json");if(!T)continue;const old=T.open;if(i<=10){const c=tkGrade(T);if(c||old!==T.open){ch++;files.push([dir+d+".json",T])}n+=c;open+=T.open}try{const F=await tkGet("data/models/"+LG+"/"+d+".json");if(F){if(i<=10&&tkMdGrade(F,T))files.push(["data/models/"+LG+"/"+d+".json",F]);MD.push(F)}}catch(e){log.push("models: "+d+" not graded: "+e.message)}days.push(T)}
     days.sort((a,b)=>a.day<b.day?-1:1);if(ch||!CAL||Date.now()-new Date(CAL.updated)>20*36e5)files.push(["data/calib"+SF+".json",tkCalib(days)]);   // nothing new: leave the file alone
     try{const s=await tkSlate(days);if(s){files.push(["data/slate/"+LG+".json",s.out],["data/slate/"+LG+"_log.json",s.log]);const t=s.out.test;log.push("slate engine "+(s.out.on?"on":"OFF")+": "+t.listed.now+" places off, older formula "+t.listed.was+", closer on "+t.better+" of "+t.days+" days"+(s.out.bad?" (WORSE on the live record)":""))}}catch(e){log.push("slate engine failed: "+e.message)}
+    try{const m=await tkLearnModels(MD);if(m){files.push(["data/models/"+LG+".json",m.out],["data/models/"+LG+"_w.json",m.w],["data/models/"+LG+"_log.json",m.log]);log.push("models: "+HPModels.ALL.map(x=>x+" "+m.out.replay.m[x].mae).join(", ")+" places off on "+m.out.replay.days+" replayed days, "+(m.out.live?m.out.live.days:0)+" live days"+(Object.values(m.out.status).includes("ready")?". READY to take over: "+Object.entries(m.out.status).filter(z=>z[1]==="ready").map(z=>z[0]).join(", "):""))}}catch(e){log.push("models failed: "+e.message)}
     const lab=await tkLab(days);if(lab){files.push(["data/lab"+SF+".json",lab]);log.push("contest: "+Object.keys(lab.polls).length+" daily polls scored, "+lab.wait+" waiting; "+Object.keys(lab.game).length+" game polls; "+Object.keys(lab.ing).length+" in-game player polls, "+lab.np[0]+" without places")}
     log.push("graded: "+n+" new results on "+ch+" days, "+open+" still waiting for a box score")}
   return {files:files.map(f=>[f[0],JSON.stringify(f[1])]),log}}
