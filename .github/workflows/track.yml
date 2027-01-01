@@ -20,7 +20,7 @@ concurrency:
 jobs:
   track:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       TZ: America/Los_Angeles       # the page's days are the user's days
     steps:
@@ -51,7 +51,7 @@ jobs:
         run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
-          for f in data/track data/calib*.json data/lab*.json data/accuracy.json data/participation data/slate; do [ -e "$f" ] && git add "$f"; done
+          for f in data/track data/calib*.json data/lab*.json data/accuracy.json data/participation data/slate data/models; do [ -e "$f" ] && git add "$f"; done
           git diff --cached --quiet || git commit -m "Track every player"
           for i in 1 2 3 4 5; do
             git pull --rebase && git push && exit 0

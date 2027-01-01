@@ -257,7 +257,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <h2 style="margin-top:0">History: your Real polls</h2>
 <p class="sub" id="hinfo" style="font-size:13px"></p>
 <div class="tabs" id="hper" style="margin:6px 0 4px"><button type="button" data-per="all">All time</button><button type="button" data-per="today">Today</button><button type="button" data-per="yday">Yesterday</button><button type="button" data-per="week">This week</button><button type="button" data-per="month">This month</button></div>
-<div class="tabs" id="hsub" style="margin:6px 0 10px"><button type="button" data-hs="model">Model</button><button type="button" data-hs="blend">EV blend</button><button type="button" data-hs="both">Model + EV blend</button><button type="button" data-hs="ce" id="hs-ce">Closing Edge</button><button type="button" data-hs="cmp" id="hs-cmp">Compare models</button><button type="button" data-hs="daily" id="hs-daily">Player stat picks</button><button type="button" data-hs="player" id="hs-player">In-game player picks</button><a class="btn" href="accuracy.html" style="text-decoration:none">Place accuracy</a><a class="btn" href="polls.html" style="text-decoration:none">All Real polls</a> · <a href="coverage.html">Poll coverage</a> · <a href="consensus.html">Consensus lab</a></div>
+<div class="tabs" id="hsub" style="margin:6px 0 10px"><button type="button" data-hs="model">Model</button><button type="button" data-hs="blend">EV blend</button><button type="button" data-hs="both">Model + EV blend</button><button type="button" data-hs="ce" id="hs-ce">Closing Edge</button><button type="button" data-hs="cmp" id="hs-cmp">Compare models</button><button type="button" data-hs="daily" id="hs-daily">Player stat picks</button><button type="button" data-hs="player" id="hs-player">In-game player picks</button><a class="btn" href="accuracy.html" style="text-decoration:none">Place accuracy</a> <a class="btn" href="models.html" style="text-decoration:none">Model contest</a><a class="btn" href="polls.html" style="text-decoration:none">All Real polls</a> · <a href="coverage.html">Poll coverage</a> · <a href="consensus.html">Consensus lab</a></div>
 <div id="histbody"></div>
 </div>
 </div>
@@ -267,7 +267,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 <textarea id="tpaste" aria-label="T-Rank rows from barttorvik.com" style="min-height:90px" placeholder="Paste T-Rank rows here"></textarea>
 <div class="btns"><button class="p" id="loadT">Load teams</button></div><p class="empty" id="tstat">No teams loaded yet.</p></section>
 </div>
-<p class="note" id="ver">Page version: v162 (projected places now depend on who else is on that day's slate; see Slate-adjusted placement in Player picks)</p>
+<p class="note" id="ver">Page version: v163 (six competing placement models, tested against each other every day; see Model contest in History)</p>
 </main>
 <footer class="foot"><p><b>Hardwood Picks is information only.</b> It does not take bets, hold money or place wagers. Picks are statistical estimates, not guarantees. Scores, standings and DraftKings lines come from ESPN's public feeds and can be late or wrong, so check with your sportsbook before you act on them.</p>
 <p>21+ in most US states. If betting stops being fun, call or text <a href="tel:18004262537">1-800-GAMBLER</a> or visit <a href="https://www.ncpgambling.org/" target="_blank" rel="noopener">ncpgambling.org</a>. You can also <button type="button" class="lnk" data-go="my" data-sec="m-limits">set a limit or take a break</button>.</p></footer>
@@ -280,7 +280,7 @@ h1{font-size:21px}.card{padding:12px}.card h2{margin-bottom:8px}
 
 
 <script src="ui/fc_odds.js?v=158"></script>
-<script src="ui/slate.js?v=162"></script><script src="ui/placement.js?v=162"></script>
+<script src="ui/slate.js?v=163"></script><script src="ui/models.js?v=163"></script><script src="ui/placement.js?v=163"></script>
 <script>
 /* ---------- league: men's or women's (separate data files and saved settings) ---------- */
 let LG="m";try{const _l=localStorage.getItem("hp-league");if(["w","f","n","l","c","h"].includes(_l))LG=_l}catch(e){}
@@ -1023,7 +1023,7 @@ function dsIndex(){DSI={};DSPL={};DSNM={};const RN=new Set();Object.values((DST&
     rows.forEach(r=>(DSPL[r.key]=DSPL[r.key]||[]).push({day:d,stat:q.stat,k:q.k,share:r.share,place:r.place,hit:r.hit,sat:r.sat,ns:r.ns}))}))}
 let DLN={days:{}};
 const dlnLoad=()=>fetch("data/dlines"+SF+".json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{const ch=j&&j.days&&JSON.stringify(j.days)!==JSON.stringify(DLN.days);if(j&&j.days)DLN=j;if(ch)try{dailyRender()}catch(e){}}).catch(()=>{});
-slLoad();dlnLoad();setInterval(dlnLoad,15*6e4);   // Real posts the next day's lines in the morning: pick them up without a reload
+slLoad();mdLoad();dlnLoad();setInterval(dlnLoad,15*6e4);   // Real posts the next day's lines in the morning: pick them up without a reload
 fetch("data/dstats"+SF+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{DST=j&&j.days?j:{days:{}};dsIndex();
   try{dailyRender()}catch(e){}try{if(!$("tab-hist").hidden)renderHist()}catch(e){}}).catch(()=>{DST={days:{}}});
 // how popular a player will be: his share of the votes in past daily polls (same stat counts most, recent days more),
