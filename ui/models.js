@@ -101,7 +101,7 @@
     let M = null, PM = null, sp = {}, nz = SB.map(() => .84), W = null, cutoff = null; const cuts = S.map(s => s.pool).sort((a, b) => a - b), cut = [1, 2].map(k => cuts[Math.floor(k * cuts.length / 3)]);
     days.slice(first).forEach((d, i) => {
       if (i % o.step === 0) { const Q = R.filter(r => r.s.day < d); if (Q.length >= 300) { if (M) weigh(M, seen, imp); seen = []; M = fit(Q); PM = Z.fit(Q); cutoff = days[days.indexOf(d) - 1]; ALL.forEach(m => sp[m] = Z.spread(past[m])); if (U.length > 200) nz = noise(U); W = weights(stack) } } if (!M) return;
-      const back = []; S.forEach(s => { if (s.day !== d || !s.b) return; s.C.forEach(c => { if (c.f && c.h) seen.push({ s, c }) }); const P = s.C.map((c, j) => c.f ? Z.place(PM, s, c.f, s.b.l[j]) : null), g = guess(M, s, P, nz, o.sims); g.D = s.C.map((c, j) => W && c.f && c.h ? mix(W, IDS.map(m => g[m][j])) : null);
+      const back = []; S.forEach(s => { if (s.day !== d || !s.b) return; s.C.forEach(c => { if (c.f && c.h) seen.push({ s, c }) }); const P = s.C.map((c, j) => c.f ? Z.place(PM, s, c.f, s.b.l[j]) : null), g = guess(M, s, P, nz, o.sims); g.D = s.C.map((c, j) => W && c.f && c.h ? mix(W, IDS.map(m => g[m][j])) : null); if (o.each) o.each(s, g);
         const N = s.rows.length, rec = { d, stat: s.stat, G: s.G, pool: s.pool, N, sz: s.pool <= cut[0] ? 0 : s.pool <= cut[1] ? 1 : 2, cut: cutoff, s: {} }, near = s.C.map((c, j) => avg(ALL.map(m => g[m][j]).filter(x => x != null)) <= ln(25));
         ALL.forEach(m => { const L = s.C.map((c, j) => { const l = g[m][j]; if (l == null) return { l }; const q = sp[m] ? Z.quants(sp[m], l) : null, r = { l, place: c.place, on: c.row, p: c.p, hit: c.hit, near: near[j], q, ch: q && TOPS.map(t => Z.chance(q, t)) }; tally(cal[m], r, N); back.push([m, { l, y: ln(c.place), w: .2 + c.p }]); return r }); rec.s[m] = score(L, N) });
         s.C.forEach((c, j) => { if (g.P[j] != null) back.push([0, { g: IDS.map(m => g[m][j]), y: ln(c.place), w: .2 + c.p }]); if (c.f && c.votes) back.push([1, [g.mu[j], ln(c.votes / s.V)]]) }); if (ALL.every(m => rec.s[m])) polls.push(rec) });
@@ -112,7 +112,7 @@
 
   // tonight: s.C is complete (facts already worked out by facts()). P: the site's places (logarithms)
   function tonight(W, s, P) { const g = guess(W.M, s, P, W.nz, 400); g.D = s.C.map((c, j) => c.f && c.h ? mix(W.w, IDS.map(m => g[m][j])) : null);
-    return s.C.map((c, j) => { if (!c.f || !c.h) return null; const o = { l: {}, q: {}, ch: {} }; ALL.forEach(m => { const l = g[m][j]; if (l == null) return; o.l[m] = l; o.q[m] = W.sp[m] ? Z.quants(W.sp[m], l) : null; o.ch[m] = o.q[m] && TOPS.map(t => Z.chance(o.q[m], t)) }); return o }) }
+    const R = s.C.map((c, j) => { if (!c.f || !c.h) return null; const o = { l: {}, q: {}, ch: {} }; ALL.forEach(m => { const l = g[m][j]; if (l == null) return; o.l[m] = l; o.q[m] = W.sp[m] ? Z.quants(W.sp[m], l) : null; o.ch[m] = o.q[m] && TOPS.map(t => Z.chance(o.q[m], t)) }); return o }); R.mu = g.mu; return R }
 
   // ---------- leaderboard ----------
   const KEYS = ["n", "ab", "sq", "lg", "w5", "n25", "a25", "m", "all", "t5", "t10", "cn", "c60", "c90", "kn", "k"];

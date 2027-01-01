@@ -1,0 +1,7 @@
+{
+  "about": "Settings for the popularity tracker (tools/popularity.ps1). It reads only files already saved in this repository, never Real itself. Real shows votes only after a poll closes, so the phase of every snapshot is 'final'.",
+  "missingAfterHours": 36,
+  "noOneDropped": { "from": "2026-12-14", "to": "2026-12-27", "why": "the morning task of those days did not save the votes for No one, so the total is a minimum" },
+  "jumpFactor": 4,
+  "jumpNeeds": 6
+}

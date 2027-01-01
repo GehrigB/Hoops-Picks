@@ -1,0 +1,50 @@
+name: Update popularity tracker
+
+# After Real's finished polls were saved: how many picks each poll got and who got them. Reads files in this repository only, never Real.
+# How often it runs is set here; each run only looks at days whose files changed
+on:
+  schedule:
+    - cron: "41 13,19 * * *"      # twice a day, so a poll whose votes never came is noticed
+  push:
+    branches: [main]
+    paths: ["data/polls/**", "data/dlines*.json", "data/popularity/config.json", "tools/popularity*.ps1"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: popularity
+  cancel-in-progress: false
+
+jobs:
+  popularity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Test the rules
+        shell: pwsh
+        run: ./tools/test_popularity.ps1
+      - name: Save counts and snapshots
+        shell: pwsh
+        run: ./tools/popularity.ps1
+      - name: Check everything that is saved
+        shell: pwsh
+        run: ./tools/test_popularity.ps1 -Saved
+      - name: Save changes
+        if: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          git add data/popularity/days data/popularity/boards.json data/popularity/report.json
+          git diff --cached --quiet || git commit -m "Update popularity tracker"
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((i * 5))
+          done
+          echo "::error::The new data could not be saved to the repository (5 tries)"
+          exit 1
